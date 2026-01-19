@@ -5,29 +5,13 @@
 -- ============================================================================
 -- Execution Order: 2 (After functions)
 -- Dependencies: 01_functions.sql
--- Note: This script is IDEMPOTENT - safe to run multiple times
 -- ============================================================================
--- Schema Layout:
---   dev.languages, dev.regions, dev.branches, dev.members, dev.branch_leadership
---   dev.roles, dev.member_roles, dev.fellowships, dev.fellowship_members,
---   dev.fellowship_meetings, dev.fellowship_meeting_attendance, dev.departments,
---   dev.branch_departments, dev.department_members, dev.department_meetings,
---   dev.meeting_attendance, dev.services, dev.service_attendance
---   dev.outreach_programs, dev.outreach_participants, dev.souls, dev.follow_ups
---   dev.donations
---   dev.notifications, dev.notification_recipients, dev.events, dev.event_organizers,
---   dev.event_notes, dev.event_registrations
--- ============================================================================
-
--- ############################################################################
--- CORE SCHEMA TABLES
--- ############################################################################
 
 -- ----------------------------------------------------------------------------
--- 1. dev.LANGUAGES
+-- 1. LANGUAGES
 -- Purpose: Store languages used in church services and communications
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.languages (
+CREATE TABLE languages (
     language_id SERIAL PRIMARY KEY,
     language_name VARCHAR(50) NOT NULL UNIQUE,
     language_code VARCHAR(10) NOT NULL UNIQUE,
@@ -37,10 +21,10 @@ CREATE TABLE IF NOT EXISTS dev.languages (
 );
 
 -- ----------------------------------------------------------------------------
--- 2. dev.REGIONS
+-- 2. REGIONS
 -- Purpose: Store geographical regions where branches are located
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.regions (
+CREATE TABLE regions (
     region_id SERIAL PRIMARY KEY,
     region_name VARCHAR(100) NOT NULL,
     country VARCHAR(100) NOT NULL,
@@ -49,10 +33,10 @@ CREATE TABLE IF NOT EXISTS dev.regions (
 );
 
 -- ----------------------------------------------------------------------------
--- 3. dev.BRANCHES
+-- 3. BRANCHES
 -- Purpose: Store church branch information across different regions
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.branches (
+CREATE TABLE branches (
     branch_id SERIAL PRIMARY KEY,
     branch_name VARCHAR(150) NOT NULL,
     region_id INTEGER NOT NULL,
@@ -70,10 +54,10 @@ CREATE TABLE IF NOT EXISTS dev.branches (
 );
 
 -- ----------------------------------------------------------------------------
--- 4. dev.MEMBERS
+-- 4. MEMBERS
 -- Purpose: Store church member information
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.members (
+CREATE TABLE members (
     member_id SERIAL PRIMARY KEY,
     first_name VARCHAR(100) NOT NULL,
     last_name VARCHAR(100) NOT NULL,
@@ -96,10 +80,10 @@ CREATE TABLE IF NOT EXISTS dev.members (
 );
 
 -- ----------------------------------------------------------------------------
--- 5. dev.BRANCH_LEADERSHIP
+-- 5. BRANCH_LEADERSHIP
 -- Purpose: Store pastor and elder assignments for each branch
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.branch_leadership (
+CREATE TABLE branch_leadership (
     leadership_id SERIAL PRIMARY KEY,
     branch_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
@@ -111,15 +95,11 @@ CREATE TABLE IF NOT EXISTS dev.branch_leadership (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- ############################################################################
--- MINISTRY SCHEMA TABLES
--- ############################################################################
-
 -- ----------------------------------------------------------------------------
--- 6. dev.ROLES
+-- 6. ROLES
 -- Purpose: Store church role definitions (e.g., Choir Member, Usher, Teacher)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.roles (
+CREATE TABLE roles (
     role_id SERIAL PRIMARY KEY,
     role_name VARCHAR(100) NOT NULL,
     description TEXT,
@@ -129,10 +109,10 @@ CREATE TABLE IF NOT EXISTS dev.roles (
 );
 
 -- ----------------------------------------------------------------------------
--- 7. dev.MEMBER_ROLES
+-- 7. MEMBER_ROLES
 -- Purpose: Store member role assignments (many-to-many relationship)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.member_roles (
+CREATE TABLE member_roles (
     member_role_id SERIAL PRIMARY KEY,
     member_id INTEGER NOT NULL,
     role_id INTEGER NOT NULL,
@@ -146,10 +126,10 @@ CREATE TABLE IF NOT EXISTS dev.member_roles (
 );
 
 -- ----------------------------------------------------------------------------
--- 8. dev.FELLOWSHIPS
+-- 8. FELLOWSHIPS
 -- Purpose: Store fellowship group information
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.fellowships (
+CREATE TABLE fellowships (
     fellowship_id SERIAL PRIMARY KEY,
     fellowship_name VARCHAR(150) NOT NULL,
     branch_id INTEGER NOT NULL,
@@ -163,10 +143,10 @@ CREATE TABLE IF NOT EXISTS dev.fellowships (
 );
 
 -- ----------------------------------------------------------------------------
--- 9. dev.FELLOWSHIP_MEMBERS
+-- 9. FELLOWSHIP_MEMBERS
 -- Purpose: Store member assignments to fellowships (many-to-many relationship)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.fellowship_members (
+CREATE TABLE fellowship_members (
     fellowship_member_id SERIAL PRIMARY KEY,
     fellowship_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
@@ -179,10 +159,10 @@ CREATE TABLE IF NOT EXISTS dev.fellowship_members (
 );
 
 -- ----------------------------------------------------------------------------
--- 10. dev.FELLOWSHIP_MEETINGS
+-- 10. FELLOWSHIP_MEETINGS
 -- Purpose: Store fellowship meeting information
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.fellowship_meetings (
+CREATE TABLE fellowship_meetings (
     meeting_id SERIAL PRIMARY KEY,
     fellowship_id INTEGER NOT NULL,
     meeting_date TIMESTAMP NOT NULL,
@@ -197,10 +177,10 @@ CREATE TABLE IF NOT EXISTS dev.fellowship_meetings (
 );
 
 -- ----------------------------------------------------------------------------
--- 11. dev.FELLOWSHIP_MEETING_ATTENDANCE
+-- 11. FELLOWSHIP_MEETING_ATTENDANCE
 -- Purpose: Store attendance records for fellowship meetings
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.fellowship_meeting_attendance (
+CREATE TABLE fellowship_meeting_attendance (
     meeting_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
     attendance_status VARCHAR(20) NOT NULL DEFAULT 'Present',
@@ -212,10 +192,10 @@ CREATE TABLE IF NOT EXISTS dev.fellowship_meeting_attendance (
 );
 
 -- ----------------------------------------------------------------------------
--- 12. dev.DEPARTMENTS
+-- 12. DEPARTMENTS
 -- Purpose: Store department definitions (common across all branches)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.departments (
+CREATE TABLE departments (
     department_id SERIAL PRIMARY KEY,
     department_name VARCHAR(100) NOT NULL,
     description TEXT,
@@ -225,112 +205,10 @@ CREATE TABLE IF NOT EXISTS dev.departments (
 );
 
 -- ----------------------------------------------------------------------------
--- 13. dev.BRANCH_DEPARTMENTS
--- Purpose: Link departments to specific branches with leadership assignments
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.branch_departments (
-    branch_department_id SERIAL PRIMARY KEY,
-    branch_id INTEGER NOT NULL,
-    department_id INTEGER NOT NULL,
-    lead_member_id INTEGER NOT NULL,
-    deputy_member_id INTEGER,
-    start_date DATE NOT NULL DEFAULT CURRENT_DATE,
-    end_date DATE,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- ----------------------------------------------------------------------------
--- 14. dev.DEPARTMENT_MEMBERS
--- Purpose: Store member assignments to departments (many-to-many relationship)
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.department_members (
-    department_member_id SERIAL PRIMARY KEY,
-    branch_department_id INTEGER NOT NULL,
-    member_id INTEGER NOT NULL,
-    join_date DATE NOT NULL DEFAULT CURRENT_DATE,
-    leave_date DATE,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- ----------------------------------------------------------------------------
--- 15. dev.DEPARTMENT_MEETINGS
--- Purpose: Store department meeting information
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.department_meetings (
-    meeting_id SERIAL PRIMARY KEY,
-    branch_department_id INTEGER NOT NULL,
-    meeting_date TIMESTAMP NOT NULL,
-    meeting_title VARCHAR(200),
-    meeting_notes TEXT,
-    location VARCHAR(200),
-    duration_minutes INTEGER,
-    created_by INTEGER,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- ----------------------------------------------------------------------------
--- 16. dev.MEETING_ATTENDANCE
--- Purpose: Store attendance records for department meetings
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.meeting_attendance (
-    meeting_id INTEGER NOT NULL,
-    member_id INTEGER NOT NULL,
-    attendance_status VARCHAR(20) NOT NULL,
-    arrival_time TIMESTAMP,
-    notes TEXT,
-    recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    recorded_by INTEGER,
-    PRIMARY KEY (meeting_id, member_id)
-);
-
--- ----------------------------------------------------------------------------
--- 17. dev.SERVICES
--- Purpose: Store weekly service information for each branch
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.services (
-    service_id SERIAL PRIMARY KEY,
-    branch_id INTEGER NOT NULL,
-    service_date TIMESTAMP NOT NULL,
-    service_type VARCHAR(50) NOT NULL,
-    service_title VARCHAR(200),
-    preacher_id INTEGER,
-    topic VARCHAR(200),
-    notes TEXT,
-    expected_attendance INTEGER,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- ----------------------------------------------------------------------------
--- 18. dev.SERVICE_ATTENDANCE
--- Purpose: Store attendance records for services
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.service_attendance (
-    service_id INTEGER NOT NULL,
-    member_id INTEGER NOT NULL,
-    attendance_status VARCHAR(20) NOT NULL,
-    arrival_time TIMESTAMP,
-    is_first_time_visitor BOOLEAN DEFAULT FALSE,
-    notes TEXT,
-    recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    recorded_by INTEGER,
-    PRIMARY KEY (service_id, member_id)
-);
-
--- ############################################################################
--- OUTREACH SCHEMA TABLES
--- ############################################################################
-
--- ----------------------------------------------------------------------------
--- 19. dev.OUTREACH_PROGRAMS
+-- 13. OUTREACH_PROGRAMS
 -- Purpose: Store outreach program information and activities
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.outreach_programs (
+CREATE TABLE outreach_programs (
     outreach_id SERIAL PRIMARY KEY,
     branch_id INTEGER NOT NULL,
     program_name VARCHAR(200) NOT NULL,
@@ -348,23 +226,10 @@ CREATE TABLE IF NOT EXISTS dev.outreach_programs (
 );
 
 -- ----------------------------------------------------------------------------
--- 20. dev.OUTREACH_PARTICIPANTS
--- Purpose: Store member participation in outreach programs
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.outreach_participants (
-    outreach_id INTEGER NOT NULL,
-    member_id INTEGER NOT NULL,
-    role VARCHAR(50),
-    notes TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (outreach_id, member_id)
-);
-
--- ----------------------------------------------------------------------------
--- 21. dev.SOULS
+-- 14. SOULS
 -- Purpose: Store information about new individuals reached through outreach
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.souls (
+CREATE TABLE souls (
     soul_id SERIAL PRIMARY KEY,
     outreach_id INTEGER NOT NULL,
     first_name VARCHAR(100) NOT NULL,
@@ -384,10 +249,10 @@ CREATE TABLE IF NOT EXISTS dev.souls (
 );
 
 -- ----------------------------------------------------------------------------
--- 22. dev.FOLLOW_UPS
+-- 15. FOLLOW_UPS
 -- Purpose: Store follow-up activities for souls
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.follow_ups (
+CREATE TABLE follow_ups (
     follow_up_id SERIAL PRIMARY KEY,
     soul_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
@@ -401,15 +266,122 @@ CREATE TABLE IF NOT EXISTS dev.follow_ups (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- ############################################################################
--- FINANCE SCHEMA TABLES
--- ############################################################################
+-- ----------------------------------------------------------------------------
+-- 16. OUTREACH_PARTICIPANTS
+-- Purpose: Store member participation in outreach programs
+-- ----------------------------------------------------------------------------
+CREATE TABLE outreach_participants (
+    outreach_id INTEGER NOT NULL,
+    member_id INTEGER NOT NULL,
+    role VARCHAR(50),
+    notes TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (outreach_id, member_id)
+);
 
 -- ----------------------------------------------------------------------------
--- 23. dev.DONATIONS
+-- 17. BRANCH_DEPARTMENTS
+-- Purpose: Link departments to specific branches with leadership assignments
+-- ----------------------------------------------------------------------------
+CREATE TABLE branch_departments (
+    branch_department_id SERIAL PRIMARY KEY,
+    branch_id INTEGER NOT NULL,
+    department_id INTEGER NOT NULL,
+    lead_member_id INTEGER NOT NULL,
+    deputy_member_id INTEGER,
+    start_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    end_date DATE,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ----------------------------------------------------------------------------
+-- 18. DEPARTMENT_MEMBERS
+-- Purpose: Store member assignments to departments (many-to-many relationship)
+-- ----------------------------------------------------------------------------
+CREATE TABLE department_members (
+    department_member_id SERIAL PRIMARY KEY,
+    branch_department_id INTEGER NOT NULL,
+    member_id INTEGER NOT NULL,
+    join_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    leave_date DATE,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ----------------------------------------------------------------------------
+-- 19. DEPARTMENT_MEETINGS
+-- Purpose: Store department meeting information
+-- ----------------------------------------------------------------------------
+CREATE TABLE department_meetings (
+    meeting_id SERIAL PRIMARY KEY,
+    branch_department_id INTEGER NOT NULL,
+    meeting_date TIMESTAMP NOT NULL,
+    meeting_title VARCHAR(200),
+    meeting_notes TEXT,
+    location VARCHAR(200),
+    duration_minutes INTEGER,
+    created_by INTEGER,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ----------------------------------------------------------------------------
+-- 20. MEETING_ATTENDANCE
+-- Purpose: Store attendance records for department meetings
+-- ----------------------------------------------------------------------------
+CREATE TABLE meeting_attendance (
+    meeting_id INTEGER NOT NULL,
+    member_id INTEGER NOT NULL,
+    attendance_status VARCHAR(20) NOT NULL,
+    arrival_time TIMESTAMP,
+    notes TEXT,
+    recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    recorded_by INTEGER,
+    PRIMARY KEY (meeting_id, member_id)
+);
+
+-- ----------------------------------------------------------------------------
+-- 21. SERVICES
+-- Purpose: Store weekly service information for each branch
+-- ----------------------------------------------------------------------------
+CREATE TABLE services (
+    service_id SERIAL PRIMARY KEY,
+    branch_id INTEGER NOT NULL,
+    service_date TIMESTAMP NOT NULL,
+    service_type VARCHAR(50) NOT NULL,
+    service_title VARCHAR(200),
+    preacher_id INTEGER,
+    topic VARCHAR(200),
+    notes TEXT,
+    expected_attendance INTEGER,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ----------------------------------------------------------------------------
+-- 22. SERVICE_ATTENDANCE
+-- Purpose: Store attendance records for services
+-- ----------------------------------------------------------------------------
+CREATE TABLE service_attendance (
+    service_id INTEGER NOT NULL,
+    member_id INTEGER NOT NULL,
+    attendance_status VARCHAR(20) NOT NULL,
+    arrival_time TIMESTAMP,
+    is_first_time_visitor BOOLEAN DEFAULT FALSE,
+    notes TEXT,
+    recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    recorded_by INTEGER,
+    PRIMARY KEY (service_id, member_id)
+);
+
+-- ----------------------------------------------------------------------------
+-- 23. DONATIONS
 -- Purpose: Store member donation/giving records
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.donations (
+CREATE TABLE donations (
     donation_id SERIAL PRIMARY KEY,
     member_id INTEGER NOT NULL,
     branch_id INTEGER NOT NULL,
@@ -427,15 +399,11 @@ CREATE TABLE IF NOT EXISTS dev.donations (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- ############################################################################
--- COMMS SCHEMA TABLES
--- ############################################################################
-
 -- ----------------------------------------------------------------------------
--- 24. dev.NOTIFICATIONS
+-- 24. NOTIFICATIONS
 -- Purpose: Store notifications and announcements broadcast to members
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.notifications (
+CREATE TABLE notifications (
     notification_id SERIAL PRIMARY KEY,
     title VARCHAR(200) NOT NULL,
     message TEXT NOT NULL,
@@ -458,10 +426,10 @@ CREATE TABLE IF NOT EXISTS dev.notifications (
 );
 
 -- ----------------------------------------------------------------------------
--- 25. dev.NOTIFICATION_RECIPIENTS
+-- 25. NOTIFICATION_RECIPIENTS
 -- Purpose: Track which members received and read notifications
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.notification_recipients (
+CREATE TABLE notification_recipients (
     notification_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
     is_read BOOLEAN DEFAULT FALSE,
@@ -473,10 +441,10 @@ CREATE TABLE IF NOT EXISTS dev.notification_recipients (
 );
 
 -- ----------------------------------------------------------------------------
--- 26. dev.EVENTS
+-- 26. EVENTS
 -- Purpose: Store church-wide and branch events
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.events (
+CREATE TABLE events (
     event_id SERIAL PRIMARY KEY,
     event_title VARCHAR(200) NOT NULL,
     event_theme VARCHAR(300),
@@ -504,10 +472,10 @@ CREATE TABLE IF NOT EXISTS dev.events (
 );
 
 -- ----------------------------------------------------------------------------
--- 27. dev.EVENT_ORGANIZERS
+-- 27. EVENT_ORGANIZERS
 -- Purpose: Store organizing team members for events
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.event_organizers (
+CREATE TABLE event_organizers (
     event_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
     organizer_role VARCHAR(100),
@@ -518,10 +486,10 @@ CREATE TABLE IF NOT EXISTS dev.event_organizers (
 );
 
 -- ----------------------------------------------------------------------------
--- 28. dev.EVENT_NOTES
+-- 28. EVENT_NOTES
 -- Purpose: Store messages and notes logged by event organizers
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.event_notes (
+CREATE TABLE event_notes (
     note_id SERIAL PRIMARY KEY,
     event_id INTEGER NOT NULL,
     author_id INTEGER NOT NULL,
@@ -534,10 +502,10 @@ CREATE TABLE IF NOT EXISTS dev.event_notes (
 );
 
 -- ----------------------------------------------------------------------------
--- 29. dev.EVENT_REGISTRATIONS
+-- 29. EVENT_REGISTRATIONS
 -- Purpose: Store member registrations for events requiring sign-up
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dev.event_registrations (
+CREATE TABLE event_registrations (
     registration_id SERIAL PRIMARY KEY,
     event_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,

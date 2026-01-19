@@ -25,7 +25,7 @@
                     ┌─────────────────────┐
                     │  02_tables.sql      │
                     │                     │
-                    │  • Creates 29       │
+                    │  • Creates 28       │
                     │    tables with      │
                     │    primary keys     │
                     │  • No constraints   │

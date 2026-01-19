@@ -2,21 +2,31 @@
 # Kairos Church Administration System - Database Schema Initialization Script
 # ============================================================================
 # Purpose: Automated execution of schema migration scripts in correct order
-# Usage: .\init_schema.ps1 [-DatabaseName <name>] [-DropExisting]
+# Usage: .\init_schema.ps1 [-DatabaseName <name>]
 # Default database name: kairos
 # ============================================================================
 
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [string]$DatabaseName = "kairos",
-    
-    [Parameter()]
-    [switch]$DropExisting
+    [string]$DatabaseName = "kairos"
 )
 
 # Exit on any error
 $ErrorActionPreference = "Stop"
+
+# Define output functions as script-level variables to avoid conflicts
+$script:WriteSuccess = { param([string]$msg) Write-Host "✓ $msg" -ForegroundColor Green }
+$script:WriteError = { param([string]$msg) Write-Host "✗ $msg" -ForegroundColor Red }
+$script:WriteWarn = { param([string]$msg) Write-Host "⚠ $msg" -ForegroundColor Yellow }
+$script:WriteInfo = { param([string]$msg) Write-Host "ℹ $msg" -ForegroundColor Cyan }
+$script:WriteSection = { 
+    param([string]$msg) 
+    Write-Host ""
+    Write-Host "============================================================================" -ForegroundColor Blue
+    Write-Host $msg -ForegroundColor Blue
+    Write-Host "============================================================================" -ForegroundColor Blue
+}
 
 # Configuration
 $ScriptsDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -29,18 +39,9 @@ $RequiredScripts = @(
     "06_comments.sql"
 )
 
-# Helper function to write section headers
-function Write-SectionHeader {
-    param([string]$Title)
-    Write-Host ""
-    Write-Host "============================================================================" -ForegroundColor Blue
-    Write-Host $Title -ForegroundColor Blue
-    Write-Host "============================================================================" -ForegroundColor Blue
-}
-
 # Check if all required PostgreSQL tools are installed
 function Test-PostgresTools {
-    Write-Host "[INFO] Checking PostgreSQL client tools..." -ForegroundColor Cyan
+    & $script:WriteInfo "Checking PostgreSQL client tools..."
     
     $requiredTools = @("psql", "createdb", "dropdb")
     $missingTools = @()
@@ -49,36 +50,35 @@ function Test-PostgresTools {
         $command = Get-Command $tool -ErrorAction SilentlyContinue
         if (-not $command) {
             $missingTools += $tool
-            Write-Host "[ERROR] $tool command not found" -ForegroundColor Red
-        }
-        else {
-            Write-Host "[OK] $tool found at: $($command.Source)" -ForegroundColor Green
+            & $script:WriteError "$tool command not found"
+        } else {
+            & $script:WriteSuccess "$tool found at: $($command.Source)"
         }
     }
     
     if ($missingTools.Count -gt 0) {
-        Write-Host "[ERROR] Missing PostgreSQL client tools: $($missingTools -join ', ')" -ForegroundColor Red
-        Write-Host ""
-        Write-Host "[INFO] To install PostgreSQL client tools on Windows:" -ForegroundColor Cyan
-        Write-Host "[INFO] 1. Download PostgreSQL from: https://www.postgresql.org/download/windows/" -ForegroundColor Cyan
-        Write-Host "[INFO] 2. Run the installer and ensure 'Command Line Tools' is selected" -ForegroundColor Cyan
-        Write-Host "[INFO] 3. Add PostgreSQL bin directory to your PATH:" -ForegroundColor Cyan
-        Write-Host "[INFO]    Typical location: C:\Program Files\PostgreSQL\<version>\bin" -ForegroundColor Cyan
-        Write-Host ""
-        Write-Host "[INFO] Alternative: Install via Chocolatey:" -ForegroundColor Cyan
-        Write-Host "[INFO]    choco install postgresql" -ForegroundColor Cyan
-        Write-Host ""
-        Write-Host "[INFO] Alternative: Install via Scoop:" -ForegroundColor Cyan
-        Write-Host "[INFO]    scoop install postgresql" -ForegroundColor Cyan
+        & $script:WriteError "Missing PostgreSQL client tools: $($missingTools -join ', ')"
+        & $script:WriteInfo ""
+        & $script:WriteInfo "To install PostgreSQL client tools on Windows:"
+        & $script:WriteInfo "1. Download PostgreSQL from: https://www.postgresql.org/download/windows/"
+        & $script:WriteInfo "2. Run the installer and ensure 'Command Line Tools' is selected"
+        & $script:WriteInfo "3. Add PostgreSQL bin directory to your PATH:"
+        & $script:WriteInfo "   Typical location: C:\Program Files\PostgreSQL\<version>\bin"
+        & $script:WriteInfo ""
+        & $script:WriteInfo "Alternative: Install via Chocolatey:"
+        & $script:WriteInfo "   choco install postgresql"
+        & $script:WriteInfo ""
+        & $script:WriteInfo "Alternative: Install via Scoop:"
+        & $script:WriteInfo "   scoop install postgresql"
         exit 1
     }
     
-    Write-Host "[OK] All required PostgreSQL tools are installed" -ForegroundColor Green
+    & $script:WriteSuccess "All required PostgreSQL tools are installed"
 }
 
 # Check if PostgreSQL is accessible
 function Test-PostgresConnection {
-    Write-Host "[INFO] Testing PostgreSQL connection..." -ForegroundColor Cyan
+    & $script:WriteInfo "Testing PostgreSQL connection..."
     
     # Test connection
     try {
@@ -86,12 +86,12 @@ function Test-PostgresConnection {
         if ($LASTEXITCODE -ne 0) {
             throw "Connection failed"
         }
-        Write-Host "[OK] PostgreSQL connection verified" -ForegroundColor Green
+        & $script:WriteSuccess "PostgreSQL connection verified"
     }
     catch {
-        Write-Host "[ERROR] Cannot connect to PostgreSQL. Please check your connection settings." -ForegroundColor Red
-        Write-Host "[INFO] You may need to set PGHOST, PGPORT, PGUSER, PGPASSWORD environment variables." -ForegroundColor Cyan
-        Write-Host "[INFO] Or configure pg_service.conf or pgpass.conf files." -ForegroundColor Cyan
+        & $script:WriteError "Cannot connect to PostgreSQL. Please check your connection settings."
+        & $script:WriteInfo "You may need to set PGHOST, PGPORT, PGUSER, PGPASSWORD environment variables."
+        & $script:WriteInfo "Or configure pg_service.conf or pgpass.conf files."
         exit 1
     }
 }
@@ -99,10 +99,10 @@ function Test-PostgresConnection {
 # Check if all required scripts exist
 function Test-MigrationScripts {
     $allFound = $true
-    foreach ($scriptFile in $RequiredScripts) {
-        $scriptPath = Join-Path $ScriptsDir $scriptFile
+    foreach ($script in $RequiredScripts) {
+        $scriptPath = Join-Path $ScriptsDir $script
         if (-not (Test-Path $scriptPath)) {
-            Write-Host "[ERROR] Required script not found: $scriptFile" -ForegroundColor Red
+            & $script:WriteError "Required script not found: $script"
             $allFound = $false
         }
     }
@@ -111,47 +111,7 @@ function Test-MigrationScripts {
         exit 1
     }
     
-    Write-Host "[OK] All required migration scripts found" -ForegroundColor Green
-}
-
-# Terminate all connections to a database
-function Stop-DatabaseConnections {
-    param([string]$DbName)
-    
-    Write-Host "[INFO] Terminating existing connections to '$DbName'..." -ForegroundColor Cyan
-    
-    # PostgreSQL 9.2+ uses pg_terminate_backend
-    $terminateQuery = @"
-SELECT pg_terminate_backend(pid) 
-FROM pg_stat_activity 
-WHERE datname = '$DbName' AND pid <> pg_backend_pid()
-"@
-    
-    $prevErrorActionPreference = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    
-    psql -c $terminateQuery 2>&1 | Out-Null
-    
-    $ErrorActionPreference = $prevErrorActionPreference
-    
-    # Give connections a moment to close
-    Start-Sleep -Milliseconds 500
-}
-
-# Drop database safely (terminates connections first)
-function Remove-DatabaseSafely {
-    param([string]$DbName)
-    
-    # Terminate any existing connections first
-    Stop-DatabaseConnections -DbName $DbName
-    
-    # Now drop the database
-    dropdb $DbName
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "[ERROR] Failed to drop database" -ForegroundColor Red
-        exit 1
-    }
-    Write-Host "[OK] Database dropped" -ForegroundColor Green
+    & $script:WriteSuccess "All required migration scripts found"
 }
 
 # Create database if it doesn't exist
@@ -161,32 +121,31 @@ function New-DatabaseIfNeeded {
     $dbExists = psql -t -c $checkDbQuery 2>&1
     
     if ($LASTEXITCODE -eq 0 -and $dbExists -match "1") {
-        if ($DropExisting) {
-            Write-Host "[INFO] -DropExisting specified. Dropping database '$DatabaseName'..." -ForegroundColor Cyan
-            Remove-DatabaseSafely -DbName $DatabaseName
+        & $script:WriteWarn "Database '$DatabaseName' already exists"
+        $response = Read-Host "Do you want to drop and recreate it? (yes/no)"
+        
+        if ($response -match "^[Yy]([Ee][Ss])?$") {
+            & $script:WriteInfo "Dropping database '$DatabaseName'..."
+            dropdb $DatabaseName
+            if ($LASTEXITCODE -ne 0) {
+                & $script:WriteError "Failed to drop database"
+                exit 1
+            }
+            & $script:WriteSuccess "Database dropped"
         }
         else {
-            Write-Host "[WARN] Database '$DatabaseName' already exists" -ForegroundColor Yellow
-            $response = Read-Host "Do you want to drop and recreate it? (yes/no)"
-            
-            if ($response -match "^[Yy]([Ee][Ss])?$") {
-                Write-Host "[INFO] Dropping database '$DatabaseName'..." -ForegroundColor Cyan
-                Remove-DatabaseSafely -DbName $DatabaseName
-            }
-            else {
-                Write-Host "[INFO] Using existing database" -ForegroundColor Cyan
-                return
-            }
+            & $script:WriteInfo "Using existing database"
+            return
         }
     }
     
-    Write-Host "[INFO] Creating database '$DatabaseName'..." -ForegroundColor Cyan
+    & $script:WriteInfo "Creating database '$DatabaseName'..."
     createdb $DatabaseName
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[ERROR] Failed to create database" -ForegroundColor Red
+        & $script:WriteError "Failed to create database"
         exit 1
     }
-    Write-Host "[OK] Database '$DatabaseName' created" -ForegroundColor Green
+    & $script:WriteSuccess "Database '$DatabaseName' created"
 }
 
 # Execute a single migration script
@@ -195,155 +154,115 @@ function Invoke-MigrationScript {
     
     $scriptPath = Join-Path $ScriptsDir $ScriptName
     
-    Write-Host "[INFO] Executing $ScriptName..." -ForegroundColor Cyan
-    
-    # Temporarily set error preference to Continue so NOTICE messages don't throw
-    $prevErrorActionPreference = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
+    & $script:WriteInfo "Executing $ScriptName..."
     
     try {
-        # Run psql and capture output
         $output = psql -d $DatabaseName -f $scriptPath -v ON_ERROR_STOP=1 2>&1
-        $exitCode = $LASTEXITCODE
-        
-        # Restore error preference
-        $ErrorActionPreference = $prevErrorActionPreference
-        
-        if ($exitCode -eq 0) {
-            # Check if there are any NOTICE messages and display them as info
-            $noticeMessages = $output | Where-Object { $_ -match "NOTICE:" }
-            if ($noticeMessages) {
-                foreach ($notice in $noticeMessages) {
-                    $cleanNotice = $notice -replace ".*NOTICE:\s*", ""
-                    Write-Host "[INFO] $cleanNotice" -ForegroundColor Gray
-                }
-            }
-            Write-Host "[OK] $ScriptName completed successfully" -ForegroundColor Green
+        if ($LASTEXITCODE -eq 0) {
+            & $script:WriteSuccess "$ScriptName completed successfully"
             return $true
         }
         else {
-            Write-Host "[ERROR] Error executing $ScriptName" -ForegroundColor Red
-            # Filter out NOTICE messages, show only actual errors
-            $errorMessages = $output | Where-Object { $_ -notmatch "NOTICE:" -and $_ -match "ERROR|FATAL" }
-            if ($errorMessages) {
-                foreach ($err in $errorMessages) {
-                    Write-Host "[ERROR] $err" -ForegroundColor Red
-                }
-            }
-            else {
-                Write-Host $output -ForegroundColor Red
-            }
+            & $script:WriteError "Error executing $ScriptName"
+            & $script:WriteError "Check the SQL script for syntax errors"
+            Write-Host $output -ForegroundColor Red
             return $false
         }
     }
     catch {
-        $ErrorActionPreference = $prevErrorActionPreference
-        Write-Host "[ERROR] Error executing $ScriptName" -ForegroundColor Red
-        Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+        & $script:WriteError "Error executing $ScriptName"
+        & $script:WriteError $_.Exception.Message
         return $false
     }
 }
 
 # Verify installation
 function Test-Installation {
-    Write-SectionHeader "Verifying Installation"
+    & $script:WriteSection "Verifying Installation"
     
-    # Helper to safely get count from psql output
-    function Get-PsqlCount {
-        param([string]$Query)
-        $result = psql -d $DatabaseName -t -c $Query 2>&1
-        if ($result -is [array]) {
-            $result = $result[0]
-        }
-        return [int]($result.ToString().Trim())
-    }
-    
-    # Define the schema used in this project
-    $devSchema = "'dev'"
-    
-    # Check table count (in dev schema)
-    $tableCountQuery = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = $devSchema;"
-    $tableCount = Get-PsqlCount $tableCountQuery
-    if ($tableCount -ge 29) {
-        Write-Host "[OK] Table count verified: $tableCount tables created" -ForegroundColor Green
+    # Check table count
+    $tableCountQuery = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';"
+    $tableCount = (psql -d $DatabaseName -t -c $tableCountQuery).Trim()
+    if ($tableCount -eq "28") {
+        & $script:WriteSuccess "Table count verified: $tableCount tables created"
     }
     else {
-        Write-Host "[WARN] Expected at least 29 tables, found $tableCount" -ForegroundColor Yellow
+        & $script:WriteWarn "Expected 28 tables, found $tableCount"
     }
     
-    # Check function count (in public schema for utility functions)
+    # Check function count
     $functionCountQuery = "SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = 'public' AND routine_type = 'FUNCTION';"
-    $functionCount = Get-PsqlCount $functionCountQuery
-    if ($functionCount -ge 1) {
-        Write-Host "[OK] Function count verified: $functionCount functions created" -ForegroundColor Green
+    $functionCount = (psql -d $DatabaseName -t -c $functionCountQuery).Trim()
+    if ([int]$functionCount -ge 1) {
+        & $script:WriteSuccess "Function count verified: $functionCount functions created"
     }
     else {
-        Write-Host "[WARN] Expected at least 1 function, found $functionCount" -ForegroundColor Yellow
+        & $script:WriteWarn "Expected at least 1 function, found $functionCount"
     }
     
-    # Check trigger count (in dev schema)
-    $triggerCountQuery = "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = $devSchema;"
-    $triggerCount = Get-PsqlCount $triggerCountQuery
-    if ($triggerCount -ge 23) {
-        Write-Host "[OK] Trigger count verified: $triggerCount triggers created" -ForegroundColor Green
+    # Check trigger count
+    $triggerCountQuery = "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = 'public';"
+    $triggerCount = (psql -d $DatabaseName -t -c $triggerCountQuery).Trim()
+    if ([int]$triggerCount -ge 23) {
+        & $script:WriteSuccess "Trigger count verified: $triggerCount triggers created"
     }
     else {
-        Write-Host "[WARN] Expected at least 23 triggers, found $triggerCount" -ForegroundColor Yellow
+        & $script:WriteWarn "Expected at least 23 triggers, found $triggerCount"
     }
     
-    # Check foreign key count (in dev schema)
-    $fkCountQuery = "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = $devSchema AND constraint_type = 'FOREIGN KEY';"
-    $fkCount = Get-PsqlCount $fkCountQuery
-    if ($fkCount -ge 63) {
-        Write-Host "[OK] Foreign key count verified: $fkCount constraints created" -ForegroundColor Green
+    # Check foreign key count
+    $fkCountQuery = "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = 'public' AND constraint_type = 'FOREIGN KEY';"
+    $fkCount = (psql -d $DatabaseName -t -c $fkCountQuery).Trim()
+    if ([int]$fkCount -ge 70) {
+        & $script:WriteSuccess "Foreign key count verified: $fkCount constraints created"
     }
     else {
-        Write-Host "[WARN] Expected at least 63 foreign keys, found $fkCount" -ForegroundColor Yellow
+        & $script:WriteWarn "Expected at least 70 foreign keys, found $fkCount"
     }
     
-    # Check index count (in dev schema)
-    $indexCountQuery = "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = $devSchema;"
-    $indexCount = Get-PsqlCount $indexCountQuery
-    if ($indexCount -ge 90) {
-        Write-Host "[OK] Index count verified: $indexCount indexes created" -ForegroundColor Green
+    # Check index count
+    $indexCountQuery = "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public';"
+    $indexCount = (psql -d $DatabaseName -t -c $indexCountQuery).Trim()
+    if ([int]$indexCount -ge 90) {
+        & $script:WriteSuccess "Index count verified: $indexCount indexes created"
     }
     else {
-        Write-Host "[WARN] Expected at least 90 indexes, found $indexCount" -ForegroundColor Yellow
+        & $script:WriteWarn "Expected at least 90 indexes, found $indexCount"
     }
 }
 
 # Main execution flow
 function Main {
-    Write-SectionHeader "Kairos Database Schema Initialization"
+    & $script:WriteSection "Kairos Database Schema Initialization"
     Write-Host "Database: $DatabaseName"
     Write-Host "Scripts Directory: $ScriptsDir"
     Write-Host ""
     
     # Pre-flight checks
-    Write-Host "[INFO] Running pre-flight checks..." -ForegroundColor Cyan
+    & $script:WriteInfo "Running pre-flight checks..."
     Test-PostgresTools
     Test-PostgresConnection
     Test-MigrationScripts
     
     # Database creation
-    Write-SectionHeader "Database Setup"
+    & $script:WriteSection "Database Setup"
     New-DatabaseIfNeeded
     
     # Execute migration scripts
-    Write-SectionHeader "Executing Migration Scripts"
+    & $script:WriteSection "Executing Migration Scripts"
     $success = $true
     
-    foreach ($scriptFile in $RequiredScripts) {
-        if (-not (Invoke-MigrationScript $scriptFile)) {
+    foreach ($script in $RequiredScripts) {
+        if (-not (Invoke-MigrationScript $script)) {
             $success = $false
             break
         }
     }
     
     if (-not $success) {
-        Write-SectionHeader "Migration Failed"
-        Write-Host "[ERROR] Schema initialization failed. Database may be in incomplete state." -ForegroundColor Red
-        Write-Host "[INFO] Consider dropping and recreating the database." -ForegroundColor Cyan
+        & $script:WriteSection "Migration Failed"
+        & $script:WriteError "Schema initialization failed. Database may be in incomplete state."
+        & $script:WriteInfo "Consider dropping and recreating the database."
         exit 1
     }
     
@@ -351,13 +270,13 @@ function Main {
     Test-Installation
     
     # Success message
-    Write-SectionHeader "Schema Initialization Complete"
-    Write-Host "[OK] All migration scripts executed successfully!" -ForegroundColor Green
+    & $script:WriteSection "Schema Initialization Complete"
+    & $script:WriteSuccess "All migration scripts executed successfully!"
     Write-Host ""
-    Write-Host "[INFO] You can now connect to the database:" -ForegroundColor Cyan
+    & $script:WriteInfo "You can now connect to the database:"
     Write-Host "  psql -d $DatabaseName" -ForegroundColor White
     Write-Host ""
-    Write-Host "[INFO] To verify the schema:" -ForegroundColor Cyan
+    & $script:WriteInfo "To verify the schema:"
     Write-Host "  psql -d $DatabaseName -c '\dt'" -ForegroundColor White
     Write-Host ""
 }
@@ -367,6 +286,6 @@ try {
     Main
 }
 catch {
-    Write-Host "[ERROR] An unexpected error occurred: $($_.Exception.Message)" -ForegroundColor Red
+    & $script:WriteError "An unexpected error occurred: $($_.Exception.Message)"
     exit 1
 }

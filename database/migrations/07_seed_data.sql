@@ -5,7 +5,6 @@
 -- ============================================================================
 -- Execution Order: 7 (After schema creation)
 -- Dependencies: 01-06 (Complete schema must exist)
--- Note: This script is IDEMPOTENT - safe to run multiple times
 -- ============================================================================
 -- WARNING: This script generates test data and should NOT be run in production
 -- ============================================================================
@@ -30,11 +29,11 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Function to generate random phone number with country code
-CREATE OR REPLACE FUNCTION random_phone(country_code TEXT DEFAULT '+44')
+-- Function to generate random phone number
+CREATE OR REPLACE FUNCTION random_phone()
 RETURNS VARCHAR(20) AS $$
 BEGIN
-    RETURN country_code || lpad(floor(random() * 1000000000)::TEXT, 9, '0');
+    RETURN '+233' || lpad(floor(random() * 1000000000)::TEXT, 9, '0');
 END;
 $$ LANGUAGE plpgsql;
 
@@ -47,754 +46,539 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- ============================================================================
--- 1. LANGUAGES (5 languages)
--- Using ON CONFLICT to skip if already exists
+-- 1. LANGUAGES (4 languages)
 -- ============================================================================
-INSERT INTO dev.languages (language_name, language_code, is_active) VALUES
+INSERT INTO languages (language_name, language_code, is_active) VALUES
 ('English', 'en', TRUE),
 ('Twi', 'tw', TRUE),
 ('French', 'fr', TRUE),
-('Krio', 'kri', TRUE),
-('Ga', 'gaa', TRUE)
-ON CONFLICT (language_name) DO NOTHING;
+('Igbo', 'ig', TRUE);
 
 -- ============================================================================
--- 2. REGIONS (3 regions - UK, Ghana, Sierra Leone)
+-- 2. REGIONS (5 regions)
 -- ============================================================================
-INSERT INTO dev.regions (region_name, country) VALUES
-    ('United Kingdom', 'United Kingdom'),
-    ('Greater Accra', 'Ghana'),
-    ('Western Area', 'Sierra Leone')
-ON CONFLICT (region_name) DO NOTHING;
+INSERT INTO regions (region_name, country) VALUES
+('Greater Accra Region', 'Ghana'),
+('Ashanti Region', 'Ghana'),
+('Western Region', 'Ghana'),
+('Eastern Region', 'Ghana'),
+('Central Region', 'Ghana');
 
 -- ============================================================================
--- 3. BRANCHES (5 branches across UK, Ghana, Sierra Leone)
+-- 3. BRANCHES (5 branches, one per region, plus some additional)
 -- ============================================================================
--- Insert branches directly with specific details for each location
-INSERT INTO dev.branches (branch_name, region_id, language_id, branch_type, address, city, postal_code, phone, email, established_date, is_active)
-SELECT * FROM (VALUES
-    -- UK Main Branch - London (Headquarters)
-    ('Kharis London Central', 
-     (SELECT region_id FROM dev.regions WHERE region_name = 'United Kingdom'),
-     (SELECT language_id FROM dev.languages WHERE language_code = 'en'),
-     'Main', '142 Kingsway', 'London', 'WC2B 6NH', '+442071234567', 'london@kharischurch.org', '2008-03-15'::DATE, TRUE),
-    
-    -- UK Branch - Birmingham
-    ('Kharis Birmingham', 
-     (SELECT region_id FROM dev.regions WHERE region_name = 'United Kingdom'),
-     (SELECT language_id FROM dev.languages WHERE language_code = 'en'),
-     'Satellite', '78 Corporation Street', 'Birmingham', 'B2 4RN', '+441212345678', 'birmingham@kharischurch.org', '2012-09-01'::DATE, TRUE),
-    
-    -- UK Branch - Bristol
-    ('Kharis Bristol', 
-     (SELECT region_id FROM dev.regions WHERE region_name = 'United Kingdom'),
-     (SELECT language_id FROM dev.languages WHERE language_code = 'en'),
-     'Satellite', '25 Park Street', 'Bristol', 'BS1 5NH', '+441173456789', 'bristol@kharischurch.org', '2015-06-20'::DATE, TRUE),
-    
-    -- Ghana Branch - Accra
-    ('Kharis Accra', 
-     (SELECT region_id FROM dev.regions WHERE region_name = 'Greater Accra'),
-     (SELECT language_id FROM dev.languages WHERE language_code = 'tw'),
-     'Satellite', '45 Independence Avenue', 'Accra', 'GA-123-4567', '+233302123456', 'accra@kharischurch.org', '2014-01-10'::DATE, TRUE),
-    
-    -- Sierra Leone Branch - Freetown
-    ('Kharis Freetown', 
-     (SELECT region_id FROM dev.regions WHERE region_name = 'Western Area'),
-     (SELECT language_id FROM dev.languages WHERE language_code = 'kri'),
-     'Satellite', '12 Siaka Stevens Street', 'Freetown', 'SL-FT-001', '+23276123456', 'freetown@kharischurch.org', '2018-11-25'::DATE, TRUE)
-) AS v(branch_name, region_id, language_id, branch_type, address, city, postal_code, phone, email, established_date, is_active)
-WHERE NOT EXISTS (SELECT 1 FROM dev.branches WHERE email = v.email);
+INSERT INTO branches (branch_name, region_id, language_id, branch_type, address, city, postal_code, phone, email, established_date, is_active)
+SELECT 
+    'Kairos ' || r.region_name || ' Main Branch',
+    r.region_id,
+    (ARRAY[1, 2, 1, 2, 1])[r.region_id], -- Assign English or Twi based on region
+    'Main',
+    floor(random() * 100 + 1)::TEXT || ' ' || (ARRAY['Church Street', 'Faith Avenue', 'Hope Road', 'Grace Lane', 'Mission Drive'])[floor(random() * 5 + 1)],
+    (ARRAY['Accra', 'Kumasi', 'Takoradi', 'Koforidua', 'Cape Coast'])[r.region_id],
+    'GA-' || lpad(floor(random() * 10000)::TEXT, 4, '0'),
+    random_phone(),
+    'branch' || r.region_id || '@kairoshurch.org',
+    random_date('2010-01-01'::DATE, '2020-12-31'::DATE),
+    TRUE
+FROM regions r;
+
+-- Add 3 more satellite branches
+INSERT INTO branches (branch_name, region_id, language_id, branch_type, address, city, postal_code, phone, email, established_date, is_active)
+VALUES
+('Kairos Tema Satellite', 1, 1, 'Satellite', '45 Community 9', 'Tema', 'GA-1234', random_phone(), 'tema@kairoshurch.org', '2018-06-15', TRUE),
+('Kairos Osu Campus', 1, 3, 'Campus', '12 Oxford Street', 'Accra', 'GA-5678', random_phone(), 'osu@kairoshurch.org', '2019-03-20', TRUE),
+('Kairos Kumasi Cell', 2, 4, 'Cell', '8 Adum Road', 'Kumasi', 'AK-9012', random_phone(), 'kumasi.cell@kairoshurch.org', '2020-09-10', TRUE);
 
 -- ============================================================================
--- 4. MEMBERS (550 members - diverse names reflecting UK, Ghana, Sierra Leone)
+-- 4. MEMBERS (550 members - 100+ per main branch + additional)
 -- ============================================================================
+
+-- Arrays for generating realistic names
 DO $$
 DECLARE
-    -- British names
-    uk_first_names_male TEXT[] := ARRAY['James', 'Oliver', 'William', 'George', 'Thomas', 'Henry', 'Charles', 'Edward', 'Benjamin', 'Alexander',
-                                         'Daniel', 'Matthew', 'Joseph', 'David', 'Michael', 'Andrew', 'Richard', 'Christopher', 'Jonathan', 'Samuel',
-                                         'Patrick', 'Simon', 'Timothy', 'Stephen', 'Nicholas', 'Anthony', 'Marcus', 'Adrian', 'Phillip', 'Nigel'];
-    uk_first_names_female TEXT[] := ARRAY['Emma', 'Charlotte', 'Sophie', 'Olivia', 'Emily', 'Grace', 'Elizabeth', 'Victoria', 'Catherine', 'Sarah',
-                                           'Hannah', 'Rebecca', 'Rachel', 'Laura', 'Jessica', 'Lucy', 'Anna', 'Megan', 'Chloe', 'Amy',
-                                           'Gemma', 'Natalie', 'Joanne', 'Helen', 'Claire', 'Nicola', 'Karen', 'Michelle', 'Louise', 'Christine'];
-    uk_last_names TEXT[] := ARRAY['Smith', 'Johnson', 'Williams', 'Brown', 'Taylor', 'Davies', 'Wilson', 'Evans', 'Thomas', 'Roberts',
-                                   'Walker', 'Wright', 'Thompson', 'White', 'Hughes', 'Edwards', 'Green', 'Hall', 'Lewis', 'Harris',
-                                   'Clarke', 'Patel', 'Jackson', 'Wood', 'Turner', 'Martin', 'Cooper', 'Hill', 'Ward', 'Morris'];
-    
-    -- Ghanaian names
-    gh_first_names_male TEXT[] := ARRAY['Kwame', 'Kofi', 'Kojo', 'Kwesi', 'Yaw', 'Kwabena', 'Kwaku', 'Emmanuel', 'Daniel', 'Samuel',
-                                          'Isaac', 'Joseph', 'David', 'Michael', 'Peter', 'Paul', 'John', 'Stephen', 'Philip', 'Benjamin',
-                                          'Joshua', 'Caleb', 'Nathan', 'Elijah', 'Moses', 'Aaron', 'Solomon', 'Timothy', 'Mark', 'Francis'];
-    gh_first_names_female TEXT[] := ARRAY['Ama', 'Akua', 'Afia', 'Yaa', 'Abena', 'Akosua', 'Adwoa', 'Grace', 'Mary', 'Ruth',
-                                            'Esther', 'Sarah', 'Rebecca', 'Hannah', 'Mercy', 'Patience', 'Joy', 'Faith', 'Hope', 'Charity',
-                                            'Beatrice', 'Catherine', 'Dorothy', 'Elizabeth', 'Florence', 'Gloria', 'Helen', 'Irene', 'Janet', 'Priscilla'];
-    gh_last_names TEXT[] := ARRAY['Mensah', 'Asante', 'Owusu', 'Boateng', 'Osei', 'Appiah', 'Adjei', 'Agyeman', 'Amponsah', 'Amoako',
-                                   'Darko', 'Frimpong', 'Gyamfi', 'Kyei', 'Manu', 'Nkrumah', 'Ofori', 'Poku', 'Sarpong', 'Tetteh',
-                                   'Adu', 'Bonsu', 'Danso', 'Edusei', 'Fordjour', 'Gyan', 'Henaku', 'Inkoom', 'Kusi', 'Quansah'];
-    
-    -- Sierra Leonean names
-    sl_first_names_male TEXT[] := ARRAY['Mohamed', 'Ibrahim', 'Abdul', 'Alhaji', 'Foday', 'Sorie', 'Alpha', 'Brima', 'Lansana', 'Sheku',
-                                          'Francis', 'Joseph', 'Samuel', 'David', 'John', 'Patrick', 'Emmanuel', 'Daniel', 'Thomas', 'Peter',
-                                          'Augustine', 'Victor', 'Charles', 'Andrew', 'James', 'Paul', 'Michael', 'Sylvester', 'Alfred', 'George'];
-    sl_first_names_female TEXT[] := ARRAY['Fatmata', 'Mariama', 'Aminata', 'Isatu', 'Hawa', 'Kadiatu', 'Adama', 'Zainab', 'Sia', 'Kumba',
-                                            'Mary', 'Grace', 'Ruth', 'Elizabeth', 'Esther', 'Martha', 'Agnes', 'Victoria', 'Patricia', 'Josephine',
-                                            'Alice', 'Dorothy', 'Janet', 'Rebecca', 'Hannah', 'Sarah', 'Margaret', 'Catherine', 'Lucy', 'Florence'];
-    sl_last_names TEXT[] := ARRAY['Kamara', 'Sesay', 'Koroma', 'Bangura', 'Conteh', 'Turay', 'Mansaray', 'Jalloh', 'Kargbo', 'Bah',
-                                   'Williams', 'Johnson', 'Cole', 'Thomas', 'Davies', 'Fofanah', 'Gbla', 'Kallon', 'Kanu', 'Massaquoi',
-                                   'Momoh', 'Sannoh', 'Sheriff', 'Tarawally', 'Yansaneh', 'Lebbie', 'Nyallay', 'Rogers', 'Stevens', 'Wright'];
-    
-    -- Cities by country for address generation
-    uk_cities TEXT[] := ARRAY['London', 'Birmingham', 'Bristol', 'Manchester', 'Leeds', 'Liverpool', 'Sheffield', 'Nottingham', 'Leicester', 'Coventry'];
-    gh_cities TEXT[] := ARRAY['Accra', 'Tema', 'Madina', 'Kasoa', 'Achimota', 'Dansoman', 'Teshie', 'Labadi', 'Spintex', 'East Legon'];
-    sl_cities TEXT[] := ARRAY['Freetown', 'Waterloo', 'Wellington', 'Kissy', 'Lumley', 'Aberdeen', 'Goderich', 'Murray Town', 'Congo Town', 'Cline Town'];
-    
+    first_names_male TEXT[] := ARRAY['Kwame', 'Kofi', 'Kojo', 'Kwesi', 'Yaw', 'Kwabena', 'Kwaku', 'Emmanuel', 'Daniel', 'Samuel',
+                                      'Isaac', 'Joseph', 'David', 'Michael', 'Peter', 'Paul', 'John', 'James', 'Stephen', 'Philip',
+                                      'Benjamin', 'Joshua', 'Caleb', 'Nathan', 'Elijah', 'Moses', 'Aaron', 'Solomon', 'Timothy', 'Mark'];
+    first_names_female TEXT[] := ARRAY['Akosua', 'Adwoa', 'Abenaa', 'Akua', 'Yaa', 'Afua', 'Ama', 'Abena', 'Grace', 'Mercy',
+                                        'Faith', 'Hope', 'Charity', 'Mary', 'Elizabeth', 'Sarah', 'Rebecca', 'Ruth', 'Esther', 'Deborah',
+                                        'Hannah', 'Naomi', 'Rachel', 'Lydia', 'Priscilla', 'Martha', 'Anna', 'Eve', 'Judith', 'Miriam'];
+    last_names TEXT[] := ARRAY['Mensah', 'Owusu', 'Boateng', 'Osei', 'Asante', 'Appiah', 'Adjei', 'Frimpong', 'Yeboah', 'Agyei',
+                                'Darko', 'Amoako', 'Opoku', 'Acheampong', 'Ntim', 'Agyeman', 'Ofori', 'Wiredu', 'Ansah', 'Gyamfi',
+                                'Bonsu', 'Sarpong', 'Afriyie', 'Akoto', 'Antwi', 'Kyei', 'Donkor', 'Amankwah', 'Manu', 'Fordjour'];
+    cities TEXT[] := ARRAY['Accra', 'Kumasi', 'Takoradi', 'Koforidua', 'Cape Coast'];
     i INTEGER;
-    v_first_name TEXT;
-    v_last_name TEXT;
-    v_gender TEXT;
-    v_branch_id INTEGER;
-    v_branch_city TEXT;
-    v_country TEXT;
-    v_city TEXT;
-    v_phone_code TEXT;
-    v_postal_prefix TEXT;
-    v_branch_count INTEGER;
-    generated_email TEXT;
-    existing_member_count INTEGER;
-    rand_val DOUBLE PRECISION;
+    current_branch_id INTEGER;
+    members_per_branch INTEGER := 110;
+    first_name TEXT;
+    last_name TEXT;
+    gender TEXT;
 BEGIN
-    -- Check if we already have members
-    SELECT COUNT(*) INTO existing_member_count FROM dev.members;
-    
-    -- Only generate if we have fewer than 100 members
-    IF existing_member_count < 100 THEN
-        -- Get branch count
-        SELECT COUNT(*) INTO v_branch_count FROM dev.branches;
-        
-        IF v_branch_count > 0 THEN
-            FOR i IN 1..550 LOOP
-                -- Select random branch and get its city/country
-                SELECT b.branch_id, b.city, r.country 
-                INTO v_branch_id, v_branch_city, v_country
-                FROM dev.branches b
-                JOIN dev.regions r ON b.region_id = r.region_id
-                ORDER BY random() 
-                LIMIT 1;
-                
-                -- Randomly select gender
-                rand_val := random();
-                
-                -- Select names based on country
-                IF v_country = 'United Kingdom' THEN
-                    v_phone_code := '+44';
-                    v_postal_prefix := 'UK-';
-                    v_city := uk_cities[floor(random() * 10 + 1)];
-                    IF rand_val > 0.5 THEN
-                        v_gender := 'Male';
-                        v_first_name := uk_first_names_male[floor(random() * 30 + 1)];
-                    ELSE
-                        v_gender := 'Female';
-                        v_first_name := uk_first_names_female[floor(random() * 30 + 1)];
-                    END IF;
-                    v_last_name := uk_last_names[floor(random() * 30 + 1)];
-                    
-                ELSIF v_country = 'Ghana' THEN
-                    v_phone_code := '+233';
-                    v_postal_prefix := 'GH-';
-                    v_city := gh_cities[floor(random() * 10 + 1)];
-                    IF rand_val > 0.5 THEN
-                        v_gender := 'Male';
-                        v_first_name := gh_first_names_male[floor(random() * 30 + 1)];
-                    ELSE
-                        v_gender := 'Female';
-                        v_first_name := gh_first_names_female[floor(random() * 30 + 1)];
-                    END IF;
-                    v_last_name := gh_last_names[floor(random() * 30 + 1)];
-                    
-                ELSE -- Sierra Leone
-                    v_phone_code := '+232';
-                    v_postal_prefix := 'SL-';
-                    v_city := sl_cities[floor(random() * 10 + 1)];
-                    IF rand_val > 0.5 THEN
-                        v_gender := 'Male';
-                        v_first_name := sl_first_names_male[floor(random() * 30 + 1)];
-                    ELSE
-                        v_gender := 'Female';
-                        v_first_name := sl_first_names_female[floor(random() * 30 + 1)];
-                    END IF;
-                    v_last_name := sl_last_names[floor(random() * 30 + 1)];
-                END IF;
-                
-                -- Generate unique email
-                generated_email := random_email(v_first_name, v_last_name);
-                
-                -- Insert member if email doesn't exist
-                INSERT INTO dev.members (
-                    first_name, last_name, middle_name, date_of_birth, gender, 
-                    email, phone, address, city, postal_code, home_branch_id, 
-                    membership_date, is_active, photo_url, 
-                    emergency_contact_name, emergency_contact_phone
-                )
-                SELECT
-                    v_first_name,
-                    v_last_name,
-                    CASE WHEN random() > 0.7 THEN 
-                        CASE v_country 
-                            WHEN 'United Kingdom' THEN uk_last_names[floor(random() * 30 + 1)]
-                            WHEN 'Ghana' THEN gh_last_names[floor(random() * 30 + 1)]
-                            ELSE sl_last_names[floor(random() * 30 + 1)]
-                        END
-                    ELSE NULL END,
-                    random_date('1960-01-01'::DATE, '2005-12-31'::DATE),
-                    v_gender,
-                    generated_email,
-                    random_phone(v_phone_code),
-                    floor(random() * 500 + 1)::TEXT || ' Street ' || floor(random() * 100 + 1)::TEXT,
-                    v_city,
-                    v_postal_prefix || lpad(floor(random() * 10000)::TEXT, 4, '0'),
-                    v_branch_id,
-                    random_date('2015-01-01'::DATE, '2025-12-31'::DATE),
-                    CASE WHEN random() > 0.05 THEN TRUE ELSE FALSE END,
-                    NULL,
-                    CASE WHEN random() > 0.3 THEN v_first_name || ' ' || v_last_name || ' Sr.' ELSE NULL END,
-                    CASE WHEN random() > 0.3 THEN random_phone(v_phone_code) ELSE NULL END
-                WHERE NOT EXISTS (SELECT 1 FROM dev.members WHERE email = generated_email);
-            END LOOP;
-        END IF;
-    END IF;
-END $$;
-
--- ============================================================================
--- 5. ROLES (15 roles)
--- ============================================================================
-INSERT INTO dev.roles (role_name, description, is_active) VALUES
-    ('Choir Member', 'Member of the church choir', TRUE),
-    ('Usher', 'Church usher responsible for seating and assistance', TRUE),
-    ('Sunday School Teacher', 'Teaches Sunday school classes', TRUE),
-    ('Youth Leader', 'Leads youth ministry activities', TRUE),
-    ('Worship Leader', 'Leads worship during services', TRUE),
-    ('Deacon', 'Serves in various church ministries', TRUE),
-    ('Deaconess', 'Serves in various church ministries', TRUE),
-    ('Prayer Team', 'Member of intercessory prayer team', TRUE),
-    ('Media Team', 'Handles audio/visual and media', TRUE),
-    ('Hospitality Team', 'Welcomes and serves visitors', TRUE),
-    ('Evangelism Team', 'Engaged in outreach activities', TRUE),
-    ('Counselor', 'Provides spiritual counseling', TRUE),
-    ('Treasurer', 'Handles church finances', TRUE),
-    ('Secretary', 'Church administrative duties', TRUE),
-    ('Children Ministry', 'Works with children programs', TRUE)
-ON CONFLICT (role_name) DO NOTHING;
-
--- ============================================================================
--- 6. BRANCH_LEADERSHIP (5 main pastors, 10 elders)
--- Only insert if no current leadership exists for the branch
--- ============================================================================
-DO $$
-DECLARE
-    r RECORD;
-    v_member_id INTEGER;
-    v_elder_count INTEGER;
-BEGIN
-    -- Assign Main Pastors for each branch (only if no current pastor exists)
-    FOR r IN SELECT branch_id FROM dev.branches WHERE is_active = TRUE LOOP
-        -- Check if branch already has a current main pastor
-        IF NOT EXISTS (
-            SELECT 1 FROM dev.branch_leadership 
-            WHERE branch_id = r.branch_id AND role = 'Main Pastor' AND is_current = TRUE
-        ) THEN
-            -- Get a random active member from this branch who isn't already a leader
-            SELECT m.member_id INTO v_member_id
-            FROM dev.members m
-            WHERE m.home_branch_id = r.branch_id 
-                AND m.is_active = TRUE
-                AND m.gender = 'Male'
-                AND NOT EXISTS (
-                    SELECT 1 FROM dev.branch_leadership bl 
-                    WHERE bl.member_id = m.member_id AND bl.is_current = TRUE
-                )
-            ORDER BY random()
-            LIMIT 1;
+    -- Create members for each of the first 5 branches
+    FOR current_branch_id IN 1..5 LOOP
+        FOR i IN 1..members_per_branch LOOP
+            -- Randomly select gender
+            gender := (ARRAY['Male', 'Female'])[floor(random() * 2 + 1)];
             
-            IF v_member_id IS NOT NULL THEN
-                INSERT INTO dev.branch_leadership (branch_id, member_id, role, start_date, is_current)
-                VALUES (r.branch_id, v_member_id, 'Main Pastor', random_date('2018-01-01'::DATE, '2023-12-31'::DATE), TRUE);
-            END IF;
-        END IF;
-        
-        -- Add 2 elders per branch (only if branch has fewer than 2 current elders)
-        SELECT COUNT(*) INTO v_elder_count 
-        FROM dev.branch_leadership 
-        WHERE branch_id = r.branch_id AND role = 'Elder' AND is_current = TRUE;
-        
-        WHILE v_elder_count < 2 LOOP
-            SELECT m.member_id INTO v_member_id
-            FROM dev.members m
-            WHERE m.home_branch_id = r.branch_id 
-                AND m.is_active = TRUE
-                AND NOT EXISTS (
-                    SELECT 1 FROM dev.branch_leadership bl 
-                    WHERE bl.member_id = m.member_id AND bl.is_current = TRUE
-                )
-            ORDER BY random()
-            LIMIT 1;
-            
-            IF v_member_id IS NOT NULL THEN
-                INSERT INTO dev.branch_leadership (branch_id, member_id, role, start_date, is_current)
-                VALUES (r.branch_id, v_member_id, 'Elder', random_date('2019-01-01'::DATE, '2024-06-30'::DATE), TRUE);
-                v_elder_count := v_elder_count + 1;
+            -- Select appropriate first name based on gender
+            IF gender = 'Male' THEN
+                first_name := first_names_male[floor(random() * array_length(first_names_male, 1) + 1)];
             ELSE
-                EXIT; -- No more available members
+                first_name := first_names_female[floor(random() * array_length(first_names_female, 1) + 1)];
             END IF;
+            
+            last_name := last_names[floor(random() * array_length(last_names, 1) + 1)];
+            
+            INSERT INTO members (
+                first_name, last_name, middle_name, date_of_birth, gender, 
+                email, phone, address, city, postal_code,
+                home_branch_id, membership_date, is_active,
+                emergency_contact_name, emergency_contact_phone
+            ) VALUES (
+                first_name,
+                last_name,
+                (ARRAY['Kwame', 'Kofi', 'Ama', 'Akua', NULL, NULL])[floor(random() * 6 + 1)],
+                random_date('1950-01-01'::DATE, '2005-12-31'::DATE),
+                gender,
+                random_email(first_name, last_name),
+                random_phone(),
+                floor(random() * 500 + 1)::TEXT || ' ' || (ARRAY['High Street', 'Main Road', 'Palm Avenue', 'Ridge Road', 'Ring Road'])[floor(random() * 5 + 1)],
+                cities[current_branch_id],
+                'P' || lpad(floor(random() * 10000)::TEXT, 4, '0'),
+                current_branch_id,
+                random_date('2015-01-01'::DATE, '2025-12-31'::DATE),
+                random() > 0.05, -- 95% active
+                first_names_male[floor(random() * array_length(first_names_male, 1) + 1)] || ' ' || last_names[floor(random() * array_length(last_names, 1) + 1)],
+                random_phone()
+            );
         END LOOP;
     END LOOP;
 END $$;
 
 -- ============================================================================
--- 7. MEMBER_ROLES (Assign roles to ~60% of members)
--- Only assign if member doesn't already have an active role
+-- 5. ROLES (15 roles)
 -- ============================================================================
-INSERT INTO dev.member_roles (member_id, role_id, branch_id, assigned_date, is_active)
+INSERT INTO roles (role_name, description, is_active) VALUES
+('Choir Member', 'Member of the church choir', TRUE),
+('Usher', 'Church usher responsible for seating and assistance', TRUE),
+('Sunday School Teacher', 'Teaches Sunday school classes', TRUE),
+('Youth Leader', 'Leads youth ministry activities', TRUE),
+('Worship Leader', 'Leads worship during services', TRUE),
+('Deacon', 'Serves in various church ministries', TRUE),
+('Deaconess', 'Serves in various church ministries', TRUE),
+('Prayer Team', 'Member of intercessory prayer team', TRUE),
+('Media Team', 'Handles audio/visual and media', TRUE),
+('Hospitality Team', 'Welcomes and serves visitors', TRUE),
+('Evangelism Team', 'Engaged in outreach activities', TRUE),
+('Counselor', 'Provides spiritual counseling', TRUE),
+('Treasurer', 'Handles church finances', TRUE),
+('Secretary', 'Church administrative duties', TRUE),
+('Children Ministry', 'Works with children programs', TRUE);
+
+-- ============================================================================
+-- 6. BRANCH_LEADERSHIP (5 main pastors, 10 elders)
+-- ============================================================================
+
+-- Assign main pastors (first active member of each main branch)
+INSERT INTO branch_leadership (branch_id, member_id, role, start_date, end_date, is_current)
+SELECT 
+    b.branch_id,
+    (SELECT member_id FROM members WHERE home_branch_id = b.branch_id AND is_active = TRUE ORDER BY member_id LIMIT 1),
+    'Main Pastor',
+    random_date('2015-01-01'::DATE, '2020-12-31'::DATE),
+    NULL,
+    TRUE
+FROM branches b
+WHERE b.branch_id <= 5;
+
+-- Assign 2 elders per main branch
+INSERT INTO branch_leadership (branch_id, member_id, role, start_date, end_date, is_current)
+SELECT 
+    b.branch_id,
+    m.member_id,
+    'Elder',
+    random_date('2016-01-01'::DATE, '2021-12-31'::DATE),
+    NULL,
+    TRUE
+FROM branches b
+CROSS JOIN LATERAL (
+    SELECT member_id 
+    FROM members 
+    WHERE home_branch_id = b.branch_id 
+        AND is_active = TRUE 
+        AND member_id NOT IN (SELECT member_id FROM branch_leadership WHERE branch_id = b.branch_id)
+    ORDER BY random()
+    LIMIT 2
+) m
+WHERE b.branch_id <= 5;
+
+-- ============================================================================
+-- 7. MEMBER_ROLES (Assign roles to members)
+-- ============================================================================
+
+-- Assign random roles to 60% of active members
+INSERT INTO member_roles (member_id, role_id, branch_id, assigned_date, is_active)
 SELECT 
     m.member_id,
-    r.role_id,
+    (SELECT role_id FROM roles WHERE is_active = TRUE ORDER BY random() LIMIT 1),
     m.home_branch_id,
-    random_date('2020-01-01'::DATE, '2025-06-30'::DATE),
+    random_date('2016-01-01'::DATE, '2024-12-31'::DATE),
     TRUE
-FROM dev.members m
-CROSS JOIN LATERAL (
-    SELECT role_id FROM dev.roles WHERE is_active = TRUE ORDER BY random() LIMIT 1
-) r
-WHERE m.is_active = TRUE 
-    AND random() > 0.4
-    AND NOT EXISTS (SELECT 1 FROM dev.member_roles WHERE member_id = m.member_id AND is_active = TRUE)
+FROM members m
+WHERE m.is_active = TRUE AND random() > 0.4
 LIMIT 330;
 
 -- ============================================================================
 -- 8. DEPARTMENTS (10 departments)
 -- ============================================================================
-INSERT INTO dev.departments (department_name, description, is_active) VALUES
-    ('Choir', 'Church choir department', TRUE),
-    ('Ushering', 'Ushering and protocol department', TRUE),
-    ('Technical', 'Audio, visual, and technical support', TRUE),
-    ('Hospitality', 'Guest relations and hospitality', TRUE),
-    ('Youth Ministry', 'Youth programs and activities', TRUE),
-    ('Children Ministry', 'Children programs and Sunday school', TRUE),
-    ('Evangelism', 'Outreach and evangelism department', TRUE),
-    ('Prayer Ministry', 'Intercessory prayer and prayer meetings', TRUE),
-    ('Welfare', 'Member welfare and support', TRUE),
-    ('Administration', 'Church administration and operations', TRUE)
-ON CONFLICT (department_name) DO NOTHING;
+INSERT INTO departments (department_name, description, is_active) VALUES
+('Choir', 'Church choir department', TRUE),
+('Ushering', 'Ushering and protocol department', TRUE),
+('Technical', 'Audio, visual, and technical support', TRUE),
+('Hospitality', 'Guest relations and hospitality', TRUE),
+('Youth Ministry', 'Youth programs and activities', TRUE),
+('Children Ministry', 'Children programs and Sunday school', TRUE),
+('Evangelism', 'Outreach and evangelism department', TRUE),
+('Prayer Ministry', 'Intercessory prayer and prayer meetings', TRUE),
+('Welfare', 'Member welfare and support', TRUE),
+('Administration', 'Church administration and operations', TRUE);
 
 -- ============================================================================
 -- 9. BRANCH_DEPARTMENTS (Instantiate departments in branches)
--- Only create if not already exists
 -- ============================================================================
-INSERT INTO dev.branch_departments (branch_id, department_id, lead_member_id, deputy_member_id, start_date, is_active)
+
+-- Create department instances for each main branch
+INSERT INTO branch_departments (branch_id, department_id, lead_member_id, deputy_member_id, start_date, is_active)
 SELECT 
     b.branch_id,
     d.department_id,
-    (SELECT member_id FROM dev.members WHERE home_branch_id = b.branch_id AND is_active = TRUE ORDER BY random() LIMIT 1),
-    (SELECT member_id FROM dev.members WHERE home_branch_id = b.branch_id AND is_active = TRUE ORDER BY random() LIMIT 1 OFFSET 1),
-    random_date('2020-01-01'::DATE, '2024-01-01'::DATE),
+    (SELECT member_id FROM members WHERE home_branch_id = b.branch_id AND is_active = TRUE AND member_id NOT IN (SELECT member_id FROM branch_leadership WHERE branch_id = b.branch_id) ORDER BY random() LIMIT 1),
+    (SELECT member_id FROM members WHERE home_branch_id = b.branch_id AND is_active = TRUE AND member_id NOT IN (SELECT member_id FROM branch_leadership WHERE branch_id = b.branch_id) ORDER BY random() LIMIT 1 OFFSET 1),
+    random_date('2016-01-01'::DATE, '2022-12-31'::DATE),
     TRUE
-FROM dev.branches b
-CROSS JOIN dev.departments d
-WHERE b.is_active = TRUE AND d.is_active = TRUE
-    AND NOT EXISTS (
-        SELECT 1 FROM dev.branch_departments bd 
-        WHERE bd.branch_id = b.branch_id AND bd.department_id = d.department_id AND bd.is_active = TRUE
-    );
+FROM branches b
+CROSS JOIN departments d
+WHERE b.branch_id <= 5;
 
 -- ============================================================================
 -- 10. DEPARTMENT_MEMBERS (Assign members to departments)
 -- ============================================================================
-INSERT INTO dev.department_members (branch_department_id, member_id, join_date, is_active)
+
+-- Assign 5-10 members to each department instance
+INSERT INTO department_members (branch_department_id, member_id, join_date, is_active)
 SELECT 
     bd.branch_department_id,
     m.member_id,
-    random_date('2021-01-01'::DATE, '2025-01-01'::DATE),
+    random_date('2017-01-01'::DATE, '2024-12-31'::DATE),
     TRUE
-FROM dev.branch_departments bd
-JOIN dev.members m ON m.home_branch_id = bd.branch_id AND m.is_active = TRUE
-WHERE random() > 0.7
-    AND NOT EXISTS (
-        SELECT 1 FROM dev.department_members dm 
-        WHERE dm.branch_department_id = bd.branch_department_id AND dm.member_id = m.member_id
-    )
-LIMIT 500;
+FROM branch_departments bd
+CROSS JOIN LATERAL (
+    SELECT member_id 
+    FROM members 
+    WHERE home_branch_id = bd.branch_id 
+        AND is_active = TRUE
+        AND member_id NOT IN (SELECT member_id FROM branch_leadership WHERE branch_id = bd.branch_id)
+    ORDER BY random()
+    LIMIT floor(random() * 6 + 5)::INTEGER
+) m;
 
 -- ============================================================================
--- 11. FELLOWSHIPS (3-5 per branch)
+-- 11. FELLOWSHIPS (3 fellowships per main branch)
 -- ============================================================================
-DO $$
-DECLARE
-    r RECORD;
-    fellowship_names TEXT[] := ARRAY['Men''s Fellowship', 'Women''s Fellowship', 'Youth Fellowship', 
-                                      'Couples Fellowship', 'Singles Fellowship', 'Young Adults Fellowship',
-                                      'Senior Citizens Fellowship', 'Professional Fellowship'];
-    i INTEGER;
-    v_leader_id INTEGER;
-    v_co_leader_id INTEGER;
-    fellowship_count INTEGER;
-BEGIN
-    FOR r IN SELECT branch_id FROM dev.branches WHERE is_active = TRUE LOOP
-        -- Check how many fellowships already exist for this branch
-        SELECT COUNT(*) INTO fellowship_count FROM dev.fellowships WHERE branch_id = r.branch_id;
-        
-        -- Add fellowships only if fewer than 3 exist
-        IF fellowship_count < 3 THEN
-            FOR i IN 1..floor(random() * 3 + 3)::INTEGER LOOP
-                -- Get random leader
-                SELECT member_id INTO v_leader_id
-                FROM dev.members 
-                WHERE home_branch_id = r.branch_id AND is_active = TRUE
-                ORDER BY random() LIMIT 1;
-                
-                -- Get random co-leader (different from leader)
-                SELECT member_id INTO v_co_leader_id
-                FROM dev.members 
-                WHERE home_branch_id = r.branch_id AND is_active = TRUE AND member_id != v_leader_id
-                ORDER BY random() LIMIT 1;
-                
-                INSERT INTO dev.fellowships (fellowship_name, branch_id, description, leader_id, co_leader_id, meeting_schedule, is_active)
-                SELECT
-                    fellowship_names[((i - 1) % 8) + 1],
-                    r.branch_id,
-                    'Fellowship for spiritual growth and community',
-                    v_leader_id,
-                    v_co_leader_id,
-                    CASE floor(random() * 4)::INTEGER
-                        WHEN 0 THEN 'Every Sunday after service'
-                        WHEN 1 THEN 'Every Wednesday at 6 PM'
-                        WHEN 2 THEN 'First Saturday of each month'
-                        ELSE 'Every Friday at 7 PM'
-                    END,
-                    TRUE
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM dev.fellowships f 
-                    WHERE f.branch_id = r.branch_id AND f.fellowship_name = fellowship_names[((i - 1) % 8) + 1]
-                );
-            END LOOP;
-        END IF;
-    END LOOP;
-END $$;
+
+INSERT INTO fellowships (fellowship_name, branch_id, description, leader_id, co_leader_id, meeting_schedule, is_active)
+SELECT 
+    (ARRAY['Men', 'Women', 'Youth'])[n] || ' Fellowship - ' || b.branch_name,
+    b.branch_id,
+    'Fellowship for ' || (ARRAY['men', 'women', 'youth'])[n] || ' in ' || b.branch_name,
+    (SELECT member_id FROM members WHERE home_branch_id = b.branch_id AND is_active = TRUE ORDER BY random() LIMIT 1 OFFSET (n-1)*2),
+    (SELECT member_id FROM members WHERE home_branch_id = b.branch_id AND is_active = TRUE ORDER BY random() LIMIT 1 OFFSET (n-1)*2+1),
+    (ARRAY['Every Saturday 5pm', 'Every Sunday after service', 'Every Friday 6pm'])[n],
+    TRUE
+FROM branches b
+CROSS JOIN generate_series(1, 3) n
+WHERE b.branch_id <= 5;
 
 -- ============================================================================
 -- 12. FELLOWSHIP_MEMBERS (Assign members to fellowships)
 -- ============================================================================
-INSERT INTO dev.fellowship_members (fellowship_id, member_id, join_date, is_active)
+
+-- Assign 15-25 members per fellowship
+INSERT INTO fellowship_members (fellowship_id, member_id, join_date, is_active)
 SELECT 
     f.fellowship_id,
     m.member_id,
-    random_date('2021-01-01'::DATE, '2025-01-01'::DATE),
+    random_date('2017-01-01'::DATE, '2024-12-31'::DATE),
     TRUE
-FROM dev.fellowships f
-JOIN dev.members m ON m.home_branch_id = f.branch_id AND m.is_active = TRUE
-WHERE random() > 0.6
-    AND NOT EXISTS (
-        SELECT 1 FROM dev.fellowship_members fm 
-        WHERE fm.fellowship_id = f.fellowship_id AND fm.member_id = m.member_id
-    )
-LIMIT 400;
+FROM fellowships f
+CROSS JOIN LATERAL (
+    SELECT member_id 
+    FROM members 
+    WHERE home_branch_id = f.branch_id 
+        AND is_active = TRUE
+    ORDER BY random()
+    LIMIT floor(random() * 11 + 15)::INTEGER
+) m;
 
 -- ============================================================================
--- 13. SERVICES (Create services for the past 12 months)
+-- 13. SERVICES (Weekly services for past 6 months)
 -- ============================================================================
-INSERT INTO dev.services (branch_id, service_date, service_type, service_title, preacher_id, topic, expected_attendance)
+
+-- Generate Sunday services for each branch
+INSERT INTO services (branch_id, service_date, service_type, service_title, preacher_id, topic, expected_attendance)
 SELECT 
     b.branch_id,
-    (CURRENT_DATE - (s.week_offset * 7))::DATE + TIME '09:00:00',
-    CASE s.service_num
-        WHEN 1 THEN 'Sunday Service'
-        ELSE 'Midweek Service'
-    END,
-    CASE s.service_num
-        WHEN 1 THEN 'Sunday Worship Service'
-        ELSE 'Midweek Bible Study'
-    END,
-    (SELECT member_id FROM dev.branch_leadership WHERE branch_id = b.branch_id AND role = 'Main Pastor' AND is_current = TRUE LIMIT 1),
-    CASE floor(random() * 10)::INTEGER
-        WHEN 0 THEN 'Walking in Faith'
-        WHEN 1 THEN 'The Power of Prayer'
-        WHEN 2 THEN 'Living by Grace'
-        WHEN 3 THEN 'Building Strong Families'
-        WHEN 4 THEN 'Serving with Joy'
-        WHEN 5 THEN 'The Love of God'
-        WHEN 6 THEN 'Growing in Christ'
-        WHEN 7 THEN 'Kingdom Living'
-        WHEN 8 THEN 'Spiritual Warfare'
-        ELSE 'The Faithful Life'
-    END,
-    floor(random() * 200 + 50)::INTEGER
-FROM dev.branches b
-CROSS JOIN (
-    SELECT generate_series(0, 51) as week_offset, generate_series(1, 2) as service_num
-) s
-WHERE b.is_active = TRUE
-    AND NOT EXISTS (
-        SELECT 1 FROM dev.services srv 
-        WHERE srv.branch_id = b.branch_id 
-        AND srv.service_date::DATE = (CURRENT_DATE - (s.week_offset * 7))::DATE
-        AND srv.service_type = CASE s.service_num WHEN 1 THEN 'Sunday Service' ELSE 'Midweek Service' END
-    )
-LIMIT 500;
+    date_series + '10:00:00'::TIME,
+    'Sunday Service',
+    'Sunday Worship Service',
+    (SELECT member_id FROM branch_leadership WHERE branch_id = b.branch_id AND role = 'Main Pastor' AND is_current = TRUE),
+    (ARRAY['Faith and Works', 'The Power of Prayer', 'Walking in Love', 'Gods Grace', 'The Holy Spirit', 'Christian Living', 'Spiritual Warfare', 'Gods Promises'])[floor(random() * 8 + 1)],
+    floor(random() * 100 + 150)
+FROM branches b
+CROSS JOIN generate_series(
+    CURRENT_DATE - INTERVAL '6 months',
+    CURRENT_DATE,
+    INTERVAL '7 days'
+) date_series
+WHERE b.branch_id <= 5;
+
+-- Generate midweek services
+INSERT INTO services (branch_id, service_date, service_type, service_title, preacher_id, topic, expected_attendance)
+SELECT 
+    b.branch_id,
+    date_series + '18:30:00'::TIME,
+    'Midweek Service',
+    'Midweek Bible Study',
+    (SELECT member_id FROM branch_leadership WHERE branch_id = b.branch_id AND role IN ('Main Pastor', 'Elder') AND is_current = TRUE ORDER BY random() LIMIT 1),
+    (ARRAY['Book of Romans', 'Acts of the Apostles', 'Gospel of John', 'Psalms Study', 'Proverbs Wisdom', 'Prophetic Books', 'New Testament Letters'])[floor(random() * 7 + 1)],
+    floor(random() * 50 + 80)
+FROM branches b
+CROSS JOIN generate_series(
+    CURRENT_DATE - INTERVAL '6 months',
+    CURRENT_DATE,
+    INTERVAL '7 days'
+) date_series
+WHERE b.branch_id <= 5;
 
 -- ============================================================================
--- 14. SERVICE_ATTENDANCE (Random attendance for services)
+-- 14. SERVICE_ATTENDANCE (70-85% attendance rate)
 -- ============================================================================
-INSERT INTO dev.service_attendance (service_id, member_id, attendance_status, is_first_time_visitor)
+
+-- Generate attendance records
+INSERT INTO service_attendance (service_id, member_id, attendance_status, is_first_time_visitor)
 SELECT 
     s.service_id,
     m.member_id,
-    CASE 
-        WHEN random() > 0.15 THEN 'Present'
-        WHEN random() > 0.5 THEN 'Virtual'
-        ELSE 'Absent'
-    END,
-    CASE WHEN random() > 0.98 THEN TRUE ELSE FALSE END
-FROM dev.services s
-JOIN dev.members m ON m.home_branch_id = s.branch_id AND m.is_active = TRUE
-WHERE random() > 0.3
-    AND NOT EXISTS (SELECT 1 FROM dev.service_attendance WHERE service_id = s.service_id AND member_id = m.member_id)
-LIMIT 5000;
+    (ARRAY['Present', 'Present', 'Present', 'Present', 'Virtual', 'Absent'])[floor(random() * 6 + 1)],
+    FALSE
+FROM services s
+CROSS JOIN LATERAL (
+    SELECT member_id 
+    FROM members 
+    WHERE home_branch_id = s.branch_id 
+        AND is_active = TRUE
+        AND random() > 0.25  -- 75% attendance rate
+) m;
 
 -- ============================================================================
--- 15. OUTREACH_PROGRAMS (2-3 per branch)
+-- 15. OUTREACH_PROGRAMS (2 per branch in past year)
 -- ============================================================================
-INSERT INTO dev.outreach_programs (branch_id, program_name, program_date, location, address, city, description, coordinator_id, total_souls_reached, is_completed)
+
+INSERT INTO outreach_programs (branch_id, program_name, program_date, location, address, city, description, coordinator_id, total_souls_reached, is_completed)
 SELECT 
     b.branch_id,
-    program_names.name,
+    (ARRAY['Community Outreach', 'School Evangelism', 'Market Crusade', 'Street Preaching'])[floor(random() * 4 + 1)] || ' - ' || to_char(random_date('2024-01-01'::DATE, '2025-12-31'::DATE), 'Mon YYYY'),
     random_date('2024-01-01'::DATE, '2025-12-31'::DATE),
-    locations.loc,
-    floor(random() * 100 + 1)::TEXT || ' Main Street',
-    b.city,  -- Use branch city
-    'Community outreach and evangelism program',
-    (SELECT member_id FROM dev.members WHERE home_branch_id = b.branch_id AND is_active = TRUE ORDER BY random() LIMIT 1),
-    floor(random() * 50 + 10)::INTEGER,
-    CASE WHEN random() > 0.3 THEN TRUE ELSE FALSE END
-FROM dev.branches b
-CROSS JOIN (VALUES ('Street Evangelism'), ('Community Outreach'), ('Hospital Visitation'), ('Prison Ministry')) AS program_names(name)
-CROSS JOIN (VALUES ('Market Square'), ('Town Centre'), ('Hospital'), ('Community Centre')) AS locations(loc)
-WHERE b.is_active = TRUE AND random() > 0.7
-    AND NOT EXISTS (
-        SELECT 1 FROM dev.outreach_programs op 
-        WHERE op.branch_id = b.branch_id AND op.program_name = program_names.name
-    )
-LIMIT 25;
+    (ARRAY['Community Center', 'School Grounds', 'Market Square', 'Town Center'])[floor(random() * 4 + 1)],
+    floor(random() * 100 + 1)::TEXT || ' Community Street',
+    (ARRAY['Accra', 'Kumasi', 'Takoradi', 'Koforidua', 'Cape Coast'])[b.branch_id],
+    'Gospel outreach program to reach the community',
+    (SELECT member_id FROM members WHERE home_branch_id = b.branch_id AND is_active = TRUE ORDER BY random() LIMIT 1),
+    floor(random() * 50 + 20),
+    random() > 0.3
+FROM branches b
+CROSS JOIN generate_series(1, 2) n
+WHERE b.branch_id <= 5;
 
 -- ============================================================================
--- 16. SOULS (People reached through outreach - diverse names by country)
+-- 16. SOULS (10-30 per outreach program)
 -- ============================================================================
-INSERT INTO dev.souls (outreach_id, first_name, last_name, phone, email, city, gender, status, assigned_member_id)
+
+INSERT INTO souls (outreach_id, first_name, last_name, phone, email, gender, age_range, assigned_member_id, status)
 SELECT 
     op.outreach_id,
-    -- Select names based on country of the outreach branch
-    CASE 
-        WHEN r.country = 'United Kingdom' THEN
-            CASE WHEN random() > 0.5 THEN 
-                (ARRAY['James', 'Oliver', 'William', 'George', 'Thomas', 'Henry', 'David', 'Michael'])[floor(random() * 8 + 1)]
-            ELSE 
-                (ARRAY['Emma', 'Charlotte', 'Sophie', 'Olivia', 'Emily', 'Grace', 'Elizabeth', 'Victoria'])[floor(random() * 8 + 1)]
-            END
-        WHEN r.country = 'Ghana' THEN
-            CASE WHEN random() > 0.5 THEN 
-                (ARRAY['Kwame', 'Kofi', 'Yaw', 'Emmanuel', 'Samuel', 'David', 'Joseph', 'Peter'])[floor(random() * 8 + 1)]
-            ELSE 
-                (ARRAY['Ama', 'Akua', 'Grace', 'Mary', 'Esther', 'Ruth', 'Sarah', 'Joy'])[floor(random() * 8 + 1)]
-            END
-        ELSE -- Sierra Leone
-            CASE WHEN random() > 0.5 THEN 
-                (ARRAY['Mohamed', 'Ibrahim', 'Abdul', 'Francis', 'Samuel', 'Joseph', 'David', 'Emmanuel'])[floor(random() * 8 + 1)]
-            ELSE 
-                (ARRAY['Fatmata', 'Mariama', 'Aminata', 'Mary', 'Grace', 'Isatu', 'Hawa', 'Elizabeth'])[floor(random() * 8 + 1)]
-            END
-    END,
-    CASE 
-        WHEN r.country = 'United Kingdom' THEN
-            (ARRAY['Smith', 'Johnson', 'Williams', 'Brown', 'Taylor', 'Davies', 'Wilson', 'Evans'])[floor(random() * 8 + 1)]
-        WHEN r.country = 'Ghana' THEN
-            (ARRAY['Mensah', 'Asante', 'Owusu', 'Boateng', 'Osei', 'Appiah', 'Adjei', 'Agyeman'])[floor(random() * 8 + 1)]
-        ELSE -- Sierra Leone
-            (ARRAY['Kamara', 'Sesay', 'Koroma', 'Bangura', 'Conteh', 'Turay', 'Mansaray', 'Jalloh'])[floor(random() * 8 + 1)]
-    END,
-    random_phone(CASE r.country WHEN 'United Kingdom' THEN '+44' WHEN 'Ghana' THEN '+233' ELSE '+232' END),
-    random_email('soul' || floor(random() * 10000)::TEXT, 'contact'),
-    op.city,
-    CASE WHEN random() > 0.5 THEN 'Male' ELSE 'Female' END,
-    (ARRAY['New', 'Following Up', 'Interested', 'Converted'])[floor(random() * 4 + 1)],
-    (SELECT member_id FROM dev.members WHERE home_branch_id = op.branch_id AND is_active = TRUE ORDER BY random() LIMIT 1)
-FROM dev.outreach_programs op
-JOIN dev.branches b ON op.branch_id = b.branch_id
-JOIN dev.regions r ON b.region_id = r.region_id
-CROSS JOIN generate_series(1, 5) AS s
-WHERE NOT EXISTS (SELECT 1 FROM dev.souls WHERE outreach_id = op.outreach_id)
-LIMIT 100;
+    (ARRAY['John', 'Mary', 'Peter', 'Sarah', 'James', 'Grace', 'David', 'Ruth', 'Daniel', 'Esther'])[floor(random() * 10 + 1)],
+    (ARRAY['Mensah', 'Owusu', 'Boateng', 'Asante', 'Osei', 'Appiah', 'Adjei', 'Yeboah'])[floor(random() * 8 + 1)],
+    random_phone(),
+    NULL,
+    (ARRAY['Male', 'Female'])[floor(random() * 2 + 1)],
+    (ARRAY['18-25', '26-35', '36-45', '46-55', '56-65', '65+'])[floor(random() * 6 + 1)],
+    (SELECT member_id FROM members WHERE home_branch_id = op.branch_id AND is_active = TRUE ORDER BY random() LIMIT 1),
+    (ARRAY['New', 'Following Up', 'Interested', 'Converted', 'Not Interested'])[floor(random() * 5 + 1)]
+FROM outreach_programs op
+CROSS JOIN generate_series(1, floor(random() * 21 + 10)::INTEGER) n;
 
 -- ============================================================================
--- 17. FOLLOW_UPS (For souls)
+-- 17. FOLLOW_UPS (1-3 per soul)
 -- ============================================================================
-INSERT INTO dev.follow_ups (soul_id, member_id, follow_up_date, contact_method, contact_status, duration_minutes, notes)
+
+INSERT INTO follow_ups (soul_id, member_id, follow_up_date, contact_method, contact_status, duration_minutes, notes)
 SELECT 
     s.soul_id,
-    s.assigned_member_id,
-    random_date('2024-06-01'::DATE, '2025-12-31'::DATE)::TIMESTAMP,
-    (ARRAY['Phone Call', 'Text Message', 'WhatsApp', 'In-Person Visit'])[floor(random() * 4 + 1)],
+    COALESCE(s.assigned_member_id, (SELECT member_id FROM members WHERE is_active = TRUE ORDER BY random() LIMIT 1)),
+    CURRENT_TIMESTAMP - (random() * INTERVAL '30 days'),
+    (ARRAY['Phone Call', 'WhatsApp', 'In-Person Visit', 'Text Message'])[floor(random() * 4 + 1)],
     (ARRAY['Successful', 'No Answer', 'Call Back Later', 'Interested'])[floor(random() * 4 + 1)],
-    floor(random() * 30 + 5)::INTEGER,
-    'Follow-up conversation with prospect'
-FROM dev.souls s
-WHERE s.assigned_member_id IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM dev.follow_ups WHERE soul_id = s.soul_id)
-LIMIT 150;
+    floor(random() * 45 + 15),
+    'Follow-up conversation regarding church activities and spiritual growth'
+FROM souls s
+CROSS JOIN generate_series(1, floor(random() * 3 + 1)::INTEGER) n;
 
 -- ============================================================================
--- 18. DONATIONS (Financial giving records with country-appropriate currencies)
+-- 18. DONATIONS (10 donations per active member on average)
 -- ============================================================================
-INSERT INTO dev.donations (member_id, branch_id, donation_date, amount, currency, donation_purpose, payment_method, is_anonymous)
+
+INSERT INTO donations (member_id, branch_id, donation_date, amount, currency, donation_purpose, payment_method, is_anonymous)
 SELECT 
     m.member_id,
     m.home_branch_id,
     random_date('2024-01-01'::DATE, '2025-12-31'::DATE),
-    CASE r.country
-        WHEN 'United Kingdom' THEN (floor(random() * 200 + 10) * 5)::DECIMAL(12,2)  -- GBP amounts
-        WHEN 'Ghana' THEN (floor(random() * 500 + 50) * 10)::DECIMAL(12,2)           -- GHS amounts (larger numbers)
-        ELSE (floor(random() * 1000 + 100) * 100)::DECIMAL(12,2)                     -- SLE amounts (much larger)
-    END,
-    CASE r.country
-        WHEN 'United Kingdom' THEN 'GBP'
-        WHEN 'Ghana' THEN 'GHS'
-        ELSE 'SLE'
-    END,
-    (ARRAY['Offering', 'Building Fund', 'Offering'])[floor(random() * 3 + 1)],
-    CASE r.country
-        WHEN 'United Kingdom' THEN (ARRAY['Card', 'Bank Transfer', 'Cash', 'Online'])[floor(random() * 4 + 1)]
-        WHEN 'Ghana' THEN (ARRAY['Mobile Money', 'Cash', 'Bank Transfer', 'Card'])[floor(random() * 4 + 1)]
-        ELSE (ARRAY['Cash', 'Mobile Money', 'Bank Transfer', 'Cash'])[floor(random() * 4 + 1)]
-    END,
-    CASE WHEN random() > 0.95 THEN TRUE ELSE FALSE END
-FROM dev.members m
-JOIN dev.branches b ON m.home_branch_id = b.branch_id
-JOIN dev.regions r ON b.region_id = r.region_id
-WHERE m.is_active = TRUE AND random() > 0.5
-LIMIT 1000;
+    round((random() * 500 + 50)::NUMERIC, 2),
+    'GHS',
+    (ARRAY['Offering', 'Offering', 'Offering', 'Building Fund', 'Building Fund'])[floor(random() * 5 + 1)],
+    (ARRAY['Cash', 'Mobile Money', 'Bank Transfer', 'Card'])[floor(random() * 4 + 1)],
+    random() > 0.9  -- 10% anonymous
+FROM members m
+CROSS JOIN generate_series(1, floor(random() * 6 + 8)::INTEGER) n
+WHERE m.is_active = TRUE
+LIMIT 5000;
 
 -- ============================================================================
--- 19. NOTIFICATIONS (Sample announcements)
+-- 19. NOTIFICATIONS (20 notifications)
 -- ============================================================================
-INSERT INTO dev.notifications (title, message, notification_type, priority, target_scope, sent_by, sent_at)
+
+INSERT INTO notifications (title, message, notification_type, priority, target_scope, target_branch_id, sent_by, sent_at)
 SELECT 
-    titles.title,
-    'This is an important announcement for all members. Please take note of the upcoming activities and events.',
-    types.type,
-    priorities.priority,
-    'All',
-    (SELECT member_id FROM dev.branch_leadership WHERE role = 'Main Pastor' AND is_current = TRUE LIMIT 1),
-    random_date('2025-01-01'::DATE, '2025-12-31'::DATE)::TIMESTAMP
-FROM (VALUES 
-    ('Sunday Service Reminder'),
-    ('Upcoming Church Conference'),
-    ('Prayer Meeting Notice'),
-    ('Youth Program Announcement'),
-    ('Thanksgiving Service')
-) AS titles(title)
-CROSS JOIN (VALUES ('Announcement'), ('Reminder'), ('Event')) AS types(type)
-CROSS JOIN (VALUES ('Normal'), ('High')) AS priorities(priority)
-WHERE random() > 0.7
-LIMIT 15;
+    (ARRAY['Upcoming Event', 'Prayer Request', 'Service Update', 'Important Announcement', 'Ministry Opportunity'])[floor(random() * 5 + 1)],
+    'This is an important message for all members. Please take note and act accordingly.',
+    (ARRAY['Announcement', 'Reminder', 'Alert', 'Event'])[floor(random() * 4 + 1)],
+    (ARRAY['Normal', 'Normal', 'Normal', 'High'])[floor(random() * 4 + 1)],
+    'Branch',
+    b.branch_id,
+    (SELECT member_id FROM branch_leadership WHERE branch_id = b.branch_id AND is_current = TRUE LIMIT 1),
+    CURRENT_TIMESTAMP - (random() * INTERVAL '60 days')
+FROM branches b
+CROSS JOIN generate_series(1, 4) n
+WHERE b.branch_id <= 5;
 
 -- ============================================================================
--- 20. EVENTS (Church events - hosted at headquarters in London)
+-- 20. EVENTS (5 events)
 -- ============================================================================
-INSERT INTO dev.events (event_title, event_theme, description, event_type, start_date, end_date, start_time, end_time, venue, city, requires_registration, max_attendees, coordinator_id, status)
+
+INSERT INTO events (event_title, event_theme, description, event_type, start_date, end_date, start_time, end_time, venue, branch_id, requires_registration, max_attendees, coordinator_id, status)
 SELECT 
-    event_titles.title,
-    'Growing Together in Faith',
-    'Join us for this exciting church event',
-    event_types.type,
-    event_start_date,
-    event_start_date + INTERVAL '3 days',
-    '09:00:00'::TIME,
-    '17:00:00'::TIME,
-    venues.venue,
-    'London',
-    CASE WHEN random() > 0.5 THEN TRUE ELSE FALSE END,
-    floor(random() * 500 + 100)::INTEGER,
-    (SELECT member_id FROM dev.branch_leadership WHERE role = 'Main Pastor' AND is_current = TRUE LIMIT 1),
-    (ARRAY['Published', 'Draft', 'Completed'])[floor(random() * 3 + 1)]
-FROM (VALUES 
-    ('Annual Church Conference'),
-    ('Youth Summit'),
-    ('Women''s Retreat'),
-    ('Men''s Fellowship Gathering'),
-    ('Easter Celebration'),
-    ('Christmas Cantata')
-) AS event_titles(title)
-CROSS JOIN (VALUES ('Conference'), ('Retreat'), ('Celebration'), ('Meeting')) AS event_types(type)
-CROSS JOIN (VALUES ('Main Auditorium'), ('Conference Hall'), ('Church Grounds')) AS venues(venue)
-CROSS JOIN (SELECT random_date('2025-01-01'::DATE, '2025-12-28'::DATE) AS event_start_date) AS dates
-WHERE random() > 0.8
-LIMIT 10;
+    (ARRAY['Annual Conference', 'Youth Convention', 'Family Day', 'Harvest Thanksgiving', 'Easter Convention'])[n],
+    (ARRAY['Moving Forward in Faith', 'Youth Empowerment', 'Family Unity', 'Gods Provision', 'Resurrection Power'])[n],
+    'Special church event for all members and visitors',
+    (ARRAY['Conference', 'Convention', 'Celebration', 'Celebration', 'Conference'])[n],
+    random_date('2025-01-01'::DATE, '2025-12-31'::DATE),
+    random_date('2025-01-01'::DATE, '2025-12-31'::DATE) + INTERVAL '3 days',
+    '09:00:00',
+    '17:00:00',
+    'Church Main Auditorium',
+    (n % 5) + 1,
+    TRUE,
+    500,
+    (SELECT member_id FROM branch_leadership WHERE branch_id = (n % 5) + 1 AND is_current = TRUE LIMIT 1),
+    'Published'
+FROM generate_series(1, 5) n;
 
 -- ============================================================================
--- 21. EVENT_REGISTRATIONS (Member registrations for events)
+-- 21. EVENT_REGISTRATIONS (50-100 per event)
 -- ============================================================================
-INSERT INTO dev.event_registrations (event_id, member_id, registration_status, guest_count)
+
+INSERT INTO event_registrations (event_id, member_id, registration_status, guest_count)
 SELECT 
     e.event_id,
     m.member_id,
-    (ARRAY['Registered', 'Confirmed', 'Waitlisted'])[floor(random() * 3 + 1)],
-    floor(random() * 3)::INTEGER
-FROM dev.events e
-CROSS JOIN dev.members m
-WHERE e.requires_registration = TRUE 
-    AND m.is_active = TRUE 
-    AND random() > 0.9
-    AND NOT EXISTS (
-        SELECT 1 FROM dev.event_registrations er 
-        WHERE er.event_id = e.event_id AND er.member_id = m.member_id
-    )
-LIMIT 200;
+    (ARRAY['Registered', 'Registered', 'Confirmed'])[floor(random() * 3 + 1)],
+    floor(random() * 4)
+FROM events e
+CROSS JOIN LATERAL (
+    SELECT member_id 
+    FROM members 
+    WHERE is_active = TRUE
+    ORDER BY random()
+    LIMIT floor(random() * 51 + 50)::INTEGER
+) m;
 
 -- ============================================================================
 -- CLEANUP: Drop helper functions
 -- ============================================================================
+
 DROP FUNCTION IF EXISTS random_date(DATE, DATE);
 DROP FUNCTION IF EXISTS random_phone();
 DROP FUNCTION IF EXISTS random_email(TEXT, TEXT, TEXT);
 
+-- ============================================================================
+-- COMMIT TRANSACTION
+-- ============================================================================
+
 COMMIT;
 
 -- ============================================================================
--- VERIFICATION: Display counts for all tables
+-- VERIFICATION QUERIES
 -- ============================================================================
+
+-- Display summary statistics
 SELECT 'Data Generation Complete!' as status;
 
-SELECT 'Languages' as entity, COUNT(*) as count FROM dev.languages
-UNION ALL SELECT 'Regions', COUNT(*) FROM dev.regions
-UNION ALL SELECT 'Branches', COUNT(*) FROM dev.branches
-UNION ALL SELECT 'Members', COUNT(*) FROM dev.members
-UNION ALL SELECT 'Active Members', COUNT(*) FROM dev.members WHERE is_active = TRUE
-UNION ALL SELECT 'Branch Leadership', COUNT(*) FROM dev.branch_leadership
-UNION ALL SELECT 'Main Pastors', COUNT(*) FROM dev.branch_leadership WHERE role = 'Main Pastor' AND is_current = TRUE
-UNION ALL SELECT 'Elders', COUNT(*) FROM dev.branch_leadership WHERE role = 'Elder' AND is_current = TRUE
-UNION ALL SELECT 'Roles', COUNT(*) FROM dev.roles
-UNION ALL SELECT 'Member Roles', COUNT(*) FROM dev.member_roles
-UNION ALL SELECT 'Departments', COUNT(*) FROM dev.departments
-UNION ALL SELECT 'Branch Departments', COUNT(*) FROM dev.branch_departments
-UNION ALL SELECT 'Department Members', COUNT(*) FROM dev.department_members
-UNION ALL SELECT 'Fellowships', COUNT(*) FROM dev.fellowships
-UNION ALL SELECT 'Fellowship Members', COUNT(*) FROM dev.fellowship_members
-UNION ALL SELECT 'Services', COUNT(*) FROM dev.services
-UNION ALL SELECT 'Service Attendance', COUNT(*) FROM dev.service_attendance
-UNION ALL SELECT 'Outreach Programs', COUNT(*) FROM dev.outreach_programs
-UNION ALL SELECT 'Souls', COUNT(*) FROM dev.souls
-UNION ALL SELECT 'Follow-ups', COUNT(*) FROM dev.follow_ups
-UNION ALL SELECT 'Donations', COUNT(*) FROM dev.donations
-UNION ALL SELECT 'Notifications', COUNT(*) FROM dev.notifications
-UNION ALL SELECT 'Events', COUNT(*) FROM dev.events
-UNION ALL SELECT 'Event Registrations', COUNT(*) FROM dev.event_registrations
-ORDER BY entity;
+SELECT 'Languages' as entity, COUNT(*) as count FROM languages
+UNION ALL
+SELECT 'Regions', COUNT(*) FROM regions
+UNION ALL
+SELECT 'Branches', COUNT(*) FROM branches
+UNION ALL
+SELECT 'Members', COUNT(*) FROM members
+UNION ALL
+SELECT 'Active Members', COUNT(*) FROM members WHERE is_active = TRUE
+UNION ALL
+SELECT 'Branch Leadership', COUNT(*) FROM branch_leadership
+UNION ALL
+SELECT 'Main Pastors', COUNT(*) FROM branch_leadership WHERE role = 'Main Pastor' AND is_current = TRUE
+UNION ALL
+SELECT 'Elders', COUNT(*) FROM branch_leadership WHERE role = 'Elder' AND is_current = TRUE
+UNION ALL
+SELECT 'Roles', COUNT(*) FROM roles
+UNION ALL
+SELECT 'Member Roles', COUNT(*) FROM member_roles
+UNION ALL
+SELECT 'Departments', COUNT(*) FROM departments
+UNION ALL
+SELECT 'Branch Departments', COUNT(*) FROM branch_departments
+UNION ALL
+SELECT 'Department Members', COUNT(*) FROM department_members
+UNION ALL
+SELECT 'Fellowships', COUNT(*) FROM fellowships
+UNION ALL
+SELECT 'Fellowship Members', COUNT(*) FROM fellowship_members
+UNION ALL
+SELECT 'Services', COUNT(*) FROM services
+UNION ALL
+SELECT 'Service Attendance', COUNT(*) FROM service_attendance
+UNION ALL
+SELECT 'Outreach Programs', COUNT(*) FROM outreach_programs
+UNION ALL
+SELECT 'Souls', COUNT(*) FROM souls
+UNION ALL
+SELECT 'Follow-ups', COUNT(*) FROM follow_ups
+UNION ALL
+SELECT 'Donations', COUNT(*) FROM donations
+UNION ALL
+SELECT 'Notifications', COUNT(*) FROM notifications
+UNION ALL
+SELECT 'Events', COUNT(*) FROM events
+UNION ALL
+SELECT 'Event Registrations', COUNT(*) FROM event_registrations;
 
 -- ============================================================================
 -- END OF SEED DATA

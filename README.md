@@ -1,152 +1,142 @@
-# Kairos
-Kharis Project Kairos — a church administration system for managing branches, members, fellowships, donations, and more.
+# Kairos - Church Administration System
 
-## Quick Demo (no setup required)
+A comprehensive PostgreSQL-based church administration system designed to manage multiple branches across regions. Tracks members, roles, leadership, departments, fellowships, outreach programs, service attendance, donations, notifications, and events.
 
-The fastest way to see Kairos running. You only need **Docker**.
+## Quick Start
 
-```bash
-# 1. Get the demo compose file
-curl -O https://raw.githubusercontent.com/kharis-github/kairos/main/docker-compose.demo.yml
+### Database Setup
 
-# 2. Start everything
-docker compose -f docker-compose.demo.yml up --build
-```
+The database schema is modularized for better maintainability and dependency management. See the [Database Migrations README](database/migrations/README.md) for detailed setup instructions.
 
-Then open **http://localhost:3002** in your browser.
-
-| Credential | Value |
-|---|---|
-| Email | `admin@kairos.church` |
-| Password | `Password1!` |
-
-The first run takes a few minutes to build the images. Subsequent runs are instant. The database is seeded automatically with realistic branches, members, fellowships, and outreach data — no manual steps needed.
-
-To stop: `docker compose -f docker-compose.demo.yml down`  
-To wipe data and start fresh: `docker compose -f docker-compose.demo.yml down -v && docker compose -f docker-compose.demo.yml up`
-
----
-
-## Prerequisites
-
-Make sure the following are installed before getting started:
-
-| Tool | Version | Notes |
-|------|---------|-------|
-| [Node.js](https://nodejs.org/) | ≥ 20 | Use [nvm](https://github.com/nvm-sh/nvm) to manage versions |
-| [npm](https://www.npmjs.com/) | ≥ 10.9 | Comes bundled with Node.js |
-| [Docker](https://www.docker.com/) | any recent | Required to run PostgreSQL locally |
-| [Docker Compose](https://docs.docker.com/compose/) | v2+ | Bundled with Docker Desktop |
-| [Turborepo](https://turbo.build/) | latest | Monorepo build system — `npm install -g turbo` |
-
-## Local Development Setup
-
-### 1. Clone and install dependencies
+#### Quick Installation
 
 ```bash
-git clone <repo-url>
-cd kairos
-npm install
+# Navigate to the migrations directory
+cd database/migrations
+
+# Run the initialization script
+./init_schema.sh
+
+# Or manually execute scripts in order:
+psql -d kairos -f 01_functions.sql
+psql -d kairos -f 02_tables.sql
+psql -d kairos -f 03_constraints.sql
+psql -d kairos -f 04_indexes.sql
+psql -d kairos -f 05_triggers.sql
+psql -d kairos -f 06_comments.sql
 ```
 
-### 2. Configure environment variables
+## Documentation
 
-Copy the example env file and place it in the API app directory:
+- **[Database Schema Guide](database/migrations/README.md)** - Complete database setup and migration instructions
+- **[Administration Guide](ADMINISTRATION.md)** - Detailed entity definitions, constraints, and relationships
+- **[ERD Overview](ERD_OVERVIEW.md)** - Entity relationship diagrams and visualizations
+- **[Development Guidelines](.github/copilot-instructions.md)** - Project architecture and coding standards
+
+## Database Structure
+
+### File Organization
+
+```
+database/
+├── schema.sql                    # Original monolithic schema (deprecated - for reference)
+└── migrations/
+    ├── README.md                 # Complete setup guide
+    ├── init_schema.sh            # Automated initialization script
+    ├── 01_functions.sql          # Utility functions
+    ├── 02_tables.sql             # Table definitions
+    ├── 03_constraints.sql        # Foreign keys, check constraints, unique constraints
+    ├── 04_indexes.sql            # Performance indexes
+    ├── 05_triggers.sql           # Automated column update triggers
+    └── 06_comments.sql           # Table documentation comments
+```
+
+### Core Entities (28 Tables)
+
+1. **Organizational Structure**: Regions, Branches, Members
+2. **Leadership**: Branch Leadership (Pastors & Elders)
+3. **Roles & Assignments**: Roles, Member Roles
+4. **Fellowships**: Fellowships, Fellowship Members, Meetings, Attendance
+5. **Departments**: Departments, Branch Departments, Department Members, Meetings, Attendance
+6. **Outreach**: Programs, Souls, Follow-ups, Participants
+7. **Services**: Services, Service Attendance
+8. **Donations**: Member giving records with purpose tracking
+9. **Notifications**: Targeted announcements and recipients
+10. **Events**: Church events, organizers, notes, registrations
+
+## Key Features
+
+- **Multi-Branch Architecture**: Support for multiple church branches across regions
+- **Flexible Role System**: Members can hold multiple roles across different branches
+- **Leadership Tracking**: Historical records of pastors and elders with current/past status
+- **Attendance Management**: Track attendance for services, fellowship meetings, and department meetings
+- **Outreach Pipeline**: Manage evangelism programs with soul conversion tracking
+- **Donation Tracking**: Record member giving with flexible purpose categories
+- **Smart Notifications**: Targeted messaging to specific groups (branch, region, department, fellowship, role, leadership)
+- **Event Management**: Comprehensive event planning with registration, organizers, and notes
+- **Audit Trail**: Automatic timestamp tracking on all tables
+
+## Technology Stack
+
+- **Database**: PostgreSQL 12+
+- **Schema Version**: 1.0.0
+- **Total Tables**: 28
+- **Migration Scripts**: 6
+
+## Getting Started
+
+1. **Clone the repository**
+   ```bash
+   git clone <repository-url>
+   cd kairos
+   ```
+
+2. **Set up the database**
+   ```bash
+   cd database/migrations
+   ./init_schema.sh kairos
+   ```
+
+3. **Verify installation**
+   ```bash
+   psql -d kairos -c "\dt"  # List all tables
+   ```
+
+## Maintenance
+
+### Creating Backups
 
 ```bash
-cp .env.example apps/api/.env
+# Full database backup
+pg_dump -d kairos -F c -f kairos_backup_$(date +%Y%m%d).dump
+
+# Schema-only backup
+pg_dump -d kairos -s -f kairos_schema_$(date +%Y%m%d).sql
 ```
 
-The defaults work out of the box with the local Docker database. Edit the file if you need to change anything:
+### Schema Updates
 
-```
-DATABASE_URL=postgresql://kairos:kairos@localhost:5432/kairos
-JWT_SECRET=local-dev-secret-change-in-production
-JWT_REFRESH_SECRET=local-dev-refresh-secret-change-in-production
-PORT=3001
-```
+When modifying the schema:
 
-### 3. Start the database
+1. Update the appropriate migration file(s)
+2. Test in a development database
+3. Document changes in commit messages
+4. Follow the execution order when redeploying
 
-```bash
-docker compose up -d
-```
+See [Database Migrations README](database/migrations/README.md) for detailed migration guidelines.
 
-This starts a PostgreSQL 15 container (`kairos-db`) on port `5432` with:
-- **User:** `kairos`
-- **Password:** `kairos`
-- **Database:** `kairos`
+## Project Status
 
-Data is persisted in a named Docker volume (`kairos-pgdata`) so it survives container restarts.
+**Status**: Active Development  
+**Last Updated**: January 18, 2026  
+**Database Version**: 1.0.0
 
-### 4. Run database migrations and seed data
+## License
 
-```bash
-npx turbo db:fresh
-```
+[Add your license information here]
 
-This drops any existing schema, runs all Drizzle migrations, then seeds the database with sample branches, members, and fellowships for development.
+## Support
 
-> To run migrations only (without resetting): `npx turbo db:migrate`  
-> To seed without migrating: `npx turbo db:seed`
-
-### 5. Start the development servers
-
-```bash
-npx turbo dev
-```
-
-Turborepo starts all packages in parallel:
-
-| App | URL | Description |
-|-----|-----|-------------|
-| API (Hono) | http://localhost:3001 | REST API server |
-| Web (Next.js) | http://localhost:3002 | Frontend dashboard |
-
-## Common Commands
-
-```bash
-# Run all tests
-npx turbo test
-
-# Type-check all packages
-npx turbo typecheck
-
-# Lint all packages
-npx turbo lint
-
-# Build all packages for production
-npx turbo build
-
-# Open Drizzle Studio (database GUI)
-npx turbo db:studio
-
-# Generate a new migration after schema changes
-npx turbo db:generate
-```
-
-## Project Structure
-
-```
-apps/
-  api/        — Hono REST API (TypeScript, runs on Node.js)
-  web/        — Next.js 15 frontend (App Router, Tailwind, Shadcn/ui)
-packages/
-  database/   — Drizzle ORM schemas and migrations
-  types/      — Shared TypeScript types and enums
-  utils/      — Shared utilities (auth, errors, validation, logger)
-  api-client/ — Typed HTTP client used by the frontend
-  ui/         — Shadcn/ui component library
-```
-
-## Stopping the Database
-
-```bash
-docker compose down
-```
-
-Add `-v` to also delete all stored data:
-
-```bash
-docker compose down -v
-```
+For questions or issues, please refer to:
+- [Database Setup Guide](database/migrations/README.md)
+- [Entity Documentation](ADMINISTRATION.md)

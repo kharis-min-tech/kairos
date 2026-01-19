@@ -60,7 +60,7 @@ cd database/migrations
 
 After running migrations, verify with:
 ```bash
-psql -d kairos -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'dev';"
+psql -d kairos -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';"
 # Expected: 29 tables
 ```
 
