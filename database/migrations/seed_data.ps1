@@ -39,10 +39,9 @@ function Test-DatabaseExists {
     return $false
 }
 
-# Check if schema is initialized (check for dev schema)
+# Check if schema is initialized
 function Test-SchemaExists {
-    $devSchema = "'dev'"
-    $tableCountQuery = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = $devSchema;"
+    $tableCountQuery = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';"
     $result = psql -d $DatabaseName -t -c $tableCountQuery 2>&1
     
     if ($result -is [array]) {
@@ -50,12 +49,12 @@ function Test-SchemaExists {
     }
     
     $tableCount = [int]($result.ToString().Trim())
-    return $tableCount -ge 29
+    return $tableCount -ge 28
 }
 
 # Check existing data
 function Get-MemberCount {
-    $result = psql -d $DatabaseName -t -c "SELECT COUNT(*) FROM dev.members;" 2>&1
+    $result = psql -d $DatabaseName -t -c "SELECT COUNT(*) FROM members;" 2>&1
     if ($result -is [array]) {
         $result = $result[0]
     }
@@ -122,16 +121,16 @@ function Show-Summary {
     Write-SectionHeader "Data Generation Summary"
     
     $summaryQuery = @"
-        SELECT 'Regions' as entity, COUNT(*) as count FROM dev.regions
-        UNION ALL SELECT 'Branches', COUNT(*) FROM dev.branches
-        UNION ALL SELECT 'Members', COUNT(*) FROM dev.members
-        UNION ALL SELECT 'Active Members', COUNT(*) FROM dev.members WHERE is_active = TRUE
-        UNION ALL SELECT 'Main Pastors', COUNT(*) FROM dev.branch_leadership WHERE role = 'Main Pastor' AND is_current = TRUE
-        UNION ALL SELECT 'Services', COUNT(*) FROM dev.services
-        UNION ALL SELECT 'Service Attendance', COUNT(*) FROM dev.service_attendance
-        UNION ALL SELECT 'Donations', COUNT(*) FROM dev.donations
-        UNION ALL SELECT 'Events', COUNT(*) FROM dev.events
-        UNION ALL SELECT 'Outreach Programs', COUNT(*) FROM dev.outreach_programs
+        SELECT 'Regions' as entity, COUNT(*) as count FROM regions
+        UNION ALL SELECT 'Branches', COUNT(*) FROM branches
+        UNION ALL SELECT 'Members', COUNT(*) FROM members
+        UNION ALL SELECT 'Active Members', COUNT(*) FROM members WHERE is_active = TRUE
+        UNION ALL SELECT 'Main Pastors', COUNT(*) FROM branch_leadership WHERE role = 'Main Pastor' AND is_current = TRUE
+        UNION ALL SELECT 'Services', COUNT(*) FROM services
+        UNION ALL SELECT 'Service Attendance', COUNT(*) FROM service_attendance
+        UNION ALL SELECT 'Donations', COUNT(*) FROM donations
+        UNION ALL SELECT 'Events', COUNT(*) FROM events
+        UNION ALL SELECT 'Outreach Programs', COUNT(*) FROM outreach_programs
         ORDER BY entity;
 "@
     
@@ -209,9 +208,9 @@ function Main {
     Write-Host "  psql -d $DatabaseName" -ForegroundColor White
     Write-Host ""
     Write-Host "Sample queries:" -ForegroundColor Cyan
-    Write-Host "  SELECT * FROM dev.members LIMIT 10;" -ForegroundColor White
-    Write-Host "  SELECT branch_name, COUNT(*) as member_count FROM dev.branches b" -ForegroundColor White
-    Write-Host "    JOIN dev.members m ON b.branch_id = m.home_branch_id" -ForegroundColor White
+    Write-Host "  SELECT * FROM members LIMIT 10;" -ForegroundColor White
+    Write-Host "  SELECT branch_name, COUNT(*) as member_count FROM branches b" -ForegroundColor White
+    Write-Host "    JOIN members m ON b.branch_id = m.home_branch_id" -ForegroundColor White
     Write-Host "    GROUP BY branch_name;" -ForegroundColor White
     Write-Host ""
 }
