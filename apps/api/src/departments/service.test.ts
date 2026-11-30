@@ -1,3 +1,4 @@
+import { branchDepartments, departments } from '@kairos/database';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FunctionalRole } from '@kairos/types';
 
@@ -254,6 +255,8 @@ describe('listBranchDepartments', () => {
     const result = await listBranchDepartments(mockDb, adminAuth, { page: 1, limit: 20 });
     expect(result.data).toEqual([sampleBranchDept]);
     expect(result.meta.total).toBe(1);
+    expect(vi.mocked(mockDb.select).mock.results[0]?.value.orderBy)
+      .toHaveBeenCalledWith(departments.departmentName, branchDepartments.id);
   });
 
   // ── Recruitment volume is leader information ──────────────

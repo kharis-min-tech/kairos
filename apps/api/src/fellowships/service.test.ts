@@ -1,3 +1,4 @@
+import { fellowships } from '@kairos/database';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FunctionalRole } from '@kairos/types';
 
@@ -135,6 +136,8 @@ describe('listFellowships', () => {
     const result = await listFellowships(mockDb, adminAuth, { page: 1, limit: 20 });
     expect(result.data).toEqual([sampleFellowship]);
     expect(result.meta.total).toBe(1);
+    expect(vi.mocked(mockDb.select).mock.results[0]?.value.orderBy)
+      .toHaveBeenCalledWith(fellowships.fellowshipName, fellowships.id);
   });
 
   it('scopes to branch for regular members', async () => {

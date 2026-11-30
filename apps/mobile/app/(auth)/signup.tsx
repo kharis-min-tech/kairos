@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import {
   ArrowRight,
   ChevronLeft,
@@ -34,6 +34,7 @@ import type { Member } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { apiBaseUrl, mapboxPublicToken } from '@/lib/config';
 import { mapOAuthErrorSlug, type OAuthStartResult } from '@/lib/oauth';
+import { BranchPicker } from '@/components/branch-picker';
 import { OAuthButtonGroup } from '@/components/oauth-button-group';
 import { useAuthStore } from '@/store/auth';
 import { useMfaChallengeStore } from '@/store/mfa-challenge';
@@ -43,8 +44,6 @@ import { CanvasLogo } from '@/components/motion/canvas-logo';
 import { CanvasButton } from '@/components/motion/canvas-button';
 
 const MIN_PASSWORD = 8;
-
-type PickerKind = 'branch' | 'gender' | null;
 
 const GENDERS: ('Male' | 'Female')[] = ['Male', 'Female'];
 
@@ -76,17 +75,7 @@ export default function SignupScreen() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const [picker, setPicker] = useState<PickerKind>(null);
-
-  const branches = useQuery({
-    queryKey: ['branches', 'public'],
-    queryFn: async () => (await api.branches.listPublic()).data ?? [],
-  });
-
-  const branchLabel = useMemo(() => {
-    const b = branches.data?.find((br) => br.id === homeBranchId);
-    return b ? `${b.branchName}${b.regionName ? ` · ${b.regionName}` : ''}` : '';
-  }, [branches.data, homeBranchId]);
+  const [genderPickerOpen, setGenderPickerOpen] = useState(false);
 
   function validate() {
     const next: Record<string, string> = {};
@@ -297,17 +286,14 @@ export default function SignupScreen() {
                   containerStyle={{ marginTop: spacing.md }}
                 />
 
-                <View style={{ marginTop: spacing.md, gap: 4 }}>
-                  <Text style={styles.fieldLabel}>Home branch</Text>
-                  <PickerRow
-                    value={branchLabel}
-                    placeholder={
-                      branches.isLoading ? 'Loading branches…' : 'Choose your home branch'
-                    }
-                    onPress={() => setPicker('branch')}
-                    error={errors['homeBranchId']}
-                  />
-                </View>
+                <BranchPicker
+                  value={homeBranchId}
+                  onChange={(branchId) => {
+                    setHomeBranchId(branchId);
+                    setErrors((p) => ({ ...p, homeBranchId: '' }));
+                  }}
+                  error={errors['homeBranchId']}
+                />
 
                 <View style={styles.pairRow}>
                   <View style={{ flex: 1 }}>
@@ -328,7 +314,7 @@ export default function SignupScreen() {
                     <PickerRow
                       value={gender}
                       placeholder="—"
-                      onPress={() => setPicker('gender')}
+                      onPress={() => setGenderPickerOpen(true)}
                     />
                   </View>
                 </View>
@@ -464,62 +450,14 @@ export default function SignupScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Branch picker */}
-      <Modal
-        visible={picker === 'branch'}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setPicker(null)}
-      >
-        <Pressable style={styles.backdrop} onPress={() => setPicker(null)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>Home branch</Text>
-            <ScrollView style={{ maxHeight: 400 }}>
-              {(branches.data ?? []).map((b) => {
-                const active = b.id === homeBranchId;
-                return (
-                  <Pressable
-                    key={b.id}
-                    onPress={() => {
-                      setHomeBranchId(b.id);
-                      setErrors((p) => ({ ...p, homeBranchId: '' }));
-                      setPicker(null);
-                    }}
-                    style={[styles.sheetRow, active && styles.sheetRowActive]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={[
-                          styles.sheetRowLabel,
-                          active && styles.sheetRowLabelActive,
-                        ]}
-                      >
-                        {b.branchName}
-                      </Text>
-                      {b.regionName ? (
-                        <Text style={styles.sheetRowMeta}>{b.regionName}</Text>
-                      ) : null}
-                    </View>
-                    {active ? (
-                      <Check color={c.primary} size={16} strokeWidth={2} />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
       {/* Gender picker */}
       <Modal
-        visible={picker === 'gender'}
+        visible={genderPickerOpen}
         animationType="slide"
         transparent
-        onRequestClose={() => setPicker(null)}
+        onRequestClose={() => setGenderPickerOpen(false)}
       >
-        <Pressable style={styles.backdrop} onPress={() => setPicker(null)}>
+        <Pressable style={styles.backdrop} onPress={() => setGenderPickerOpen(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Gender</Text>
@@ -530,7 +468,7 @@ export default function SignupScreen() {
                   key={g}
                   onPress={() => {
                     setGender(g);
-                    setPicker(null);
+                    setGenderPickerOpen(false);
                   }}
                   style={[styles.sheetRow, active && styles.sheetRowActive]}
                 >
@@ -585,12 +523,10 @@ function PickerRow({
   value,
   placeholder,
   onPress,
-  error,
 }: {
   value: string;
   placeholder: string;
   onPress: () => void;
-  error?: string;
 }) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
@@ -598,14 +534,13 @@ function PickerRow({
     <View style={{ gap: 4 }}>
       <Pressable
         onPress={onPress}
-        style={[styles.pickerField, error ? styles.pickerFieldError : null]}
+        style={styles.pickerField}
       >
         <Text style={value ? styles.pickerValue : styles.pickerPlaceholder}>
           {value || placeholder}
         </Text>
         <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
       </Pressable>
-      {error ? <Text style={styles.errorLine}>{error}</Text> : null}
     </View>
   );
 }
@@ -704,10 +639,6 @@ function makeStyles(c: ThemeColors) {
     paddingHorizontal: spacing.md,
     minHeight: 44,
   },
-  pickerFieldError: {
-    borderColor: c.danger,
-    borderWidth: 1.5,
-  },
   pickerValue: { ...typography.body, color: c.ink, flex: 1 },
   pickerPlaceholder: {
     ...typography.body,
@@ -785,10 +716,6 @@ function makeStyles(c: ThemeColors) {
   sheetRowLabelActive: {
     color: c.primary,
     fontWeight: '600',
-  },
-  sheetRowMeta: {
-    ...typography.meta,
-    color: c.inkMuted,
   },
 });
 }

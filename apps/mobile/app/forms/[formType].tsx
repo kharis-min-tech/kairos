@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
@@ -166,9 +166,14 @@ function DeclarativeForm({
   // `parentContactPhone` and has no `phone` at all.
   const subjectLink = definition.subjectLink;
 
+  const queryClient = useQueryClient();
   const submit = useMutation({
     mutationFn: async (data: SubmitFormRequest) =>
       (await api.forms.submit(definition.formType, data)).data!,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['me', 'form-submissions'] });
+      void queryClient.invalidateQueries({ queryKey: ['forms', 'submissions', 'review'] });
+    },
   });
 
   const values = state.values as Record<string, unknown>;

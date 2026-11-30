@@ -18,6 +18,7 @@ import type {
   HomeGettingStartedItem,
   HomeGroupSummary,
   HomePulseWarning,
+  HomeRefs,
   HomeTaskItem,
 } from '@kairos/types';
 import { api } from '@/lib/api-client';
@@ -73,6 +74,14 @@ export default function Home() {
   const altitude = data?.altitude ?? 'personal';
 
 
+  function openMeeting({ fellowshipId, meetingId }: HomeRefs) {
+    if (fellowshipId && meetingId) {
+      router.push(`/fellowships/${fellowshipId}/meetings/${meetingId}`);
+    } else {
+      router.push(fellowshipId ? `/fellowships/${fellowshipId}` : '/fellowships');
+    }
+  }
+
   function openAgendaItem(item: HomeAgendaItem) {
     switch (item.kind) {
       case 'service':
@@ -82,7 +91,7 @@ export default function Home() {
         router.push('/rota');
         return;
       case 'fellowship_meeting':
-        router.push(`/fellowships/${item.refs.fellowshipId}` as never);
+        openMeeting(item.refs);
         return;
       case 'membership_session':
         router.push('/membership' as never);
@@ -148,10 +157,10 @@ export default function Home() {
         router.push(`/members/${item.refs.memberId}` as never);
         return;
       case 'fellowship_met':
-        router.push(`/fellowships/${item.refs.fellowshipId}` as never);
+        openMeeting(item.refs);
         return;
       case 'form_submitted':
-        router.push('/forms/submissions' as never);
+        router.push(`/forms/submissions/${item.id}`);
         return;
       case 'soul_captured':
         router.push('/souls' as never);

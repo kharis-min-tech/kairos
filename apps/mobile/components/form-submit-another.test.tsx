@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { BAPTISM_FORM } from '@kairos/types';
+import FormRenderer from '../app/forms/[formType]';
 
 const mockSubmit = jest.fn(async () => ({ data: { id: 'sub-1' } }));
 
@@ -38,8 +39,6 @@ jest.mock('@/store/auth', () => ({
 jest.mock('@/components/member-picker-sheet', () => ({
   MemberPickerSheet: () => null,
 }));
-
-import FormRenderer from '../app/forms/[formType]';
 
 /**
  * One client, torn down after each test. A fresh `new QueryClient()` per render
@@ -99,6 +98,15 @@ describe('mobile form — submit another', () => {
 
     expect(screen.getByText('Submit another')).toBeTruthy();
     expect(screen.getByText('Back to forms')).toBeTruthy();
+  });
+
+  it('refreshes the personal history and review queue after a submission succeeds', async () => {
+    const invalidate = jest.spyOn(qc, 'invalidateQueries');
+    render(<FormRenderer />, { wrapper });
+    await fillAndSubmit();
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me', 'form-submissions'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['forms', 'submissions', 'review'] });
   });
 
   it('returns a blank form, with consent un-ticked so the next one is its own', async () => {

@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { alert } from '@/lib/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -37,7 +36,6 @@ import {
   Button,
   Card,
   DatePicker,
-  gradients,
   radii,
   spacing,
   typography,
@@ -45,12 +43,17 @@ import {
   type ThemeColors,
   useColors,
 } from '@kairos/ui-native';
-import type { FellowshipJoinRequestWithMember } from '@kairos/types';
-import { NEW_BELIEVER_STAGE_LABEL, type NewBelieverStageValue } from '@kairos/types';
+import {
+  NEW_BELIEVER_STAGE_LABEL,
+  type FellowshipJoinRequestWithMember,
+  type NewBelieverStageValue,
+} from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 import { MemberPickerSheet } from '@/components/member-picker-sheet';
+import { FellowshipMeetingList } from '@/components/fellowship-meeting-list';
+import { localMeetingDate } from '@/lib/fellowship-meetings';
 
 function formatMeetingDate(iso: string | Date): string {
   const d = iso instanceof Date ? iso : new Date(iso);
@@ -155,7 +158,7 @@ export default function FellowshipDetail() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [logMeetingOpen, setLogMeetingOpen] = useState(false);
   const [meetingDate, setMeetingDate] = useState(
-    new Date().toISOString().slice(0, 10),
+    localMeetingDate(new Date()),
   );
   const [meetingTitle, setMeetingTitle] = useState('');
   const [meetingLocation, setMeetingLocation] = useState('');
@@ -175,7 +178,7 @@ export default function FellowshipDetail() {
       setLogMeetingOpen(false);
       setMeetingTitle('');
       setMeetingLocation('');
-      setMeetingDate(new Date().toISOString().slice(0, 10));
+      setMeetingDate(localMeetingDate(new Date()));
       alert.info('Meeting logged', undefined);
     },
     onError: (e: Error) =>
@@ -190,16 +193,6 @@ export default function FellowshipDetail() {
   };
 
   const f = fellowship.data;
-  const today = new Date();
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const upcoming = (meetings.data ?? [])
-    .filter((m) => new Date(m.meetingDate) >= startOfToday)
-    .sort((a, b) => new Date(a.meetingDate).getTime() - new Date(b.meetingDate).getTime());
-  const nextMeeting = upcoming[0] ?? null;
-  const recentPast = (meetings.data ?? [])
-    .filter((m) => new Date(m.meetingDate) < startOfToday)
-    .sort((a, b) => new Date(b.meetingDate).getTime() - new Date(a.meetingDate).getTime())
-    .slice(0, 4);
 
   const pendingRequests = (joinRequests.data ?? []).filter(
     (r: FellowshipJoinRequestWithMember) => r.status === 'pending',
@@ -308,12 +301,7 @@ export default function FellowshipDetail() {
 
         {f ? (
           <>
-            <LinearGradient
-              colors={gradients.brand}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.heroCard}
-            >
+            <Card padding="lg" style={styles.heroCard}>
               <Text style={styles.heroEyebrow}>{f.fellowshipType?.toUpperCase()}</Text>
               <Text style={styles.heroTitle}>{f.fellowshipName}</Text>
               {f.branchName ? <Text style={styles.heroBranch}>{f.branchName}</Text> : null}
@@ -322,7 +310,7 @@ export default function FellowshipDetail() {
               ) : null}
               {(f.meetingDay || f.meetingTime) ? (
                 <View style={styles.heroMetaRow}>
-                  <Calendar color="rgba(255,255,255,0.85)" size={14} strokeWidth={1.5} />
+                  <Calendar color={c.inkMuted} size={14} strokeWidth={1.5} />
                   <Text style={styles.heroMetaLabel}>
                     {[f.meetingDay, f.meetingTime].filter(Boolean).join(' · ')}
                   </Text>
@@ -336,7 +324,7 @@ export default function FellowshipDetail() {
                   </Text>
                 </View>
               ) : null}
-            </LinearGradient>
+            </Card>
 
             {showJoin ? (
               <Card padding="md" style={{ gap: spacing.sm }}>
@@ -347,6 +335,7 @@ export default function FellowshipDetail() {
                 </Text>
                 <Button
                   label={requestToJoin.isPending ? 'Sending…' : 'Request to join'}
+                  variant="outline"
                   fullWidth
                   busy={requestToJoin.isPending}
                   onPress={() => requestToJoin.mutate()}
@@ -364,21 +353,6 @@ export default function FellowshipDetail() {
                   Sent {formatMeetingDate(String(myPendingRequest.createdAt))}. The
                   leader will review it and you will hear back.
                 </Text>
-              </Card>
-            ) : null}
-
-            {nextMeeting ? (
-              <Card padding="md" style={styles.nextCard}>
-                <Text style={styles.sectionEyebrow}>NEXT MEETING</Text>
-                <Text style={styles.nextDate}>
-                  {formatMeetingDate(nextMeeting.meetingDate)}
-                </Text>
-                {nextMeeting.meetingTitle ? (
-                  <Text style={styles.nextTitle}>{nextMeeting.meetingTitle}</Text>
-                ) : null}
-                {nextMeeting.location ? (
-                  <Text style={styles.nextMeta}>{nextMeeting.location}</Text>
-                ) : null}
               </Card>
             ) : null}
 
@@ -493,6 +467,32 @@ export default function FellowshipDetail() {
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <View style={styles.sectionIconTile}>
+                  <Calendar color={c.primary} size={14} strokeWidth={1.5} />
+                </View>
+                <Text style={styles.sectionTitle}>Meetings</Text>
+                {canWrite ? (
+                  <Pressable
+                    onPress={() => setLogMeetingOpen(true)}
+                    style={styles.addMemberBtn}
+                    hitSlop={6}
+                    accessibilityLabel="Log a meeting"
+                  >
+                    <Plus color={c.primary} size={16} strokeWidth={1.5} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <FellowshipMeetingList
+                key={id}
+                fellowshipId={id}
+                meetings={meetings.data}
+                isLoading={meetings.isLoading}
+                isError={meetings.isError}
+              />
+            </View>
+
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionIconTile}>
                   <Users color={c.primary} size={14} strokeWidth={1.5} />
                 </View>
                 <Text style={styles.sectionTitle}>Members</Text>
@@ -560,52 +560,6 @@ export default function FellowshipDetail() {
                       Long-press a row to remove them from the fellowship.
                     </Text>
                   ) : null}
-                </View>
-              )}
-            </View>
-
-            <View style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <View style={styles.sectionIconTile}>
-                  <Calendar color={c.primary} size={14} strokeWidth={1.5} />
-                </View>
-                <Text style={styles.sectionTitle}>Meetings</Text>
-                {canWrite ? (
-                  <Pressable
-                    onPress={() => setLogMeetingOpen(true)}
-                    style={styles.addMemberBtn}
-                    hitSlop={6}
-                    accessibilityLabel="Log a meeting"
-                  >
-                    <Plus color={c.primary} size={16} strokeWidth={1.5} />
-                  </Pressable>
-                ) : null}
-              </View>
-              {recentPast.length === 0 ? (
-                <Text style={styles.emptyLine}>
-                  No meetings logged yet. Tap + to record one.
-                </Text>
-              ) : (
-                <View style={styles.meetingList}>
-                  {recentPast.map((m) => (
-                    <View key={m.id} style={styles.meetingRow}>
-                      <View style={styles.meetingDateTile}>
-                        <Text style={styles.meetingDateLabel}>
-                          {formatMeetingDate(m.meetingDate)}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.meetingTitle} numberOfLines={1}>
-                          {m.meetingTitle ?? 'Meeting'}
-                        </Text>
-                        {m.location ? (
-                          <Text style={styles.meetingMeta} numberOfLines={1}>
-                            {m.location}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-                  ))}
                 </View>
               )}
             </View>
@@ -695,6 +649,7 @@ export default function FellowshipDetail() {
                 <View style={{ flex: 1 }}>
                   <Button
                     label={createMeeting.isPending ? 'Saving…' : 'Log meeting'}
+                    variant="outline"
                     onPress={() => createMeeting.mutate()}
                     loading={createMeeting.isPending}
                     disabled={!meetingDate.trim()}
@@ -727,19 +682,18 @@ function makeStyles(c: ThemeColors) {
   },
   heroCard: {
     borderRadius: radii.lg,
-    padding: spacing.lg,
     gap: spacing.xs,
   },
   heroEyebrow: {
     ...typography.eyebrow,
-    color: c.gold,
+    color: c.primary,
     letterSpacing: 1.2,
   },
-  heroTitle: { ...typography.screenTitle, color: '#ffffff' },
-  heroBranch: { ...typography.meta, color: 'rgba(255,255,255,0.75)' },
+  heroTitle: { ...typography.screenTitle, color: c.ink },
+  heroBranch: { ...typography.meta, color: c.inkMuted },
   heroDescription: {
     ...typography.body,
-    color: 'rgba(255,255,255,0.85)',
+    color: c.inkMuted,
     marginTop: spacing.sm,
     lineHeight: 20,
   },
@@ -751,26 +705,23 @@ function makeStyles(c: ThemeColors) {
   },
   heroMetaLabel: {
     ...typography.body,
-    color: 'rgba(255,255,255,0.85)',
+    color: c.inkMuted,
   },
   leaderRow: {
     marginTop: spacing.md,
     paddingTop: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.2)',
+    borderTopColor: c.divider,
   },
   leaderEyebrow: {
     ...typography.eyebrow,
-    color: 'rgba(255,255,255,0.7)',
+    color: c.inkMuted,
   },
   leaderName: {
     ...typography.body,
-    color: '#ffffff',
+    color: c.ink,
     fontWeight: '600',
     marginTop: 2,
-  },
-  nextCard: {
-    gap: spacing.xs,
   },
   joinTitle: { ...typography.cardTitle, color: c.ink },
   joinMeta: { ...typography.body, color: c.inkMuted, lineHeight: 20 },
@@ -779,24 +730,6 @@ function makeStyles(c: ThemeColors) {
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-  },
-  sectionEyebrow: {
-    ...typography.eyebrow,
-    color: c.inkMuted,
-  },
-  nextDate: {
-    ...typography.screenTitle,
-    color: c.ink,
-    fontSize: 20,
-  },
-  nextTitle: {
-    ...typography.body,
-    color: c.ink,
-    fontWeight: '600',
-  },
-  nextMeta: {
-    ...typography.meta,
-    color: c.inkMuted,
   },
   linkCard: {
     flexDirection: 'row',
@@ -902,30 +835,6 @@ function makeStyles(c: ThemeColors) {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  meetingList: { gap: spacing.xs },
-  meetingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    backgroundColor: c.card,
-    borderRadius: radii.md,
-    padding: spacing.md,
-  },
-  meetingDateTile: {
-    minWidth: 60,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radii.sm,
-    backgroundColor: 'rgba(93,63,211,0.1)',
-    alignItems: 'center',
-  },
-  meetingDateLabel: {
-    ...typography.meta,
-    color: c.primary,
-    fontWeight: '700',
-  },
-  meetingTitle: { ...typography.body, color: c.ink, fontWeight: '500' },
-  meetingMeta: { ...typography.meta, color: c.inkMuted },
   errorLine: {
     ...typography.body,
     color: c.danger,

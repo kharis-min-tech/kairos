@@ -25,6 +25,7 @@ import {
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
 import { mapboxPublicToken } from '@/lib/config';
+import { BranchPicker } from '@/components/branch-picker';
 import { useAuthStore } from '@/store/auth';
 import { CanvasGround } from '@/components/motion/canvas-ground';
 import { CanvasCard } from '@/components/motion/canvas-card';
@@ -60,7 +61,7 @@ export default function CompleteProfileScreen() {
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [homeBranchId, setHomeBranchId] = useState('');
   const [acceptedPolicies, setAcceptedPolicies] = useState(false);
-  const [picker, setPicker] = useState<'branch' | 'relationship' | null>(null);
+  const [relationshipPickerOpen, setRelationshipPickerOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -99,11 +100,6 @@ export default function CompleteProfileScreen() {
       ?.emergencyContactRelationship ?? '',
   );
 
-  const branches = useQuery({
-    queryKey: ['branches', 'public'],
-    queryFn: async () => (await api.branches.listPublic()).data ?? [],
-  });
-
   // Live consent status — only require the T&C tick if the caller doesn't
   // already hold a current-version acceptance. Server double-checks.
   const consent = useQuery({
@@ -118,11 +114,6 @@ export default function CompleteProfileScreen() {
         row.needsAccept,
     );
   }, [consent.data]);
-
-  const branchLabel = useMemo(() => {
-    const b = branches.data?.find((br) => br.id === homeBranchId);
-    return b ? `${b.branchName}${b.regionName ? ` · ${b.regionName}` : ''}` : '';
-  }, [branches.data, homeBranchId]);
 
   function validate() {
     const next: Record<string, string> = {};
@@ -221,27 +212,14 @@ export default function CompleteProfileScreen() {
               containerStyle={{ marginTop: spacing.md }}
             />
 
-            <View style={{ marginTop: spacing.md, gap: 4 }}>
-              <Text style={styles.fieldLabel}>Home branch</Text>
-              <Pressable
-                onPress={() => setPicker('branch')}
-                style={[
-                  styles.pickerField,
-                  errors['homeBranchId'] ? styles.pickerFieldError : null,
-                ]}
-              >
-                <Text
-                  style={branchLabel ? styles.pickerValue : styles.pickerPlaceholder}
-                >
-                  {branchLabel ||
-                    (branches.isLoading ? 'Loading branches…' : 'Please pick…')}
-                </Text>
-                <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-              </Pressable>
-              {errors['homeBranchId'] ? (
-                <Text style={styles.errorLine}>{errors['homeBranchId']}</Text>
-              ) : null}
-            </View>
+            <BranchPicker
+              value={homeBranchId}
+              onChange={(branchId) => {
+                setHomeBranchId(branchId);
+                setErrors((p) => ({ ...p, homeBranchId: '' }));
+              }}
+              error={errors['homeBranchId']}
+            />
 
             {needsPolicyAccept ? (
               <>
@@ -383,7 +361,7 @@ export default function CompleteProfileScreen() {
               <View style={{ marginTop: spacing.sm, gap: 4 }}>
                 <Text style={styles.fieldLabel}>Relationship</Text>
                 <Pressable
-                  onPress={() => setPicker('relationship')}
+                  onPress={() => setRelationshipPickerOpen(true)}
                   style={styles.pickerField}
                 >
                   <Text
@@ -423,59 +401,12 @@ export default function CompleteProfileScreen() {
       </KeyboardAvoidingView>
 
       <Modal
-        visible={picker === 'branch'}
+        visible={relationshipPickerOpen}
         animationType="slide"
         transparent
-        onRequestClose={() => setPicker(null)}
+        onRequestClose={() => setRelationshipPickerOpen(false)}
       >
-        <Pressable style={styles.backdrop} onPress={() => setPicker(null)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>Home branch</Text>
-            <ScrollView style={{ maxHeight: 400 }}>
-              {(branches.data ?? []).map((b) => {
-                const active = b.id === homeBranchId;
-                return (
-                  <Pressable
-                    key={b.id}
-                    onPress={() => {
-                      setHomeBranchId(b.id);
-                      setErrors((p) => ({ ...p, homeBranchId: '' }));
-                      setPicker(null);
-                    }}
-                    style={[styles.sheetRow, active && styles.sheetRowActive]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={[
-                          styles.sheetRowLabel,
-                          active && styles.sheetRowLabelActive,
-                        ]}
-                      >
-                        {b.branchName}
-                      </Text>
-                      {b.regionName ? (
-                        <Text style={styles.sheetRowMeta}>{b.regionName}</Text>
-                      ) : null}
-                    </View>
-                    {active ? (
-                      <Check color={c.primary} size={16} strokeWidth={2} />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      <Modal
-        visible={picker === 'relationship'}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setPicker(null)}
-      >
-        <Pressable style={styles.backdrop} onPress={() => setPicker(null)}>
+        <Pressable style={styles.backdrop} onPress={() => setRelationshipPickerOpen(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Relationship</Text>
@@ -487,7 +418,7 @@ export default function CompleteProfileScreen() {
                     key={r}
                     onPress={() => {
                       setEcRel(r);
-                      setPicker(null);
+                      setRelationshipPickerOpen(false);
                     }}
                     style={[styles.sheetRow, active && styles.sheetRowActive]}
                   >
@@ -544,7 +475,6 @@ function makeStyles(c: ThemeColors) {
       borderRadius: radii.md,
       backgroundColor: c.card,
     },
-    pickerFieldError: { borderColor: c.danger },
     pickerValue: { ...typography.body, color: c.ink },
     pickerPlaceholder: { ...typography.body, color: c.inkFaded },
     errorLine: {
@@ -670,6 +600,5 @@ function makeStyles(c: ThemeColors) {
     sheetRowActive: { backgroundColor: 'rgba(93,63,211,0.06)' },
     sheetRowLabel: { ...typography.body, color: c.ink },
     sheetRowLabelActive: { color: c.primary, fontWeight: '600' },
-    sheetRowMeta: { ...typography.meta, color: c.inkMuted, marginTop: 2 },
   });
 }

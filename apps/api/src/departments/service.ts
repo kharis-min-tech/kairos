@@ -243,6 +243,7 @@ export async function listBranchDepartments(
       .innerJoin(departments, eq(branchDepartments.departmentId, departments.id))
       .leftJoin(members, eq(branchDepartments.leadMemberId, members.id))
       .where(where)
+      .orderBy(departments.departmentName, branchDepartments.id)
       .limit(query.limit)
       .offset(offset),
     db.select({ value: count() }).from(branchDepartments).where(where),

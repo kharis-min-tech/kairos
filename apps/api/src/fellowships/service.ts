@@ -140,6 +140,7 @@ export async function listFellowships(
       .leftJoin(branches, eq(fellowships.branchId, branches.id))
       .leftJoin(members, eq(fellowships.leaderId, members.id))
       .where(where)
+      .orderBy(fellowships.fellowshipName, fellowships.id)
       .limit(query.limit)
       .offset(offset),
     db.select({ value: count() }).from(fellowships).where(where),

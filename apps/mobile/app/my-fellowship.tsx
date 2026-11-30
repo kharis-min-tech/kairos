@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,6 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, Calendar, MapPin, UsersRound } from 'lucide-react-native';
@@ -19,7 +18,6 @@ import {
   Badge,
   Card,
   EmptyState,
-  gradients,
   radii,
   spacing,
   typography,
@@ -30,6 +28,7 @@ import {
 import { NEW_BELIEVER_STAGE_LABEL, type NewBelieverStageValue } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
+import { FellowshipMeetingList } from '@/components/fellowship-meeting-list';
 
 export default function MyFellowship() {
   const styles = useThemedStyles(makeStyles);
@@ -58,24 +57,11 @@ export default function MyFellowship() {
   });
 
   const meetings = useQuery({
-    queryKey: ['fellowship-meetings', active?.id],
+    queryKey: ['fellowships', active?.id, 'meetings'],
     enabled: !!active?.id,
     queryFn: async () => (await api.fellowships.meetings.list(active!.id)).data ?? [],
   });
 
-  const sortedMeetings = useMemo(
-    () =>
-      (meetings.data ?? [])
-        .slice()
-        .sort((a, b) => new Date(b.meetingDate).getTime() - new Date(a.meetingDate).getTime()),
-    [meetings.data],
-  );
-  const [nextMeeting, ...pastMeetings] = sortedMeetings.filter((m) => {
-    return new Date(m.meetingDate).getTime() >= Date.now() - 24 * 60 * 60 * 1000;
-  });
-  const recentPast = pastMeetings.length > 0
-    ? pastMeetings.slice(0, 4)
-    : sortedMeetings.slice(0, 4);
 
   const refresh = () => {
     list.refetch();
@@ -137,12 +123,7 @@ export default function MyFellowship() {
 
         {active ? (
           <>
-            <LinearGradient
-              colors={gradients.brand}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.heroCard}
-            >
+            <Card padding="lg" style={styles.heroCard}>
               <Text style={styles.heroEyebrow}>
                 {active.fellowshipType.toUpperCase()}
               </Text>
@@ -154,7 +135,7 @@ export default function MyFellowship() {
               <View style={styles.heroMetaRow}>
                 {active.meetingDay || active.meetingTime ? (
                   <View style={styles.heroMetaItem}>
-                    <Calendar color="rgba(255,255,255,0.85)" size={14} strokeWidth={1.5} />
+                    <Calendar color={c.inkMuted} size={14} strokeWidth={1.5} />
                     <Text style={styles.heroMetaText}>
                       {[active.meetingDay, active.meetingTime].filter(Boolean).join(' · ')}
                     </Text>
@@ -162,7 +143,7 @@ export default function MyFellowship() {
                 ) : null}
                 {active.meetingSchedule ? (
                   <View style={styles.heroMetaItem}>
-                    <MapPin color="rgba(255,255,255,0.85)" size={14} strokeWidth={1.5} />
+                    <MapPin color={c.inkMuted} size={14} strokeWidth={1.5} />
                     <Text style={styles.heroMetaText}>{active.meetingSchedule}</Text>
                   </View>
                 ) : null}
@@ -183,26 +164,23 @@ export default function MyFellowship() {
                   </View>
                 </View>
               ) : null}
-            </LinearGradient>
+            </Card>
 
-            {nextMeeting ? (
-              <Card padding="md" style={styles.section}>
-                <Text style={styles.sectionEyebrow}>NEXT MEETING</Text>
-                <Text style={styles.sectionTitle}>
-                  {nextMeeting.meetingTitle ?? 'Fellowship meeting'}
-                </Text>
-                <Text style={styles.sectionMeta}>
-                  {new Date(nextMeeting.meetingDate).toLocaleDateString(undefined, {
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'long',
-                  })}
-                </Text>
-                {nextMeeting.location ? (
-                  <Text style={styles.sectionMeta}>{nextMeeting.location}</Text>
-                ) : null}
-              </Card>
-            ) : null}
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionIconTile}>
+                  <Calendar color={c.primary} size={16} strokeWidth={1.5} />
+                </View>
+                <Text style={styles.sectionHeaderText}>Meetings</Text>
+              </View>
+              <FellowshipMeetingList
+                key={active.id}
+                fellowshipId={active.id}
+                meetings={meetings.data}
+                isLoading={meetings.isLoading}
+                isError={meetings.isError}
+              />
+            </View>
 
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
@@ -250,30 +228,6 @@ export default function MyFellowship() {
                 </View>
               )}
             </View>
-
-            {recentPast.length > 0 ? (
-              <View style={styles.section}>
-                <View style={styles.sectionHeader}>
-                  <View style={styles.sectionIconTile}>
-                    <Calendar color={c.primary} size={16} strokeWidth={1.5} />
-                  </View>
-                  <Text style={styles.sectionHeaderText}>Recent meetings</Text>
-                </View>
-                {recentPast.map((m) => (
-                  <View key={m.id} style={styles.meetingRow}>
-                    <Text style={styles.meetingDate}>
-                      {new Date(m.meetingDate).toLocaleDateString(undefined, {
-                        day: 'numeric',
-                        month: 'short',
-                      })}
-                    </Text>
-                    <Text style={styles.meetingTitle}>
-                      {m.meetingTitle ?? 'Fellowship meeting'}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
           </>
         ) : null}
       </ScrollView>
@@ -282,8 +236,6 @@ export default function MyFellowship() {
 }
 
 function NoFellowship() {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   const router = useRouter();
   return (
     <Card padding="md">
@@ -338,21 +290,20 @@ function makeStyles(c: ThemeColors) {
   chipLabelActive: { color: '#ffffff' },
   heroCard: {
     borderRadius: radii.lg,
-    padding: spacing.lg,
     gap: spacing.xs,
   },
   heroEyebrow: {
     ...typography.eyebrow,
-    color: c.gold,
+    color: c.primary,
     letterSpacing: 1.2,
   },
   heroTitle: {
     ...typography.screenTitle,
-    color: '#ffffff',
+    color: c.ink,
   },
   heroBranch: {
     ...typography.meta,
-    color: 'rgba(255,255,255,0.75)',
+    color: c.inkMuted,
   },
   heroMetaRow: {
     flexDirection: 'row',
@@ -367,7 +318,7 @@ function makeStyles(c: ThemeColors) {
   },
   heroMetaText: {
     ...typography.meta,
-    color: 'rgba(255,255,255,0.85)',
+    color: c.inkMuted,
   },
   leaderRow: {
     flexDirection: 'row',
@@ -376,15 +327,15 @@ function makeStyles(c: ThemeColors) {
     marginTop: spacing.md,
     paddingTop: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.2)',
+    borderTopColor: c.divider,
   },
   leaderEyebrow: {
     ...typography.eyebrow,
-    color: 'rgba(255,255,255,0.7)',
+    color: c.inkMuted,
   },
   leaderName: {
     ...typography.body,
-    color: '#ffffff',
+    color: c.ink,
     fontWeight: '600',
   },
   section: {
@@ -408,18 +359,6 @@ function makeStyles(c: ThemeColors) {
     color: c.ink,
     flex: 1,
   },
-  sectionEyebrow: {
-    ...typography.eyebrow,
-    color: c.inkMuted,
-  },
-  sectionTitle: {
-    ...typography.cardTitle,
-    color: c.ink,
-  },
-  sectionMeta: {
-    ...typography.body,
-    color: c.inkMuted,
-  },
   memberList: {
     gap: spacing.xs,
   },
@@ -433,25 +372,6 @@ function makeStyles(c: ThemeColors) {
   },
   memberName: { ...typography.body, color: c.ink },
   memberMeta: { ...typography.meta, color: c.inkMuted },
-  meetingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    backgroundColor: c.card,
-    borderRadius: radii.md,
-    padding: spacing.md,
-  },
-  meetingDate: {
-    ...typography.meta,
-    color: c.primary,
-    fontWeight: '600',
-    width: 56,
-  },
-  meetingTitle: {
-    ...typography.body,
-    color: c.ink,
-    flex: 1,
-  },
   emptyLine: {
     ...typography.body,
     color: c.inkMuted,

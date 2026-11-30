@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -8,16 +8,18 @@ import {
   FlatList,
   RefreshControl,
   ScrollView,
+  Modal,
+  Platform,
+  Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, X, Plus, Calendar, Map as MapIcon } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { Check, ChevronLeft, ChevronRight, Plus, Calendar, Map as MapIcon, SlidersHorizontal, X } from 'lucide-react-native';
 import {
   EmptyState,
-  Badge,
   Card,
-  Input,
+  Button,
   radii,
   spacing,
   typography,
@@ -25,24 +27,20 @@ import {
   type ThemeColors,
   useColors,
 } from '@kairos/ui-native';
-import type { FellowshipType, FellowshipWithBranch } from '@kairos/types';
+import type { FellowshipType } from '@kairos/types';
 import { FellowshipType as FellowshipTypeEnum } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
+import { DirectorySearch } from '@/components/directory-search';
+import { useReduceMotion } from '@/components/motion/use-reduce-motion';
+import { directoryBranch, matchesDirectorySearch, useDirectoryPages, useDirectorySearch } from '@/lib/directory-search';
 
 const PAGE_SIZE = 25;
 
-type BranchScope = 'home' | 'all';
+type FellowshipFilters = { branchScope: 'home' | 'all'; type: FellowshipType | null };
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
+const DEFAULT_FILTERS: FellowshipFilters = { branchScope: 'home', type: null };
 
 export default function FellowshipsDirectory() {
   const styles = useThemedStyles(makeStyles);
@@ -58,59 +56,44 @@ export default function FellowshipsDirectory() {
     caps.systemRole === 'admin' || (!!homeBranchId && caps.has('branch:write', { kind: 'branch', id: homeBranchId }));
 
   const [searchInput, setSearchInput] = useState('');
-  const [branchScope, setBranchScope] = useState<BranchScope>('home');
-  const [typeFilter, setTypeFilter] = useState<FellowshipType | null>(null);
-  const debouncedSearch = useDebounced(searchInput.trim().toLowerCase(), 250);
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [draft, setDraft] = useState<FellowshipFilters | null>(null);
+  const { branchScope, type: typeFilter } = filters;
+  const reduced = useReduceMotion();
+  const search = useDirectorySearch(searchInput);
 
-  const branchIdParam = branchScope === 'home' ? homeBranchId : undefined;
-
-  // The list endpoint has no server-side search — filter client-side after fetch.
-  const list = useInfiniteQuery({
-    queryKey: [
-      'fellowships',
-      'list-infinite',
-      { branchId: branchIdParam, fellowshipType: typeFilter },
-    ],
-    initialPageParam: 1,
-    queryFn: async ({ pageParam }) => {
-      const res = await api.fellowships.list({
-        branchId: branchIdParam,
-        fellowshipType: typeFilter ?? undefined,
-        page: pageParam,
-        limit: PAGE_SIZE,
-      });
-      return res.data!;
-    },
-    getNextPageParam: (last) => {
-      const page = last.meta?.page ?? 1;
-      const totalPages = last.meta?.totalPages ?? 1;
-      return page < totalPages ? page + 1 : undefined;
-    },
-  });
-
-  const rows = useMemo(
-    () => (list.data?.pages ?? []).flatMap((p) => p.data as FellowshipWithBranch[]),
-    [list.data],
+  const canChangeBranchScope = !!homeBranchId && caps.systemRole === 'admin';
+  const branchId = caps.systemRole === 'admin'
+    ? (branchScope === 'home' ? homeBranchId : undefined)
+    : directoryBranch(user);
+  const { query: list, rows, searching, loadMore } = useDirectoryPages(
+    ['fellowships', 'list-infinite', user?.id, { branchId, fellowshipType: typeFilter }],
+    async (page) => (await api.fellowships.list({
+      branchId,
+      fellowshipType: typeFilter ?? undefined,
+      page,
+      limit: PAGE_SIZE,
+    })).data!,
+    !!search,
   );
-
-  const filtered = useMemo(() => {
-    if (!debouncedSearch) return rows;
-    return rows.filter((r) => {
-      const hay = `${r.fellowshipName} ${r.branchName ?? ''} ${r.description ?? ''}`.toLowerCase();
-      return hay.includes(debouncedSearch);
-    });
-  }, [rows, debouncedSearch]);
-
-  const total = list.data?.pages[0]?.meta?.total ?? rows.length;
-  const showEmpty = !list.isLoading && filtered.length === 0;
+  const filtered = rows.filter((item) =>
+    matchesDirectorySearch(search, item.fellowshipName, item.fellowshipType, item.branchName, item.description),
+  );
+  const filterSummary = [
+    canChangeBranchScope ? (branchScope === 'home' ? 'My branch' : 'All available branches') : null,
+    typeFilter,
+  ].filter(Boolean).join(' · ');
+  const hasFilters = (canChangeBranchScope && branchScope === 'all') || !!typeFilter;
+  const total = search ? filtered.length : list.data?.pages[0]?.meta?.total ?? rows.length;
+  const showEmpty = !list.isLoading && !list.isError && !searching && filtered.length === 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.headerBar}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
           <ChevronLeft color={c.ink} size={24} strokeWidth={1.5} />
         </Pressable>
-        <Text style={styles.headerTitle}>Fellowships</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>Fellowships</Text>
         <View style={styles.headerActions}>
           <Pressable
             onPress={() => router.push('/fellowships/map' as never)}
@@ -133,58 +116,97 @@ export default function FellowshipsDirectory() {
       </View>
 
       <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search fellowships"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
-        />
-
-        <View style={styles.filterRow}>
-          <ScopeChip
-            active={branchScope === 'home'}
-            onPress={() => setBranchScope('home')}
-            label="My branch"
+        <View style={styles.searchRow}>
+          <DirectorySearch
+            label="Search fellowships"
+            value={searchInput}
+            onChangeText={setSearchInput}
+            style={styles.searchField}
           />
-          <ScopeChip
-            active={branchScope === 'all'}
-            onPress={() => setBranchScope('all')}
-            label="All"
-          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Filters"
+            accessibilityHint={filterSummary || undefined}
+            accessibilityState={{ expanded: draft !== null }}
+            onPress={() => {
+              Keyboard.dismiss();
+              setDraft(filters);
+            }}
+            style={({ pressed }) => [
+              styles.filterButton,
+              hasFilters && styles.filterButtonActive,
+              pressed && styles.pressed,
+            ]}
+          >
+            <SlidersHorizontal color={hasFilters ? c.primary : c.ink} size={20} strokeWidth={1.7} />
+          </Pressable>
         </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.typeChipScroll}
-          contentContainerStyle={styles.typeChipRow}
-        >
-          <TypeChip
-            active={typeFilter === null}
-            onPress={() => setTypeFilter(null)}
-            label="Any type"
-          />
-          {Object.values(FellowshipTypeEnum).map((t) => (
-            <TypeChip
-              key={t}
-              active={typeFilter === t}
-              onPress={() => setTypeFilter(t)}
-              label={t}
-            />
-          ))}
-        </ScrollView>
+        {filterSummary ? <Text style={styles.filterSummary}>{filterSummary}</Text> : null}
       </View>
+
+      <Modal
+        visible={draft !== null}
+        animationType={reduced === false ? 'slide' : 'none'}
+        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+        allowSwipeDismissal
+        onRequestClose={() => setDraft(null)}
+      >
+        <SafeAreaView style={styles.safe}>
+          <View style={styles.sheetHeader}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close filters"
+              style={styles.closeButton}
+              onPress={() => setDraft(null)}
+            >
+              <X color={c.ink} size={21} />
+            </Pressable>
+            <Text accessibilityRole="header" style={styles.sheetTitle}>Filters</Text>
+            <Button variant="ghost" label="Reset filters" onPress={() => setDraft(DEFAULT_FILTERS)} />
+          </View>
+          <ScrollView contentContainerStyle={styles.sheetContent}>
+            {canChangeBranchScope ? (
+              <View accessibilityRole="radiogroup" style={styles.options}>
+                <Text style={styles.optionHeading}>Branch</Text>
+                <FilterOption
+                  label="My branch"
+                  selected={draft?.branchScope === 'home'}
+                  onPress={() => setDraft({ ...(draft ?? filters), branchScope: 'home' })}
+                />
+                <FilterOption
+                  label="All available branches"
+                  selected={draft?.branchScope === 'all'}
+                  onPress={() => setDraft({ ...(draft ?? filters), branchScope: 'all' })}
+                />
+              </View>
+            ) : null}
+            <View accessibilityRole="radiogroup" style={styles.options}>
+              <Text style={styles.optionHeading}>Fellowship type</Text>
+              <FilterOption label="Any type" selected={!draft?.type} onPress={() => setDraft({ ...(draft ?? filters), type: null })} />
+              {Object.values(FellowshipTypeEnum).map((type) => (
+                <FilterOption
+                  key={type}
+                  label={type}
+                  selected={draft?.type === type}
+                  onPress={() => setDraft({ ...(draft ?? filters), type })}
+                />
+              ))}
+            </View>
+          </ScrollView>
+          <View style={styles.sheetFooter}>
+            <Pressable
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.applyButton, pressed && styles.applyPressed]}
+              onPress={() => {
+                if (draft) setFilters(draft);
+                setDraft(null);
+              }}
+            >
+              <Text style={styles.applyLabel}>Apply filters</Text>
+            </Pressable>
+          </View>
+        </SafeAreaView>
+      </Modal>
 
       <FlatList
         data={filtered}
@@ -194,12 +216,10 @@ export default function FellowshipsDirectory() {
         maxToRenderPerBatch={16}
         windowSize={10}
         removeClippedSubviews
-        onEndReached={() => {
-          if (list.hasNextPage && !list.isFetchingNextPage) {
-            list.fetchNextPage();
-          }
-        }}
+        onEndReached={loadMore}
         onEndReachedThreshold={0.4}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={list.isRefetching}
@@ -209,20 +229,22 @@ export default function FellowshipsDirectory() {
         }
         ListHeaderComponent={
           <View style={{ marginBottom: spacing.md }}>
-            {list.isLoading ? (
+            {list.isLoading || (searching && filtered.length === 0) ? (
               <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.xl }} />
             ) : null}
 
             {list.isError ? (
               <Card padding="md">
-                <Text style={styles.errorLine}>
-                  Couldn&apos;t load fellowships:{' '}
-                  {list.error instanceof Error ? list.error.message : 'Unknown error'}
-                </Text>
+                <EmptyState
+                  variant="screen"
+                  title="Couldn’t load fellowships"
+                  message="Try loading the list again."
+                  action={<Button variant="outline" label="Try again" onPress={() => void list.refetch()} />}
+                />
               </Card>
             ) : null}
 
-            {filtered.length > 0 ? (
+            {filtered.length > 0 && !searching ? (
               <Text style={styles.countLabel}>
                 {filtered.length}
                 {filtered.length < total ? ` of ${total}` : ''}{' '}
@@ -237,9 +259,9 @@ export default function FellowshipsDirectory() {
               <EmptyState
                 title="No fellowships found"
                 message={
-                  debouncedSearch
-                    ? `Nothing matched "${debouncedSearch}". Try a different query or clear filters.`
-                    : 'No fellowships in this scope. Tap + to create one.'
+                  search || hasFilters
+                    ? 'Try a different search or clear the filters.'
+                    : 'There are no fellowships to show.'
                 }
               />
             </Card>
@@ -271,12 +293,8 @@ export default function FellowshipsDirectory() {
           </Pressable>
         )}
         ListFooterComponent={
-          list.isFetchingNextPage ? (
+          list.isFetchingNextPage && filtered.length > 0 ? (
             <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.md }} />
-          ) : list.hasNextPage ? (
-            <View style={{ height: spacing.md }} />
-          ) : filtered.length > 0 ? (
-            <Text style={styles.endOfList}>End of list</Text>
           ) : null
         }
       />
@@ -284,12 +302,10 @@ export default function FellowshipsDirectory() {
   );
 }
 
-function ScopeChip({
-  active,
-  onPress,
-  label,
+function FilterOption({
+  selected, onPress, label,
 }: {
-  active: boolean;
+  selected: boolean;
   onPress: () => void;
   label: string;
 }) {
@@ -297,35 +313,13 @@ function ScopeChip({
   const c = useColors();
   return (
     <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
       onPress={onPress}
-      style={[styles.scopeChip, active && styles.scopeChipActive]}
+      style={({ pressed }) => [styles.option, pressed && styles.pressed]}
     >
-      <Text style={[styles.scopeChipLabel, active && styles.scopeChipLabelActive]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function TypeChip({
-  active,
-  onPress,
-  label,
-}: {
-  active: boolean;
-  onPress: () => void;
-  label: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.typeChip, active && styles.typeChipActive]}
-    >
-      <Text style={[styles.typeChipLabel, active && styles.typeChipLabelActive]} numberOfLines={1}>
-        {label}
-      </Text>
+      <Text style={styles.optionLabel}>{label}</Text>
+      {selected ? <Check color={c.primary} size={20} strokeWidth={2} /> : null}
     </Pressable>
   );
 }
@@ -342,124 +336,112 @@ export function useBranchOptions() {
 
 function makeStyles(c: ThemeColors) {
   return StyleSheet.create({
-  safe: { flex: 1, backgroundColor: c.page },
-  headerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  headerTitle: { ...typography.cardTitle, color: c.ink },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  controlsBlock: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  scopeChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  scopeChipActive: {
-    backgroundColor: c.primary,
-  },
-  scopeChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  scopeChipLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
-  },
-  typeChipScroll: { flexGrow: 0, flexShrink: 0 },
-  typeChipRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    paddingRight: spacing.lg,
-    alignItems: 'center',
-  },
-  typeChip: {
-    paddingHorizontal: spacing.sm,
-    height: 30,
-    justifyContent: 'center',
-    borderRadius: radii.sm,
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-  },
-  typeChipActive: {
-    backgroundColor: 'rgba(93,63,211,0.1)',
-    borderColor: c.primary,
-  },
-  typeChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-  },
-  typeChipLabelActive: {
-    color: c.primary,
-    fontWeight: '700',
-  },
-  container: {
-    padding: spacing.lg,
-    paddingTop: 0,
-    paddingBottom: spacing.xxl,
-  },
-  countLabel: {
-    ...typography.meta,
-    color: c.inkMuted,
-    paddingHorizontal: spacing.xs,
-  },
-  rowWrap: {
-    marginBottom: spacing.sm,
-  },
-  rowCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  rowName: {
-    ...typography.body,
-    color: c.ink,
-    fontWeight: '600',
-  },
-  rowMetaLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    flexWrap: 'wrap',
-  },
-  rowMeta: {
-    ...typography.meta,
-    color: c.inkMuted,
-  },
-  scheduleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
-  },
-  rowSubMeta: {
-    ...typography.meta,
-    color: c.inkFaded,
-  },
-  errorLine: {
-    ...typography.body,
-    color: c.danger,
-  },
-  endOfList: {
-    ...typography.meta,
-    color: c.inkFaded,
-    textAlign: 'center',
-    marginTop: spacing.md,
-  },
-});
+    safe: { flex: 1, backgroundColor: c.page },
+    headerBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+    },
+    headerTitle: { ...typography.cardTitle, color: c.ink },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    controlsBlock: {
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.sm,
+      gap: spacing.sm,
+    },
+    searchRow: { flexDirection: 'row', gap: spacing.sm },
+    searchField: { flex: 1 },
+    filterButton: {
+      width: 44,
+      height: 44,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: c.card,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    filterButtonActive: { borderColor: c.primary },
+    filterSummary: { ...typography.meta, color: c.inkMuted, paddingHorizontal: spacing.xs },
+    pressed: { backgroundColor: c.subtle },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+    },
+    sheetTitle: { ...typography.cardTitle, color: c.ink },
+    closeButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    sheetFooter: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+    applyButton: {
+      minHeight: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.primary,
+      borderRadius: radii.md,
+    },
+    applyPressed: { opacity: 0.82 },
+    applyLabel: { ...typography.body, fontWeight: '600', color: c.onPrimary },
+    sheetContent: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
+    options: { gap: StyleSheet.hairlineWidth },
+    optionHeading: { ...typography.meta, color: c.inkMuted, marginBottom: spacing.sm },
+    option: {
+      minHeight: 48,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      backgroundColor: c.card,
+      borderRadius: radii.sm,
+    },
+    optionLabel: { ...typography.body, color: c.ink, flex: 1 },
+    container: {
+      padding: spacing.lg,
+      paddingTop: 0,
+      paddingBottom: spacing.xxl,
+    },
+    countLabel: {
+      ...typography.meta,
+      color: c.inkMuted,
+      paddingHorizontal: spacing.xs,
+    },
+    rowWrap: {
+      marginBottom: spacing.sm,
+    },
+    rowCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    rowName: {
+      ...typography.body,
+      color: c.ink,
+      fontWeight: '600',
+    },
+    rowMetaLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      flexWrap: 'wrap',
+    },
+    rowMeta: {
+      ...typography.meta,
+      color: c.inkMuted,
+    },
+    scheduleLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      marginTop: 2,
+    },
+    rowSubMeta: {
+      ...typography.meta,
+      color: c.inkFaded,
+    },
+  });
 }
 

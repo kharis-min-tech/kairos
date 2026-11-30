@@ -1,9 +1,12 @@
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 // A real QueryClient: the screen's own query drives what the row renders.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CommunityScreen from '../app/(tabs)/community';
 
+jest.mock('@/components/motion/use-reduce-motion', () => ({ useReduceMotion: () => true }));
+
 const mockMembersList = jest.fn();
+const mockFellowshipsList = jest.fn();
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
@@ -23,13 +26,13 @@ jest.mock('lucide-react-native', () => {
   const React = require('react');
   const { View } = require('react-native');
   const icon = () => React.createElement(View);
-  return { Search: icon, ChevronRight: icon };
+  return { Search: icon, ChevronRight: icon, X: icon };
 });
 
 jest.mock('@/lib/api-client', () => ({
   api: {
     members: { list: (...a: unknown[]) => mockMembersList(...a) },
-    fellowships: { list: jest.fn() },
+    fellowships: { list: (...a: unknown[]) => mockFellowshipsList(...a) },
     departments: { listGlobal: jest.fn(), list: jest.fn() },
   },
 }));
@@ -97,5 +100,53 @@ describe('Community tab — People segment on the projected row', () => {
 
     expect(await findByText('Ada Lovelace')).toBeTruthy();
     expect(queryByText('ada@example.com')).toBeNull();
+  });
+});
+
+describe('Community directory search', () => {
+  beforeEach(() => {
+    mockMembersList.mockResolvedValue({ success: true, data: { data: [] } });
+    mockFellowshipsList.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve({
+        success: true,
+        data: {
+          data: page === 3
+            ? [{ id: 'f-3', fellowshipName: 'Evening Group', branchName: 'West London' }]
+            : [{ id: `f-${page}`, fellowshipName: 'Morning Group', branchName: 'East London' }],
+          meta: { page, totalPages: 3 },
+        },
+      }),
+    );
+  });
+
+  it('finds a fellowship on a later page by its branch and name', async () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByRole('tab', { name: 'Fellowships' }));
+    await screen.findByText('Morning Group');
+    fireEvent.changeText(screen.getByLabelText('Search fellowships'), '  west evening  ');
+    expect(await screen.findByText('Evening Group')).toBeTruthy();
+    expect(screen.queryByText('Morning Group')).toBeNull();
+  });
+
+  it('finds a person by their full display name', async () => {
+    mockMembersList.mockImplementation(({ search }: { search?: string }) => Promise.resolve({
+      success: true,
+      data: { data: search === 'Ada' ? [coreRow, { ...coreRow, id: 'm-2', lastName: 'Byron' }] : [] },
+    }));
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Search people'), 'Ada Lovelace');
+    expect(await screen.findByText('Ada Lovelace')).toBeTruthy();
+    expect(screen.queryByText('Ada Byron')).toBeNull();
+  });
+
+  it('keeps the query for each tab and offers a clear action', async () => {
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Search people'), 'Ada');
+    fireEvent.press(screen.getByRole('tab', { name: 'Fellowships' }));
+    expect(screen.getByLabelText('Search fellowships').props.value).toBe('');
+    fireEvent.press(screen.getByRole('tab', { name: 'People' }));
+    expect(screen.getByLabelText('Search people').props.value).toBe('Ada');
+    fireEvent.press(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByLabelText('Search people').props.value).toBe('');
   });
 });

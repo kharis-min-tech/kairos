@@ -46,6 +46,7 @@ import {
 } from '@kairos/ui-native';
 import { useAuthStore } from '@/store/auth';
 import { DIRECTORY_CAPABILITIES, useCapabilities } from '@/lib/capabilities';
+import { useFormReviewAccess } from '@/lib/form-submissions';
 
 const HELP_URL = 'https://docs.kairos.kharis.org';
 const ABOUT_URL = 'https://docs.kairos.kharis.org/getting-started/what-is-kairos';
@@ -57,6 +58,8 @@ export default function More() {
   const user = useAuthStore((s) => s.user);
   const clearSession = useAuthStore((s) => s.clearSession);
   const caps = useCapabilities();
+  const formsAccess = useFormReviewAccess();
+  const canReviewForms = !!formsAccess.data?.visibleFormTypes.length;
 
   // Section-level gates. Leader tools surface for any grant that reads a
   // sub-scope; admin-only surface for system admins + branch admins; reports
@@ -228,7 +231,7 @@ export default function More() {
           <NavRow
             icon={ClipboardList}
             label="Form submissions"
-            show={canSeeAdminSection}
+            show={canReviewForms}
             onPress={() => router.push('/forms/submissions' as never)}
           />
         </Section>
