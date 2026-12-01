@@ -32,3 +32,11 @@ export function formatFellowshipMeetingDate(date: Date | string, long = false): 
       : { weekday: 'short', day: 'numeric', month: 'short' },
   );
 }
+
+export function fellowshipMeetingCalendarDate(date: Date | string) {
+  const key = meetingDateKey(date);
+  return {
+    day: formatDate(key, { day: 'numeric' }, ''),
+    month: formatDate(key, { month: 'short' }, ''),
+  };
+}

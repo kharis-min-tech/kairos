@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -13,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, SlidersHorizontal, X } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import {
   Button,
   Card,
@@ -35,7 +34,7 @@ import {
   isAwaitingAction,
   type FormType,
 } from '@kairos/types';
-import { DirectorySearch } from '@/components/directory-search';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
 import { useReduceMotion } from '@/components/motion/use-reduce-motion';
 import { api } from '@/lib/api-client';
 import { useRequireCapability } from '@/lib/capabilities';
@@ -74,15 +73,17 @@ export default function FormsSubmissions() {
   });
 
   const list = (rows.data ?? []).filter((row) => submissionMatchesSearch(row, search));
-  const activeFilters = [formType && FORM_DEFINITIONS[formType].title, status && FORM_SUBMISSION_STATUS_LABEL[status]]
-    .filter(Boolean)
-    .join(' · ');
-  const narrowed = !!activeFilters || !!search.trim();
-
-  function openFilters() {
-    Keyboard.dismiss();
-    setDraft({ formType, status });
-  }
+  const activeFilters = [
+    ...(formType ? [{
+      label: FORM_DEFINITIONS[formType].title,
+      onRemove: () => setFilters((current) => ({ ...current, formType: undefined })),
+    }] : []),
+    ...(status ? [{
+      label: FORM_SUBMISSION_STATUS_LABEL[status],
+      onRemove: () => setFilters((current) => ({ ...current, status: undefined })),
+    }] : []),
+  ];
+  const narrowed = activeFilters.length > 0 || !!search.trim();
 
   function clearFilters() {
     setFilters({});
@@ -108,35 +109,18 @@ export default function FormsSubmissions() {
         <ActivityIndicator color={c.primary} style={styles.loading} />
       ) : (
         <>
-          <View style={styles.toolbar}>
-            <DirectorySearch
-              label="Search submissions"
-              value={search}
-              onChangeText={setSearch}
-              style={styles.search}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Filters"
-              accessibilityHint={activeFilters || undefined}
-              onPress={openFilters}
-              style={({ pressed }) => [styles.filterButton, !!activeFilters && styles.selected, pressed && styles.pressed]}
-            >
-              <SlidersHorizontal color={activeFilters ? c.primary : c.inkMuted} size={20} />
-            </Pressable>
-          </View>
-          {activeFilters ? (
-            <View style={styles.activeFilters}>
-              <Text numberOfLines={1} style={styles.activeLabel}>{activeFilters}</Text>
-              <Pressable accessibilityRole="button" onPress={() => setFilters({})} hitSlop={8} style={styles.clearButton}>
-                <Text style={styles.actionText}>Clear filters</Text>
-              </Pressable>
-            </View>
-          ) : null}
+          <DirectoryToolbar
+            searchLabel="Search submissions"
+            value={search}
+            onChangeText={setSearch}
+            filters={activeFilters}
+            expanded={draft !== null}
+            onOpenFilters={() => setDraft({ formType, status })}
+          />
           <FlatList
             data={list}
             keyExtractor={(row) => row.id}
-            contentContainerStyle={styles.container}
+            contentContainerStyle={[styles.container, styles.listContent]}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             refreshing={rows.isRefetching}
@@ -278,30 +262,10 @@ function makeStyles(c: ThemeColors) {
     },
     headerTitle: { ...typography.cardTitle, color: c.ink, flex: 1, textAlign: 'center' },
     iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    toolbar: {
-      marginTop: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    search: { flex: 1 },
-    filterButton: {
-      width: 44,
-      height: 44,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: c.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.card,
-    },
-    selected: { backgroundColor: c.primaryTint, borderColor: c.primary },
-    activeFilters: { marginHorizontal: spacing.lg, gap: spacing.sm, flexDirection: 'row', alignItems: 'center' },
-    activeLabel: { ...typography.meta, color: c.inkMuted, flex: 1 },
     clearButton: { minHeight: 44, justifyContent: 'center' },
     actionText: { ...typography.meta, color: c.primary, fontWeight: '600' },
     container: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.sm },
+    listContent: { paddingTop: spacing.xs },
     sectionTitle: { ...typography.meta, color: c.inkMuted, fontWeight: '600', paddingTop: spacing.sm },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     rowContent: { flex: 1, gap: spacing.xs },

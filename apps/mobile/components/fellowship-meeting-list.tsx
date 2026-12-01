@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { Calendar, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
 import {
   radii,
   spacing,
   typography,
   useColors,
+  useTheme,
   useThemedStyles,
   type ThemeColors,
 } from '@kairos/ui-native';
 import type { FellowshipMeeting } from '@kairos/types';
-import { formatFellowshipMeetingDate, groupFellowshipMeetings } from '@/lib/fellowship-meetings';
+import { fellowshipMeetingCalendarDate, formatFellowshipMeetingDate, groupFellowshipMeetings } from '@/lib/fellowship-meetings';
 
 const RECENT_MEETING_COUNT = 4;
 
@@ -48,7 +49,7 @@ export function FellowshipMeetingList({
         <View style={styles.list}>
           <Text style={styles.label}>Upcoming</Text>
           {upcoming.map((meeting) => (
-            <FellowshipMeetingRow key={meeting.id} fellowshipId={fellowshipId} meeting={meeting} />
+            <FellowshipMeetingRow key={meeting.id} fellowshipId={fellowshipId} meeting={meeting} upcoming />
           ))}
         </View>
       ) : null}
@@ -80,13 +81,17 @@ export function FellowshipMeetingList({
 function FellowshipMeetingRow({
   fellowshipId,
   meeting,
+  upcoming = false,
 }: {
   fellowshipId: string;
   meeting: FellowshipMeeting;
+  upcoming?: boolean;
 }) {
   const router = useRouter();
   const styles = useThemedStyles(makeStyles);
-  const c = useColors();
+  const { colors: c, scheme } = useTheme();
+  const accent = scheme === 'dark' ? c.primaryLight : c.primary;
+  const { day, month } = fellowshipMeetingCalendarDate(meeting.meetingDate);
   const title = meeting.meetingTitle || 'Fellowship meeting';
   const date = formatFellowshipMeetingDate(meeting.meetingDate);
 
@@ -98,8 +103,9 @@ function FellowshipMeetingRow({
       onPress={() => router.push(`/fellowships/${fellowshipId}/meetings/${meeting.id}` as Href)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      <View style={styles.icon}>
-        <Calendar color={c.primary} size={18} strokeWidth={1.7} />
+      <View accessible={false} style={[styles.dateTile, upcoming && styles.upcomingTile]}>
+        <Text style={[styles.dateMonth, upcoming && { color: accent }]}>{month}</Text>
+        <Text style={[styles.dateDay, upcoming && { color: accent }]}>{day}</Text>
       </View>
       <View style={styles.copy}>
         <Text style={styles.title}>{title}</Text>
@@ -135,14 +141,18 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.card,
     },
     pressed: { backgroundColor: c.subtle },
-    icon: {
-      width: 36,
-      height: 36,
+    dateTile: {
+      minWidth: 46,
+      minHeight: 47,
+      paddingHorizontal: spacing.xs,
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: radii.md,
       backgroundColor: c.subtle,
     },
+    upcomingTile: { backgroundColor: c.primaryTint },
+    dateMonth: { ...typography.meta, color: c.inkMuted, fontWeight: '600' },
+    dateDay: { ...typography.cardTitle, color: c.ink },
     copy: { flex: 1, gap: spacing.xs },
     title: { ...typography.body, color: c.ink, fontWeight: '600' },
     meta: { ...typography.meta, color: c.inkMuted },

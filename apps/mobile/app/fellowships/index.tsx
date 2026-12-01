@@ -10,12 +10,11 @@ import {
   ScrollView,
   Modal,
   Platform,
-  Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, Plus, Calendar, Map as MapIcon, SlidersHorizontal, X } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, Plus, Calendar, Map as MapIcon, X } from 'lucide-react-native';
 import {
   EmptyState,
   Card,
@@ -32,7 +31,7 @@ import { FellowshipType as FellowshipTypeEnum } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
-import { DirectorySearch } from '@/components/directory-search';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
 import { useReduceMotion } from '@/components/motion/use-reduce-motion';
 import { directoryBranch, matchesDirectorySearch, useDirectoryPages, useDirectorySearch } from '@/lib/directory-search';
 
@@ -79,11 +78,18 @@ export default function FellowshipsDirectory() {
   const filtered = rows.filter((item) =>
     matchesDirectorySearch(search, item.fellowshipName, item.fellowshipType, item.branchName, item.description),
   );
-  const filterSummary = [
-    canChangeBranchScope ? (branchScope === 'home' ? 'My branch' : 'All available branches') : null,
-    typeFilter,
-  ].filter(Boolean).join(' · ');
-  const hasFilters = (canChangeBranchScope && branchScope === 'all') || !!typeFilter;
+  const allBranches = canChangeBranchScope && branchScope === 'all';
+  const activeFilters = [
+    ...(allBranches ? [{
+      label: 'All available branches',
+      onRemove: () => setFilters((current) => ({ ...current, branchScope: 'home' })),
+    }] : []),
+    ...(typeFilter ? [{
+      label: typeFilter,
+      onRemove: () => setFilters((current) => ({ ...current, type: null })),
+    }] : []),
+  ];
+  const hasFilters = activeFilters.length > 0;
   const total = search ? filtered.length : list.data?.pages[0]?.meta?.total ?? rows.length;
   const showEmpty = !list.isLoading && !list.isError && !searching && filtered.length === 0;
 
@@ -115,34 +121,15 @@ export default function FellowshipsDirectory() {
         </View>
       </View>
 
-      <View style={styles.controlsBlock}>
-        <View style={styles.searchRow}>
-          <DirectorySearch
-            label="Search fellowships"
-            value={searchInput}
-            onChangeText={setSearchInput}
-            style={styles.searchField}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Filters"
-            accessibilityHint={filterSummary || undefined}
-            accessibilityState={{ expanded: draft !== null }}
-            onPress={() => {
-              Keyboard.dismiss();
-              setDraft(filters);
-            }}
-            style={({ pressed }) => [
-              styles.filterButton,
-              hasFilters && styles.filterButtonActive,
-              pressed && styles.pressed,
-            ]}
-          >
-            <SlidersHorizontal color={hasFilters ? c.primary : c.ink} size={20} strokeWidth={1.7} />
-          </Pressable>
-        </View>
-        {filterSummary ? <Text style={styles.filterSummary}>{filterSummary}</Text> : null}
-      </View>
+      <DirectoryToolbar
+        searchLabel="Search fellowships"
+        value={searchInput}
+        onChangeText={setSearchInput}
+        scope={canChangeBranchScope && !allBranches ? 'My branch' : undefined}
+        filters={activeFilters}
+        expanded={draft !== null}
+        onOpenFilters={() => setDraft(filters)}
+      />
 
       <Modal
         visible={draft !== null}
@@ -346,25 +333,6 @@ function makeStyles(c: ThemeColors) {
     },
     headerTitle: { ...typography.cardTitle, color: c.ink },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    controlsBlock: {
-      paddingHorizontal: spacing.lg,
-      paddingBottom: spacing.sm,
-      gap: spacing.sm,
-    },
-    searchRow: { flexDirection: 'row', gap: spacing.sm },
-    searchField: { flex: 1 },
-    filterButton: {
-      width: 44,
-      height: 44,
-      justifyContent: 'center',
-      alignItems: 'center',
-      backgroundColor: c.card,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    filterButtonActive: { borderColor: c.primary },
-    filterSummary: { ...typography.meta, color: c.inkMuted, paddingHorizontal: spacing.xs },
     pressed: { backgroundColor: c.subtle },
     sheetHeader: {
       flexDirection: 'row',

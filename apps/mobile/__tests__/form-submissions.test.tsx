@@ -28,6 +28,7 @@ jest.mock('lucide-react-native', () => {
     ChevronLeft: View,
     ChevronRight: View,
     Search: View,
+    MapPin: View,
     SlidersHorizontal: View,
     X: View,
     Check: View,
@@ -124,6 +125,18 @@ it('only offers reviewable forms and combines form and status filters', async ()
     formType: 'baby_dedication',
     status: 'reviewed',
   }));
+});
+
+it('removes one applied filter without resetting the other', async () => {
+  const screen = renderScreen(<FormSubmissions />);
+  await screen.findByText('Grace Hopper');
+  fireEvent.press(screen.getByLabelText('Filters'));
+  fireEvent.press(screen.getByRole('radio', { name: 'Baby Dedication' }));
+  fireEvent.press(screen.getByRole('radio', { name: 'Reviewed' }));
+  fireEvent.press(screen.getByText('Apply filters'));
+  fireEvent.press(screen.getByRole('button', { name: 'Remove Baby Dedication filter' }));
+  await waitFor(() => expect(mockList).toHaveBeenLastCalledWith({ formType: undefined, status: 'reviewed' }));
+  expect(screen.getByRole('button', { name: 'Remove Reviewed filter' })).toBeTruthy();
 });
 
 it('redirects after access is resolved and makes no list request for personal-only access', async () => {

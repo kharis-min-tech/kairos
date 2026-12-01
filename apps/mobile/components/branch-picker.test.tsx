@@ -64,6 +64,7 @@ test('searches by branch and region, selects a match, and resets the search when
 
   expect(screen.getByLabelText('Search branches').props.value).toBe('');
   expect(await screen.findByRole('radio', { name: 'Grace Chapel, West Midlands', checked: true })).toBeTruthy();
+  expect(screen.getAllByRole('radio')[0]?.props.accessibilityLabel).toBe('Grace Chapel, West Midlands');
 });
 
 test('shows when the query has no matches and lets the user clear it', async () => {

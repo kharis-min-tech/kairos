@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
@@ -37,6 +38,7 @@ export function BranchPicker({ value, onChange, error }: BranchPickerProps) {
   const styles = useThemedStyles(makeStyles);
   const { colors, scheme } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -48,11 +50,17 @@ export function BranchPicker({ value, onChange, error }: BranchPickerProps) {
   const rows = branches.data ?? [];
   const selected = rows.find((branch) => branch.id === value);
   const selection = [selected?.branchName, selected?.regionName].filter(Boolean).join(' · ');
-  const terms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const matches = rows.filter((branch) => {
-    const label = [branch.branchName, branch.regionName].filter(Boolean).join(' ').toLowerCase();
-    return terms.every((term) => label.includes(term));
-  });
+  const matches = useMemo(() => {
+    const terms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    return (branches.data ?? [])
+      .filter((branch) => {
+        const label = [branch.branchName, branch.regionName].filter(Boolean).join(' ').toLowerCase();
+        return terms.every((term) => label.includes(term));
+      })
+      .sort((a, b) =>
+        Number(b.id === value) - Number(a.id === value) || a.branchName.localeCompare(b.branchName),
+      );
+  }, [branches.data, search, value]);
   const accent = scheme === 'dark' ? colors.primaryLight : colors.primary;
 
   function closePicker() {
@@ -103,7 +111,10 @@ export function BranchPicker({ value, onChange, error }: BranchPickerProps) {
           <View
             accessibilityViewIsModal
             onAccessibilityEscape={closePicker}
-            style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}
+            style={[styles.sheet, {
+              height: Math.round(height * 0.72),
+              paddingBottom: Math.max(insets.bottom, spacing.md),
+            }]}
           >
             <View style={styles.heading}>
               <Text accessibilityRole="header" style={styles.title}>Choose your home branch</Text>
@@ -189,7 +200,9 @@ export function BranchPicker({ value, onChange, error }: BranchPickerProps) {
                         <Text style={styles.region}>{branch.regionName}</Text>
                       ) : null}
                     </View>
-                    {checked ? <Check color={accent} size={20} /> : null}
+                    {checked ? <Check color={accent} size={20} /> : (
+                      <View style={styles.radioOutline} />
+                    )}
                   </Pressable>
                 );
               }}
@@ -240,7 +253,7 @@ function makeStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    results: { maxHeight: 384, flexGrow: 0, flexShrink: 1 },
+    results: { flex: 1 },
     option: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -250,6 +263,7 @@ function makeStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
       borderRadius: radii.md,
     },
+    radioOutline: { width: 18, height: 18, borderWidth: 1, borderColor: colors.border, borderRadius: 9 },
     optionText: { flex: 1, gap: 2 },
     branchName: { ...typography.body, fontWeight: '600', color: colors.ink },
     region: { ...typography.meta, color: colors.inkMuted },
