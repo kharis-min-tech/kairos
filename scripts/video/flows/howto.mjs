@@ -373,7 +373,48 @@ export function makeFlows() {
         },
       ],
     },
-    { id: 'giving-someone-a-role', title: 'Giving someone a role', docs: 'people/roles-and-access.md', section: 'Giving someone a role', steps: [], todo: 'the roles page is /admin/branches/[id]/roles, an edge-runtime page, so it needs a branch id AND a non-localhost target' },
+    {
+      id: 'giving-someone-a-role',
+      title: 'Giving someone a role',
+      docs: 'people/roles-and-access.md',
+      section: 'Giving someone a role',
+      /**
+       * Clicks through to the roles page rather than naming a branch id, which
+       * no flow can know. /admin/branches/new sits under the same path and is
+       * excluded, or the run ends up filming the create-branch form.
+       *
+       * The member comes from the picker at random, deliberately: this grant
+       * is real, and each take should land on somebody different rather than
+       * piling a second identical grant on one person.
+       */
+      steps: [
+        {
+          goto: '/admin/branches',
+          caption: 'Authority is granted per branch, not per person globally',
+          click: 'a[href^="/admin/branches/"]:not([href$="/new"])',
+          expect: 'button=Manage Admins',
+        },
+        { caption: 'Open the branch’s admin list', click: 'button=Manage Admins', expect: 'button=Assign Admin' },
+        { caption: 'Add somebody to it', click: 'button=Assign Admin', expect: '#assign-member' },
+        { caption: 'Pick the member who is taking it on', select: ['#assign-member', { random: true }] },
+        {
+          caption: 'Assign, and their access changes immediately',
+          click: 'button=Assign',
+          react: 2400,
+          /**
+           * Weaker proof than it looks, and known to be.
+           *
+           * The dialog closing says the dialog closed, not that a grant was
+           * made: the dark take passed this and added nobody, ending on the
+           * same two admins the light take left. Shoot one theme at a time
+           * and check the admin list grew, until there is a check that can
+           * tell a new row from a re-assignment of somebody already there.
+           */
+          absent: 'text=Select a member',
+          hold: 2.6,
+        },
+      ],
+    },
     {
       id: 'checking-people-in',
       title: 'Checking people in',
@@ -500,9 +541,9 @@ export function makeFlows() {
         { caption: 'Open anybody to log what happened', hold: 2.2 },
       ],
     },
-    { id: 'logging-a-follow-up', title: 'Logging a follow-up', docs: 'growing/follow-ups.md', section: 'Logging a follow-up', steps: [], todo: 'logging happens on /members/[id], an edge-runtime page: fine on staging, unserveable on localhost. The queues themselves are covered by working-the-queues' },
-    { id: 'moving-a-new-believer-along', title: 'Moving somebody along the pipeline', docs: 'growing/new-believers.md', section: 'Moving somebody along', steps: [], todo: '' },
-    { id: 'admitting-to-a-cohort', title: 'Admitting somebody to a cohort', docs: 'growing/membership-classes.md', section: 'Enrolment is not self-service', steps: [], todo: '' },
+    { id: 'logging-a-follow-up', title: 'Logging a follow-up', docs: 'growing/follow-ups.md', section: 'Logging a follow-up', steps: [], todo: 'the old note here was wrong and cost a shoot. /members/[id] only DISPLAYS follow-up history ("Combined fellowship and department follow-ups") with no control to add one, and /follow-ups is a queue view that working-the-queues already covers. Logging appears to live in a fellowship or department member context: find the control before writing steps' },
+    { id: 'moving-a-new-believer-along', title: 'Moving somebody along the pipeline', docs: 'growing/new-believers.md', section: 'Moving somebody along', steps: [], todo: 'the board at /new-believers is drag-and-drop (dnd-kit: DndLiveRegion in the DOM). Clicking a name selects rather than navigates, revealing an assign-mentor and a remove-from-pipeline action but no stage control, so moving a stage needs a drag the step DSL cannot express yet' },
+    { id: 'admitting-to-a-cohort', title: 'Admitting somebody to a cohort', docs: 'growing/membership-classes.md', section: 'Enrolment is not self-service', steps: [], todo: 'blocked on data, not on code. /membership/interest is empty on staging (the waiting list renders its explanatory copy and no rows), so there is nobody to admit and the clip would film an empty pool. Needs an interest entry first, which is itself a write' },
     { id: 'raising-a-concern', title: 'Raising a concern', docs: 'care/concerns.md', section: 'Raising one', steps: [], todo: 'not a broken route. /concerns is an edge-runtime page, same as self-check-in: fine on staging, unserveable on localhost' },
     {
       id: 'setting-up-a-programme',
