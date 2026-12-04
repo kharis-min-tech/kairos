@@ -61,6 +61,14 @@ const REDACT = [
   'David Antwi',
   'Luke Mbanya',
   'Phoebe Frimpong',
+  /**
+   * Found in the membership interest pool while writing the admit flow, not
+   * on anybody's list: a real name against a personal gmail address, waiting
+   * 65 days. The derived forms this list builds (first.last, firstlast) never
+   * produce that address, so it is named outright as well.
+   */
+  'Ruth Hilary',
+  'akaadouruth@gmail.com',
   ...process.argv.reduce(
     (acc, a, i) => (a === '--redact' && process.argv[i + 1] ? [...acc, process.argv[i + 1]] : acc),
     [],

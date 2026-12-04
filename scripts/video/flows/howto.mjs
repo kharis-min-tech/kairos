@@ -620,7 +620,33 @@ export function makeFlows() {
         },
       ],
     },
-    { id: 'admitting-to-a-cohort', title: 'Admitting somebody to a cohort', docs: 'growing/membership-classes.md', section: 'Enrolment is not self-service', steps: [], todo: 'blocked on data, not on code. /membership/interest is empty on staging (the waiting list renders its explanatory copy and no rows), so there is nobody to admit and the clip would film an empty pool. Needs an interest entry first, which is itself a write' },
+    {
+      id: 'admitting-to-a-cohort',
+      title: 'Admitting somebody to a cohort',
+      docs: 'growing/membership-classes.md',
+      section: 'Enrolment is not self-service',
+      /**
+       * The whole point of the section: nobody puts themselves in a class.
+       * They express interest, they wait in the pool, and an admin decides
+       * who goes into which intake.
+       *
+       * The admit bar does not exist until somebody is ticked, so the tick
+       * has to come before any attempt to reach the cohort picker.
+       */
+      steps: [
+        { goto: '/membership/interest', caption: 'People who have asked to join a class', hold: 2.8 },
+        { caption: 'Nobody enters a cohort on their own', hold: 2.4 },
+        { caption: 'Pick who goes into the next intake', click: 'input[type="checkbox"]', react: 1100 },
+        { caption: 'Choose the cohort they are joining', select: [TRIGGER('Admit into'), 0] },
+        {
+          caption: 'Admit them, and they move out of the pool',
+          click: 'button:text-is("Admit")',
+          react: 2600,
+          absent: 'text=selected',
+          hold: 2.6,
+        },
+      ],
+    },
     { id: 'raising-a-concern', title: 'Raising a concern', docs: 'care/concerns.md', section: 'Raising one', steps: [], todo: 'not a broken route. /concerns is an edge-runtime page, same as self-check-in: fine on staging, unserveable on localhost' },
     {
       id: 'setting-up-a-programme',

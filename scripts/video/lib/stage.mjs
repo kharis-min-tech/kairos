@@ -64,7 +64,7 @@ export const STAGE_INIT = () => {
    */
   const redact = () => {
     const names = window.__stageRedact ?? [];
-    if (!names.length || !document.body) return;
+    if (!document.body) return;
     /**
      * Each name, plus the shapes it takes in an address.
      *
@@ -90,6 +90,23 @@ export const STAGE_INIT = () => {
         ];
       })
       .join('|');
+
+    /**
+     * And every address, whoever it belongs to.
+     *
+     * Naming people one at a time only covers the ones somebody already
+     * knew about. The membership pool turned out to hold real people
+     * against their personal gmail addresses, found by reading a frame
+     * after the fact, and the next shoot would pick up whoever had joined
+     * since. A pattern needs no list and cannot go out of date.
+     *
+     * Seed addresses are left alone: @kairos.local and @kharis.org are the
+     * invented cast, and blurring those would fog half of every clip for
+     * nothing.
+     */
+    const PERSONAL_EMAIL = String.raw`[\w.+-]+@(?!kairos\.local|kharis\.org)[\w-]+\.[\w.]+`;
+    const sources = [source, PERSONAL_EMAIL].filter(Boolean);
+    if (!sources.length) return;
     /**
      * Matched on elements, not on text nodes.
      *
@@ -101,7 +118,7 @@ export const STAGE_INIT = () => {
      * contain the name, only the heading is blurred, so a blur never spreads
      * over a whole record.
      */
-    const re = new RegExp(source, 'i');
+    const re = new RegExp(sources.join('|'), 'i');
     const matches = [];
     for (const el of document.body.querySelectorAll('*')) {
       if (el.closest('.kairos-stage') || el.dataset.redacted === '1') continue;
