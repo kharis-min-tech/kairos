@@ -25,6 +25,10 @@
  *             you want when the particular branch is not the point. A string
  *             picks it by name. Works on a native <select> and on the app's
  *             own CustomSelect, which is not one.
+ *   absent    something that must NOT be on screen when the step ends, for a
+ *             step whose `expect` cannot tell "I made this" from "this was
+ *             already here". A create that collides leaves the earlier record
+ *             in place, so the name check passes while the form sits in red.
  *   expect    something that must appear before the clip goes on. Checked
  *             after the step's action, so it reads as "and then this shows".
  *   url       the address the step must land on. A trailing slash matches a
@@ -370,7 +374,36 @@ export function makeFlows() {
       ],
     },
     { id: 'giving-someone-a-role', title: 'Giving someone a role', docs: 'people/roles-and-access.md', section: 'Giving someone a role', steps: [], todo: 'the roles page is /admin/branches/[id]/roles, an edge-runtime page, so it needs a branch id AND a non-localhost target' },
-    { id: 'checking-people-in', title: 'Checking people in', docs: 'services/taking-attendance.md', section: 'Checking people in', steps: [], todo: 'ready to write. The seed does create services (35 active rows); the old note was wrong' },
+    {
+      id: 'checking-people-in',
+      title: 'Checking people in',
+      docs: 'services/taking-attendance.md',
+      section: 'Checking people in',
+      /**
+       * Opens whichever service is listed first rather than naming an id, so
+       * the flow keeps working against any target. The :not() clauses exclude
+       * /attendance/new, /reports and /check-in, which sit under the same
+       * path and would otherwise be picked up as if they were services.
+       */
+      steps: [
+        {
+          goto: '/attendance',
+          caption: 'Open the service you are taking the register for',
+          click: 'a[href^="/attendance/"]:not([href$="/new"]):not([href$="/reports"]):not([href$="/check-in"])',
+          expect: 'placeholder=roster',
+          hold: 2.2,
+        },
+        { caption: 'The branch roster is already here, nobody types a list', hold: 2.6 },
+        { caption: 'Mark somebody present as they arrive', click: 'button=Present', react: 900 },
+        { caption: 'Late and Virtual count too, and stay separate in the figures', hold: 2.8 },
+        {
+          caption: 'Save once at the end',
+          click: 'button=Save attendance',
+          react: 2400,
+          hold: 2.4,
+        },
+      ],
+    },
     {
       id: 'self-check-in',
       title: 'Letting members check themselves in',
@@ -431,12 +464,19 @@ export function makeFlows() {
       steps: [
         { goto: '/admin/regions', caption: 'Regions group branches by where they are', click: 'button=+ New Region', expect: '#regionName' },
         { caption: 'Pick the continent first', select: ['#regionName', 'Europe'] },
-        { caption: 'The countries narrow to that continent', select: ['#country', 'Ireland'] },
+        // Any country, not a fixed one: a region is unique per country, so a
+        // named country works once and collides on every run after it.
+        { caption: 'The countries narrow to that continent', select: ['#country', { random: true }] },
         {
           caption: 'Create it, and branches can be filed under it',
           click: 'button=Create Region',
           react: 2200,
-          expect: 'text=Ireland',
+          // `absent`, not `expect`. There is no name to wait for that this
+          // attempt definitely created, but there is one that means it did
+          // not: the collision message. The first version expected the
+          // country name, which the colliding record already satisfied, and
+          // published a clip ending in red.
+          absent: 'text=A region already exists',
           hold: 2.4,
         },
       ],
@@ -517,13 +557,34 @@ export function makeFlows() {
         },
         { caption: 'Who they are', type: ['#firstName', person.first] },
         { type: ['#lastName', person.last] },
+        // Required, and the only field that blocks the submit. Left out, the
+        // button stays enabled, the click lands and the form simply refuses
+        // in place — which reads as a working clip until you check whether a
+        // submission actually arrived.
+        { caption: 'Date of birth is the one field the form insists on', date: ['button=Select date', 1990] },
         { caption: 'How to reach them afterwards', type: ['#email', person.email] },
         { type: ['#phone', person.phone] },
         { caption: 'Where they came from matters for the follow-up', type: ['#howDidYouHear', 'Invited by a friend'] },
+        /**
+         * Not optional, and not decoration: the submit button is disabled
+         * until this is ticked, so a flow that skipped it sat clicking a dead
+         * control until the step timed out. Worth filming for its own sake —
+         * a reader who misses it will think the form is broken.
+         */
+        {
+          caption: 'The person has to agree to how their details are held',
+          click: 'label:has(#consent-helper) input[type="checkbox"]',
+          react: 700,
+        },
         {
           caption: 'Submit, and it reaches the branch team',
           click: 'button[type="submit"]',
           react: 2400,
+          // Proof, because this step had none and the clip passed twice while
+          // nothing was ever submitted: a refused form leaves its complaint
+          // on screen, so the absence of one is what distinguishes a send
+          // from a click that went nowhere.
+          absent: 'text=is required',
           hold: 2.6,
         },
       ],

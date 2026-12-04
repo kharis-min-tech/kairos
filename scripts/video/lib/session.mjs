@@ -35,13 +35,30 @@ export async function authIsLive(browser) {
   const context = await browser.newContext({ storageState: AUTH_STATE });
   try {
     const page = await context.newPage();
-    await page.goto(`${APP.web}/login`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    /**
+     * Land on a page that needs a session, not on /login.
+     *
+     * The banked access token lives fifteen minutes. /login never exercises
+     * it, so this used to read the stored token, find it stale and declare
+     * the whole session dead — which against a target with MFA means the run
+     * stops and somebody has to type a code again. Loading an authenticated
+     * page lets the app spend its refresh token first, so a mint lasts as
+     * long as that refresh token rather than a quarter of an hour.
+     */
+    await page.goto(`${APP.web}/dashboard`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
+
     const token = await accessToken(page);
     if (!token) return false;
     const res = await page.request.get(`${APP.api}/api/members/me`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    return res.ok();
+    if (!res.ok()) return false;
+
+    // Keep whatever the refresh produced, or the next run starts from the
+    // same stale token and refreshes all over again.
+    await context.storageState({ path: AUTH_STATE }).catch(() => {});
+    return true;
   } catch {
     return false;
   } finally {

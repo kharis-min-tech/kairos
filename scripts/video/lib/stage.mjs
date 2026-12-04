@@ -543,6 +543,12 @@ export async function runStep(page, step, index, total) {
    */
   if (step.date) {
     const [selector, day] = Array.isArray(step.date) ? step.date : [step.date, null];
+    /**
+     * A four-digit second argument is a year to navigate to, not a day to
+     * click. Without this the walk reaches June 1990 correctly and then hunts
+     * the day grid for a cell reading "1990", which no month has.
+     */
+    const yearWanted = day !== null && /^\d{4}$/.test(String(day));
     const trigger = locate(page, selector);
     await trigger.waitFor({ state: 'visible', timeout: 20_000 });
     await trigger.scrollIntoViewIfNeeded().catch(() => {});
@@ -550,19 +556,93 @@ export async function runStep(page, step, index, total) {
     await page.evaluate(() => window.__stage.ping());
     await trigger.click({ timeout: 20_000 });
 
+    /**
+     * A year, for a date that is nowhere near today.
+     *
+     * The calendar opens on the current month, so picking a day from it gives
+     * a date of birth a few weeks old, and the form then demands a guardian.
+     * The header cycles day -> month -> year, and choosing a year drops back
+     * through month to day, so two clicks on the header reach the year list.
+     */
+    if (yearWanted) {
+      // Everything here is scoped to the popover. Searching the page for a
+      // button reading "1990" finds whatever else happens to say it.
+      const pop = page.locator('button[aria-label="Previous"]').locator('xpath=../..').last();
+      const prev = pop.locator('button[aria-label="Previous"]');
+      const header = pop.locator('button[aria-label="Previous"] ~ button').first();
+
+      await header.click({ timeout: 10_000 });
+      await page.waitForTimeout(250);
+      await header.click({ timeout: 10_000 });
+      await page.waitForTimeout(350);
+
+      /**
+       * The year grid holds twelve years at a time, starting at a multiple of
+       * twelve, and Previous steps back a whole grid. Today that opens on
+       * 2016-2027, so a birth year is several pages away and how many depends
+       * on the year asked for and the year it is run. Page until it shows
+       * rather than counting clicks.
+       */
+      const want = pop.locator('button', { hasText: new RegExp(`^${day}$`) }).first();
+      for (let page_ = 0; page_ < 24 && !(await want.count()); page_ += 1) {
+        await prev.click({ timeout: 10_000 });
+        await page.waitForTimeout(200);
+      }
+      if (!(await want.count())) throw new Error(`year ${day} never appeared in the picker`);
+
+      /**
+       * Plain clicks, no cursor glide, for the walk through year and month.
+       *
+       * Gliding needs a bounding box, and at the capture viewport the popover
+       * opens past the fold, so asking for one on a year cell times out. The
+       * walk is scaffolding anyway: what is worth watching is the day being
+       * chosen, and that still glides below.
+       */
+      await want.scrollIntoViewIfNeeded().catch(() => {});
+      await want.click({ timeout: 10_000 });
+      await page.waitForTimeout(400);
+
+      // Choosing a year hands over to the month view; take one, which lands
+      // on the day grid the code below already knows how to drive.
+      const months = pop.locator('button:not([disabled])').filter({ hasText: /^[A-Z][a-z]{2}$/ });
+      if (await months.count()) {
+        const month = months.nth(Math.min(5, (await months.count()) - 1));
+        await month.scrollIntoViewIfNeeded().catch(() => {});
+        await month.click({ timeout: 10_000 });
+        await page.waitForTimeout(400);
+      }
+    }
+
     const grid = page.locator('div.grid-cols-7').last();
-    await grid.waitFor({ state: 'visible', timeout: 10_000 });
+    // Each wait names itself. A bare "waitFor timed out" from here could be
+    // the grid, the first cell or the chosen day, and telling those apart by
+    // re-running the flow costs a whole shoot each time.
+    await grid
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .catch(() => {
+        throw new Error(`day grid never appeared for ${selector}`);
+      });
     const cells = grid.locator('button:not([disabled])');
-    await cells.first().waitFor({ state: 'visible', timeout: 10_000 });
+    await cells
+      .first()
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .catch(() => {
+        throw new Error(`day grid for ${selector} has no enabled cell`);
+      });
 
     const count = await cells.count();
     if (count === 0) throw new Error(`no selectable day in ${selector}`);
     const cell =
-      day === null
+      day === null || yearWanted
         ? cells.nth(Math.floor(count / 2))
         : cells.filter({ hasText: new RegExp(`^${day}$`) }).first();
 
-    await cell.waitFor({ state: 'visible', timeout: 10_000 });
+    await cell.scrollIntoViewIfNeeded().catch(() => {});
+    await cell
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .catch(() => {
+        throw new Error(`day ${day} not visible in ${selector}`);
+      });
     await glide(page, await targetPoint(page, cell));
     await page.evaluate(() => window.__stage.ping());
     await cell.click({ timeout: 10_000 });
@@ -597,6 +677,27 @@ export async function runStep(page, step, index, total) {
    */
   if (step.expect) {
     await locate(page, step.expect).waitFor({ state: 'visible', timeout: 20_000 });
+  }
+
+  /**
+   * `absent` is the other half of the proof, and some steps need both.
+   *
+   * `expect` can only say a thing is on the page, which is not the same as
+   * saying this attempt put it there. A create that collides leaves the record
+   * from the attempt before it in place, so expecting its name passes while
+   * the form sits in red underneath: the region clip was published that way
+   * and had to be thrown out. Naming the error as well is what closes that.
+   */
+  if (step.absent) {
+    const gone = locate(page, step.absent);
+    await gone
+      .waitFor({ state: 'hidden', timeout: 10_000 })
+      .catch(async () => {
+        if (await gone.count()) {
+          const text = (await gone.first().textContent().catch(() => '')) || step.absent;
+          throw new Error(`"${text.trim().slice(0, 80)}" is still on screen`);
+        }
+      });
   }
 
   /**
