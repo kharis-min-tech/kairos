@@ -50,6 +50,8 @@ This is the queue that keeps promises. When you log a follow-up and set a next d
 
 A follow-up is either a **contact** or a **visit**, and the form changes accordingly.
 
+<FeatureVideo id="logging-a-follow-up" title="Recording a contact against a fellowship member" />
+
 **Both kinds record:**
 - The channels used, up to six, so a "called, then texted, then WhatsApped" attempt is one record rather than three
 - Duration in minutes

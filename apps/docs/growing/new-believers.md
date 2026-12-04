@@ -26,6 +26,8 @@ If neither happened, click **Enrol Member** and add them yourself.
 
 The board has a column per stage. Move somebody's card to the right as they complete each one.
 
+<FeatureVideo id="moving-a-new-believer-along" title="Dragging to the next session, and the feedback it asks for" />
+
 | Stage | What they have done |
 |-------|--------------------|
 | Session 1 | Foundations of Faith |
@@ -34,6 +36,16 @@ The board has a column per stage. Move somebody's card to the right as they comp
 | Session 4 | The Importance of Fellowship |
 | Completed | Been through all four |
 | Joined a Department | Serving, and part of the life of the church |
+
+Two things happen when you drag somebody forward, and both are deliberate.
+
+**You are asked for feedback on the session they are leaving.** A short note on how they got on, which stays on their record for whoever teaches them next. The move does not save until you have written something.
+
+::: warning Take the register first
+You cannot move somebody on until they have been marked as attending the session they are leaving. If the drag is refused, open that session under **New Believers → Sessions**, mark the register and save it, then move them.
+
+This is on purpose: it stops a cohort being advanced on paper by somebody who was never actually in the room.
+:::
 
 Each card shows who is teaching them and who is mentoring them, so there is never a question of whose job it is.
 

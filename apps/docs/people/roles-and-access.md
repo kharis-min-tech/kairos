@@ -34,6 +34,8 @@ See [below](#pastor-as-a-title) for what the Pastor title does and does not do.
 
 **Most roles** are given from the person's own profile:
 
+<FeatureVideo id="giving-someone-a-role" title="Granting branch admin, and the access changing straight away" />
+
 1. Open **Members** and find them
 2. Open their roles section
 3. Choose the role and the branch it applies to

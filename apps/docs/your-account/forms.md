@@ -18,6 +18,8 @@ Forms are how something a person says at the front desk, or at the altar, become
 
 Click **Open form** on the card you need, fill it in with the person in front of you, and submit it.
 
+<FeatureVideo id="filling-in-a-form" title="A first-time visitor form, consent and all" />
+
 | Form | Use it when |
 |------|-------------|
 | First-Time Visitor | Somebody is here for the first time and you want them contacted this week |

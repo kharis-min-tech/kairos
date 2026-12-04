@@ -38,11 +38,15 @@ You need branch access to record a service. If you cannot see the button, see [R
 
 Find the service in the list and click **Check In**. Mark each person as **Present**, **Absent** or **Virtual**, and save.
 
+<FeatureVideo id="checking-people-in" title="Marking the register against a branch roster" />
+
 If somebody is attending for the first time, tick **First-Time Visitor** while you check them in. That is what puts them into the first-time visitor figures later, so it is worth doing at the desk rather than trying to reconstruct it afterwards.
 
 ## Letting members check themselves in
 
 Members can check themselves in, so the welcome desk is not the only way onto the register. **Check in** appears in everybody's sidebar.
+
+<FeatureVideo id="self-check-in" title="What a member sees on their own phone at the door" />
 
 There are two routes:
 

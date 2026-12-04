@@ -30,6 +30,8 @@ Because the programme is church-scoped, a branch grant does not reach it, no mat
 
 This is the part that most often surprises people. A member cannot put themselves into a cohort. The route in is always:
 
+<FeatureVideo id="admitting-to-a-cohort" title="Taking somebody out of the pool and into an intake" />
+
 1. **The member expresses interest.** One tap from the Membership page. This puts them in the **interest pool**, which is not attached to any cohort.
 2. **An admin admits them.** From the pool, a Membership Admin picks people and admits them into a specific cohort.
 

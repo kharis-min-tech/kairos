@@ -30,6 +30,8 @@ Kharis Church uses three:
 
 Click **New Region** and give it a name and a country. Both are needed, and the name has to be one you have not used already.
 
+<FeatureVideo id="adding-a-region" title="Picking a continent and country to file branches under" />
+
 Create your regions before your branches, since every branch has to be put in one.
 
 ## Changing one
