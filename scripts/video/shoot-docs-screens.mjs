@@ -50,7 +50,7 @@ const SHOTS = [
    * already paired. What a reader actually wants is to know what the settled
    * state looks like, which this is, and the page's prose carries the rest.
    */
-  { path: '/profile/settings/security', light: 'two-step', dark: 'two-step-dark' },
+  { path: '/profile/settings/security', light: 'two-step', dark: 'two-step-dark', stopAfter: 'Two-step sign-in' },
 ];
 
 /**
@@ -191,7 +191,29 @@ try {
         else if (theme === 'dark' && !dark) verdict = 'NOT DARK';
 
         if (verdict === 'ok' || verdict === 'DEGRADED') {
-          await page.screenshot({ path: join(OUT, `${name}.png`) });
+          /**
+           * `stopAfter` trims a long page to the part the section is about.
+           *
+           * The security page carries connected accounts and authorised apps
+           * below the fold, and the docs section is only about two-step. Those
+           * lower blocks also showed a leftover OAuth client called "Test SSO
+           * App" and the old Kairos codename, published at full legibility.
+           *
+           * Measured from the card rather than written as a fixed height, so a
+           * reshoot after the page grows still cuts in the right place.
+           */
+          let clip;
+          if (shot.stopAfter) {
+            clip = await page.evaluate((needle) => {
+              const hit = [...document.querySelectorAll('h1,h2,h3,h4,p,span,div')]
+                .find((e) => (e.textContent || '').trim() === needle);
+              const card = hit?.closest('div[class*="rounded"]') ?? hit?.parentElement;
+              if (!card) return null;
+              const r = card.getBoundingClientRect();
+              return { x: 0, y: 0, width: document.documentElement.clientWidth, height: Math.ceil(r.bottom + 14) };
+            }, shot.stopAfter);
+          }
+          await page.screenshot({ path: join(OUT, `${name}.png`), ...(clip ? { clip } : {}) });
         }
         results.push({ theme, name, path: shot.path, verdict, landed });
       } catch (err) {
