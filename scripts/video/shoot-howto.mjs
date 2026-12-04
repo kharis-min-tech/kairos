@@ -151,6 +151,19 @@ let expired = false;
 
 try {
   if (!(await authIsLive(browser))) {
+    /**
+     * A scripted sign-in cannot clear MFA, and any target that is not the
+     * local stack has it on. Failing here with the remedy is better than
+     * filling the form headlessly, stalling on the code screen and reporting
+     * it sixty seconds later as a selector timeout.
+     */
+    if (!/localhost|127\.0\.0\.1/.test(APP.web)) {
+      throw new Error(
+        `No usable session for ${APP.web}, and this target needs a code that a script cannot produce.\n` +
+          `  Sign in once by hand, then run this again:\n` +
+          `    VIDEO_WEB_URL=${APP.web} node scripts/video/mint-session.mjs`,
+      );
+    }
     await mintAuthState(browser, { viewport: SHOT });
     console.log('signed in fresh\n');
   } else {
@@ -173,6 +186,16 @@ try {
       // A fresh sign-in costs a few seconds and is the only thing that
       // rescues the rest of the run once the token has gone.
       if (expired) {
+        // Mid-run, same problem as at the start: a scripted sign-in cannot
+        // clear MFA. Say so and stop, rather than silently filming a signed
+        // out app whose panels are all empty.
+        if (!/localhost|127\.0\.0\.1/.test(APP.web)) {
+          throw new Error(
+            `The session expired part way through, and ${APP.web} needs a code to sign in again.\n` +
+              `  Mint a fresh one and shoot the rest:\n` +
+              `    VIDEO_WEB_URL=${APP.web} node scripts/video/mint-session.mjs`,
+          );
+        }
         await mintAuthState(browser, { viewport: SHOT });
         console.log('      token expired, signed in again');
         expired = false;
@@ -216,6 +239,17 @@ try {
         },
         [theme, REDACT],
       );
+
+      /**
+       * Gift Aid is off limits.
+       *
+       * No flow goes near it, but these runs really submit, and against a
+       * deployment a stray click on a nav item is a write to somebody's
+       * declaration. Blocked at the network rather than trusted to the flows:
+       * a page that is never fetched cannot be filmed or posted to.
+       */
+      await context.route('**/*gift-aid*', (route) => route.abort());
+      await context.route('**/*giftaid*', (route) => route.abort());
       await context.addInitScript(STAGE_INIT);
 
       const page = await context.newPage();

@@ -371,7 +371,20 @@ export function makeFlows() {
     },
     { id: 'giving-someone-a-role', title: 'Giving someone a role', docs: 'people/roles-and-access.md', section: 'Giving someone a role', steps: [], todo: 'the roles page is /admin/branches/[id]/roles, an edge-runtime page, so it needs a branch id AND a non-localhost target' },
     { id: 'checking-people-in', title: 'Checking people in', docs: 'services/taking-attendance.md', section: 'Checking people in', steps: [], todo: 'ready to write. The seed does create services (35 active rows); the old note was wrong' },
-    { id: 'self-check-in', title: 'Letting members check themselves in', docs: 'services/taking-attendance.md', section: 'Letting members check themselves in', steps: [], todo: 'not a broken route. /attendance/check-in is an edge-runtime page, which next dev and next start cannot serve; it returns 200 on staging. Needs VIDEO_WEB_URL pointed at a deployment, not localhost' },
+    {
+      id: 'self-check-in',
+      title: 'Letting members check themselves in',
+      docs: 'services/taking-attendance.md',
+      section: 'Letting members check themselves in',
+      // Writes nothing, which is why it is the safe one to shoot against a
+      // deployment. It is also an edge-runtime page, so localhost cannot serve
+      // it at all and this clip can only be made against a real target.
+      steps: [
+        { goto: '/attendance/check-in', caption: 'This is what a member sees on their own phone', hold: 2.6 },
+        { caption: 'No register, no queue at the door', hold: 2.4 },
+        { caption: 'They scan the code on the screen and they are counted', hold: 2.8 },
+      ],
+    },
     {
       id: 'adding-a-branch',
       title: 'Adding a branch',
@@ -404,7 +417,30 @@ export function makeFlows() {
         },
       ],
     },
-    { id: 'adding-a-region', title: 'Adding a region', docs: 'your-church/regions.md', section: 'Adding one', steps: [], todo: 'regionName is a continent select and country depends on it; a region is unique per country, so the second take of a run collides' },
+    {
+      id: 'adding-a-region',
+      title: 'Adding a region',
+      docs: 'your-church/regions.md',
+      section: 'Adding one',
+      /**
+       * A region is unique per country, so the two takes of a run collide: the
+       * dark one tries to create what the light one just made. Shot one theme
+       * at a time until that is solved, and the pair below has to be a country
+       * with no region yet, so it changes once this has been run.
+       */
+      steps: [
+        { goto: '/admin/regions', caption: 'Regions group branches by where they are', click: 'button=+ New Region', expect: '#regionName' },
+        { caption: 'Pick the continent first', select: ['#regionName', 'Europe'] },
+        { caption: 'The countries narrow to that continent', select: ['#country', 'Ireland'] },
+        {
+          caption: 'Create it, and branches can be filed under it',
+          click: 'button=Create Region',
+          react: 2200,
+          expect: 'text=Ireland',
+          hold: 2.4,
+        },
+      ],
+    },
     {
       id: 'working-the-queues',
       title: 'Working the follow-up queues',
@@ -464,7 +500,34 @@ export function makeFlows() {
         },
       ],
     },
-    { id: 'filling-in-a-form', title: 'Filling in a form', docs: 'your-account/forms.md', section: 'Filling one in', steps: [], todo: '' },
+    {
+      id: 'filling-in-a-form',
+      title: 'Filling in a form',
+      docs: 'your-account/forms.md',
+      section: 'Filling one in',
+      // The form types are first_time_visitor, altar_call, baptism and
+      // testimony. The visitor one is the one a reader is most likely to meet,
+      // and the only identity it writes is the invented person below.
+      steps: [
+        {
+          goto: '/forms',
+          caption: 'Pick the form you need',
+          click: 'a[href="/forms/first_time_visitor"]',
+          expect: '#firstName',
+        },
+        { caption: 'Who they are', type: ['#firstName', person.first] },
+        { type: ['#lastName', person.last] },
+        { caption: 'How to reach them afterwards', type: ['#email', person.email] },
+        { type: ['#phone', person.phone] },
+        { caption: 'Where they came from matters for the follow-up', type: ['#howDidYouHear', 'Invited by a friend'] },
+        {
+          caption: 'Submit, and it reaches the branch team',
+          click: 'button[type="submit"]',
+          react: 2400,
+          hold: 2.6,
+        },
+      ],
+    },
     {
       id: 'reading-the-dashboard',
       title: 'Reading your dashboard',
