@@ -30,6 +30,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useData } from 'vitepress';
 import { asset, isPublished } from '../assets';
+import { lightboxItem, openLightbox } from './lightbox';
 
 const props = withDefaults(
   defineProps<{
@@ -53,6 +54,7 @@ const poster = computed(() => asset(path('jpg')));
 const published = computed(() => isPublished(path('mp4')));
 
 const video = ref<HTMLVideoElement | null>(null);
+const expandButton = ref<HTMLButtonElement | null>(null);
 const frame = ref<HTMLElement | null>(null);
 const playing = ref(false);
 /** Whether the clip is on screen. Only the observer writes this. */
@@ -87,6 +89,38 @@ function toggle() {
   if (playing.value) pause();
   else play();
 }
+
+/**
+ * Hand the clip to the overlay.
+ *
+ * In the prose column a clip is about 690px wide, which is a third of the
+ * 1600px screen it was shot on, and the labels a reader is being asked to
+ * follow are correspondingly small. The overlay also turns the native
+ * controls on: at that size a scrub bar earns its place, because the step
+ * somebody missed is worth going back four seconds for.
+ *
+ * This copy pauses. Two of the same mp4 decoding at once is a wasted
+ * connection and a distraction behind the overlay.
+ */
+function expand() {
+  if (!published.value) return;
+  fromHere = true;
+  pause();
+  openLightbox(
+    { kind: 'video', src: src.value, poster: poster.value, label: props.title || `How to: ${props.id}` },
+    expandButton.value,
+  );
+}
+
+/** Whether the overlay is showing this clip, as opposed to another on the
+ *  page. Only the one that opened it resumes when it closes. */
+let fromHere = false;
+
+watch(lightboxItem, (value) => {
+  if (value || !fromHere) return;
+  fromHere = false;
+  if (onScreen.value && mayAutoplay.value) play();
+});
 
 /** Back to the first frame. The only control worth having on a loop: the
  *  step somebody missed was four seconds ago, not at some scrub position. */
@@ -163,7 +197,7 @@ watch(src, () => {
         preload="metadata"
         disablepictureinpicture
         :aria-label="title || `How to: ${id}`"
-        @click="toggle"
+        @click="expand"
         @play="playing = true"
         @pause="playing = false"
       ></video>
@@ -186,6 +220,24 @@ watch(src, () => {
           </svg>
           <svg v-else viewBox="0 0 24 24" aria-hidden="true">
             <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14z" />
+          </svg>
+        </button>
+        <button
+          ref="expandButton"
+          type="button"
+          class="fv-btn"
+          aria-label="Expand"
+          @click="expand"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </svg>
         </button>
         <button type="button" class="fv-btn" aria-label="Start again" @click="restart">
@@ -260,7 +312,9 @@ html.dark .fv-bar {
   width: 100%;
   aspect-ratio: 16 / 9;
   background: #000;
-  cursor: pointer;
+  /* Clicking the frame expands it, the same gesture as a screenshot. Play
+     and pause stay on the buttons, where they are labelled. */
+  cursor: zoom-in;
 }
 
 .fv-missing {
