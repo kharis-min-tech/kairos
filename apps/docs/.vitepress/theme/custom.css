@@ -491,3 +491,58 @@ html.dark .hero-logo .logo-dark { display: block; }
     border-radius: 99px !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Screenshots open full size on click. See theme/Lightbox.vue, which finds
+   these images itself rather than being wired up per figure.
+
+   The cursor and the badge are the whole of the affordance: without them the
+   figure looks like a picture and nobody discovers that it opens. They are
+   not decoration, which is why the badge also appears on keyboard focus and
+   not only on hover.
+   --------------------------------------------------------------------------- */
+.screenshot-window p img,
+.screenshot-window img {
+  cursor: zoom-in;
+}
+
+/* Drawn on the <p> because .screenshot-window has already spent both of its
+   pseudo-elements on the titlebar and the traffic lights. It positions
+   against .screenshot-window, which is the nearest positioned ancestor. */
+.screenshot-window p::after {
+  content: '';
+  position: absolute;
+  top: 48px; /* clear of the 36px titlebar */
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5'/%3E%3C/svg%3E")
+    no-repeat center;
+  background-size: 16px 16px;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  /* The click must reach the image underneath. */
+  pointer-events: none;
+  z-index: 3;
+}
+
+.screenshot-window:hover p::after,
+.screenshot-window p:focus-within::after {
+  opacity: 1;
+}
+
+/* Inset, because the window clips its overflow and an outset ring would be
+   cut off on all four sides. */
+.screenshot-window img:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screenshot-window p::after {
+    transition: none;
+  }
+}
