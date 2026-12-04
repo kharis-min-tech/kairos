@@ -340,10 +340,10 @@ export function makeFlows() {
      * Written once the six above are proved. Each is a section that already
      * exists in the handbook and already tells somebody to click something.
      */
-    { id: 'approving-a-sign-up', title: 'Approving a sign-up', docs: 'people/approvals.md', section: 'Deciding on somebody', steps: [], todo: 'needs a pending sign-up in the seed' },
-    { id: 'giving-someone-a-role', title: 'Giving someone a role', docs: 'people/roles-and-access.md', section: 'Giving someone a role', steps: [], todo: 'the roles page needs a branch id in the route' },
-    { id: 'checking-people-in', title: 'Checking people in', docs: 'services/taking-attendance.md', section: 'Checking people in', steps: [], todo: 'needs a service id from the seed' },
-    { id: 'self-check-in', title: 'Letting members check themselves in', docs: 'services/taking-attendance.md', section: 'Letting members check themselves in', steps: [], todo: 'the QR route 500s on the edge runtime' },
+    { id: 'approving-a-sign-up', title: 'Approving a sign-up', docs: 'people/approvals.md', section: 'Deciding on somebody', steps: [], todo: 'ready to write. The seed does create pending sign-ups (New Applicant, Unverified User); the old note was wrong' },
+    { id: 'giving-someone-a-role', title: 'Giving someone a role', docs: 'people/roles-and-access.md', section: 'Giving someone a role', steps: [], todo: 'the roles page is /admin/branches/[id]/roles, an edge-runtime page, so it needs a branch id AND a non-localhost target' },
+    { id: 'checking-people-in', title: 'Checking people in', docs: 'services/taking-attendance.md', section: 'Checking people in', steps: [], todo: 'ready to write. The seed does create services (35 active rows); the old note was wrong' },
+    { id: 'self-check-in', title: 'Letting members check themselves in', docs: 'services/taking-attendance.md', section: 'Letting members check themselves in', steps: [], todo: 'not a broken route. /attendance/check-in is an edge-runtime page, which next dev and next start cannot serve; it returns 200 on staging. Needs VIDEO_WEB_URL pointed at a deployment, not localhost' },
     {
       id: 'adding-a-branch',
       title: 'Adding a branch',
@@ -380,7 +380,7 @@ export function makeFlows() {
     { id: 'logging-a-follow-up', title: 'Logging a follow-up', docs: 'growing/follow-ups.md', section: 'Logging a follow-up', steps: [], todo: '' },
     { id: 'moving-a-new-believer-along', title: 'Moving somebody along the pipeline', docs: 'growing/new-believers.md', section: 'Moving somebody along', steps: [], todo: '' },
     { id: 'admitting-to-a-cohort', title: 'Admitting somebody to a cohort', docs: 'growing/membership-classes.md', section: 'Enrolment is not self-service', steps: [], todo: '' },
-    { id: 'raising-a-concern', title: 'Raising a concern', docs: 'care/concerns.md', section: 'Raising one', steps: [], todo: 'the concerns route 500s on the edge runtime' },
+    { id: 'raising-a-concern', title: 'Raising a concern', docs: 'care/concerns.md', section: 'Raising one', steps: [], todo: 'not a broken route. /concerns is an edge-runtime page, same as self-check-in: fine on staging, unserveable on localhost' },
     { id: 'setting-up-a-programme', title: 'Setting up an outreach programme', docs: 'outreach/programmes.md', section: 'Setting up a programme', steps: [], todo: 'every field is targetable except programDate, which is a DateSelect composite the step DSL has no verb for' },
     { id: 'filling-in-a-form', title: 'Filling in a form', docs: 'your-account/forms.md', section: 'Filling one in', steps: [], todo: '' },
     {
