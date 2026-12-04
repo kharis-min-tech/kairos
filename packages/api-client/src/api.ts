@@ -191,6 +191,7 @@ import type {
   SubmitPilotInterestRequest,
   GiftAidListParams,
   GiftAidRegisterRow,
+  GiftAidStats,
   GiftAidStatus,
   CreateMembershipCohortRequest,
   UpdateMembershipCohortRequest,
@@ -1817,6 +1818,9 @@ export function createApiClient(
           }>
         >(`/api/gift-aid${query ? `?${query}` : ''}`);
       },
+
+      /** Whole-register tally, unaffected by the table filters. */
+      stats: () => client.get<ApiResponse<GiftAidStats>>('/api/gift-aid/stats'),
 
       get: (id: string) =>
         client.get<ApiResponse<GiftAidDeclaration>>(`/api/gift-aid/${encodeURIComponent(id)}`),

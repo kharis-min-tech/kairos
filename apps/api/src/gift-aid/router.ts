@@ -27,6 +27,7 @@ import {
   exportRegister,
   getDeclaration,
   getMyGiftAidStatus,
+  getDeclarationStats,
   listDeclarations,
   markInvalid,
   matchDeclaration,
@@ -144,6 +145,18 @@ giftAidRouter.get('/', zValidator('query', listDeclarationsQuerySchema), async (
   const auth = getAuth(c);
   const result = await listDeclarations(db, auth, c.req.valid('query'));
   return c.json(successResponse(result));
+});
+
+/**
+ * The whole-register tally, for the admin page header.
+ *
+ * Registered above `/:id` on purpose: Hono matches in order, so with the
+ * routes the other way round this would resolve as a declaration whose id is
+ * the string "stats" and 404.
+ */
+giftAidRouter.get('/stats', async (c) => {
+  const auth = getAuth(c);
+  return c.json(successResponse(await getDeclarationStats(db, auth)));
 });
 
 giftAidRouter.get('/:id', async (c) => {

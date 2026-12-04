@@ -8,10 +8,12 @@ import {
   type GiftAidCoverage,
   type GiftAidDeclaration,
   type GiftAidRegisterRow,
-  type GiftAidStatus,
+  type GiftAidStats,
   type MyGiftAidStatus,
   CHURCH_SCOPE,
   GIFT_AID_WORDING_VERSION,
+  // Value import, not type-only: the stats query interpolates these.
+  GiftAidStatus,
   backdateFloor,
   normalisePostcode,
   renderDeclarationText,
@@ -404,6 +406,42 @@ export async function listDeclarations(
     total: count?.total ?? 0,
     page: query.page,
     limit: query.limit,
+  };
+}
+
+/**
+ * The tally across the whole register.
+ *
+ * Deliberately not derived from the list endpoint: that `total` counts the
+ * current filter, so it moves whenever an admin narrows the table. The
+ * question this answers is how many declarations the church holds, which has
+ * one answer regardless of what is on screen.
+ *
+ * One pass with FILTER rather than five queries or a group-by the caller has
+ * to reassemble. Counting every row of a table that only grows is cheap here
+ * and stays cheap: the register is in the thousands, not the millions.
+ */
+export async function getDeclarationStats(db: Database, auth: AuthContext): Promise<GiftAidStats> {
+  enforceGiftAidAdmin(auth);
+
+  const [row] = await db
+    .select({
+      total: sql<number>`COUNT(*)::int`,
+      active: sql<number>`COUNT(*) FILTER (WHERE ${giftAidDeclarations.status} = ${GiftAidStatus.Active})::int`,
+      cancelled: sql<number>`COUNT(*) FILTER (WHERE ${giftAidDeclarations.status} = ${GiftAidStatus.Cancelled})::int`,
+      invalid: sql<number>`COUNT(*) FILTER (WHERE ${giftAidDeclarations.status} = ${GiftAidStatus.Invalid})::int`,
+      // A separate axis from status, not a fourth value of it: a pre-rollout
+      // declaration is in force whether or not our CRM has caught up.
+      unmatched: sql<number>`COUNT(*) FILTER (WHERE ${giftAidDeclarations.memberId} IS NULL)::int`,
+    })
+    .from(giftAidDeclarations);
+
+  return {
+    total: row?.total ?? 0,
+    active: row?.active ?? 0,
+    cancelled: row?.cancelled ?? 0,
+    invalid: row?.invalid ?? 0,
+    unmatched: row?.unmatched ?? 0,
   };
 }
 

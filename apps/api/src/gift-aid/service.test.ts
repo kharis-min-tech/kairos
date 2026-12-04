@@ -76,6 +76,7 @@ function setupUpdate(returning: unknown[] = []) {
 import {
   declareMine,
   exportRegister,
+  getDeclarationStats,
   getMyGiftAidStatus,
   listDeclarations,
   matchDeclaration,
@@ -210,6 +211,51 @@ describe('authority', () => {
     await expect(
       listDeclarations(mockDb, platformAdmin, { page: 1, limit: 25, sortOrder: 'desc' }),
     ).resolves.toMatchObject({ total: 0 });
+  });
+});
+
+describe('getDeclarationStats', () => {
+  it('is gated on the same church-scoped grant as the rest of the admin surface', async () => {
+    await expect(getDeclarationStats(mockDb, auth())).rejects.toThrow(/Gift Aid admins/);
+    await expect(getDeclarationStats(mockDb, branchAdmin)).rejects.toThrow(/Gift Aid admins/);
+  });
+
+  it('returns the counts for the whole register', async () => {
+    setupSelects([{ total: 42, active: 30, cancelled: 8, invalid: 4, unmatched: 11 }]);
+    await expect(getDeclarationStats(mockDb, giftAidAdmin)).resolves.toEqual({
+      total: 42,
+      active: 30,
+      cancelled: 8,
+      invalid: 4,
+      unmatched: 11,
+    });
+  });
+
+  it('counts the whole table, applying none of the list filters', async () => {
+    setupSelects([{ total: 42, active: 30, cancelled: 8, invalid: 4, unmatched: 11 }]);
+    // `beforeEach` re-registers the implementation but keeps the call history,
+    // so clear it here or `results[0]` is some earlier test's chain.
+    (mockDb.select as ReturnType<typeof vi.fn>).mockClear();
+
+    await getDeclarationStats(mockDb, giftAidAdmin);
+
+    // One select, and no `where`: the tally describes the register, not
+    // whatever the admin has the table narrowed to. If a filter ever leaks in
+    // here the number silently becomes a different question.
+    const select = mockDb.select as ReturnType<typeof vi.fn>;
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(select.mock.results[0]?.value.where).not.toHaveBeenCalled();
+  });
+
+  it('reads zero rather than undefined on an empty register', async () => {
+    setupSelects([]);
+    await expect(getDeclarationStats(mockDb, giftAidAdmin)).resolves.toEqual({
+      total: 0,
+      active: 0,
+      cancelled: 0,
+      invalid: 0,
+      unmatched: 0,
+    });
   });
 });
 

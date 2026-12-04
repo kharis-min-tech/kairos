@@ -36,6 +36,7 @@ import {
   useExportGiftAidRegister,
   useGiftAidDeclarations,
   useGiftAidMemberSearch,
+  useGiftAidStats,
   useMarkGiftAidInvalid,
   useMatchGiftAidDeclaration,
   useRecordGiftAidWithdrawal,
@@ -84,6 +85,8 @@ export default function GiftAidAdminPage() {
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     limit: 50,
   });
+
+  const stats = useGiftAidStats();
 
   const recordWithdrawal = useRecordGiftAidWithdrawal();
   const markInvalid = useMarkGiftAidInvalid();
@@ -135,6 +138,55 @@ export default function GiftAidAdminPage() {
           <Download className="h-4 w-4" aria-hidden />{' '}
           {exportRegister.isPending ? 'Preparing…' : 'Export register'}
         </Button>
+      </div>
+
+      {/*
+        * The tally, so the register can be counted without exporting it first.
+        *
+        * Deliberately not `data.total`: that number counts whatever the table
+        * is filtered to and would drop to a handful the moment somebody
+        * searched, which is exactly the number an admin would then quote.
+        * These come from their own endpoint and describe the whole register.
+        */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {stats.isLoading &&
+          Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="h-[88px] animate-pulse rounded-xl bg-muted" aria-hidden />
+          ))}
+
+        {stats.isError && (
+          <div className="col-span-full rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+            Couldn&apos;t load the totals. The table below is unaffected.
+          </div>
+        )}
+
+        {stats.data &&
+          (
+            [
+              { label: 'Total submissions', value: stats.data.total, hero: true },
+              { label: 'In force', value: stats.data.active },
+              { label: 'Needs matching', value: stats.data.unmatched, queue: true },
+              { label: 'Cancelled', value: stats.data.cancelled },
+              { label: 'Not valid', value: stats.data.invalid },
+            ] as const
+          ).map((tile) => (
+            <Card key={tile.label}>
+              <CardContent className="px-4 py-3.5">
+                <p className="text-xs font-medium text-muted-foreground">{tile.label}</p>
+                <p
+                  className={`mt-1 text-2xl font-bold tabular-nums ${
+                    'hero' in tile && tile.hero
+                      ? 'text-[#5D3FD3]'
+                      : 'queue' in tile && tile.queue && tile.value > 0
+                        ? 'text-[#f8b537]'
+                        : ''
+                  }`}
+                >
+                  {tile.value.toLocaleString('en-GB')}
+                </p>
+              </CardContent>
+            </Card>
+          ))}
       </div>
 
       <Card>

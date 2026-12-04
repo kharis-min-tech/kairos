@@ -559,3 +559,25 @@ export interface GiftAidRegisterRow {
   email: string;
   branchName: string;
 }
+
+/**
+ * The tally across the whole register, independent of whatever the admin has
+ * filtered the table down to.
+ *
+ * The list endpoint's `total` counts the current filter, which is the right
+ * number for a pager and the wrong one for "how many declarations do we
+ * hold". Before this existed the only way to answer that was to export the
+ * CSV and count the rows.
+ */
+export interface GiftAidStats {
+  /** Every declaration ever submitted, whatever its status. */
+  total: number;
+  /** In force: what a claim is actually built from. */
+  active: number;
+  /** Withdrawn by the donor, or recorded as withdrawn by an admin. */
+  cancelled: number;
+  /** Marked not valid, so excluded from any claim. */
+  invalid: number;
+  /** Not yet linked to a member record. The review queue's depth. */
+  unmatched: number;
+}

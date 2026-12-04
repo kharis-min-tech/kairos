@@ -19,6 +19,7 @@ vi.mock('./service', () => ({
   submitPublicDeclaration: vi.fn(),
   listDeclarations: vi.fn(),
   getDeclaration: vi.fn(),
+  getDeclarationStats: vi.fn(),
   matchDeclaration: vi.fn(),
   recordWithdrawal: vi.fn(),
   markInvalid: vi.fn(),
@@ -233,6 +234,34 @@ describe('admin surface', () => {
     expect(res.status).toBe(200);
     expect(service.exportRegister).toHaveBeenCalled();
     expect(service.getDeclaration).not.toHaveBeenCalled();
+  });
+
+  it('serves the tally, and does not mistake "stats" for a declaration id', async () => {
+    // The whole point of the test. `/stats` is registered above `/:id`, and
+    // Hono matches in order: swap them and this request resolves as a lookup
+    // for a declaration whose id is the string "stats".
+    (service.getDeclarationStats as ReturnType<typeof vi.fn>).mockResolvedValue({
+      total: 42,
+      active: 30,
+      cancelled: 8,
+      invalid: 4,
+      unmatched: 11,
+    });
+    const token = await signTestToken();
+    const res = await app.request('/api/gift-aid/stats', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(200);
+    expect(service.getDeclarationStats).toHaveBeenCalled();
+    expect(service.getDeclaration).not.toHaveBeenCalled();
+    const body = (await res.json()) as { data: { total: number; unmatched: number } };
+    expect(body.data).toMatchObject({ total: 42, unmatched: 11 });
+  });
+
+  it('refuses the tally without a token', async () => {
+    const res = await app.request('/api/gift-aid/stats');
+    expect(res.status).toBe(401);
+    expect(service.getDeclarationStats).not.toHaveBeenCalled();
   });
 
   it('requires both a method and a reachable declaration to record a cancellation', async () => {
