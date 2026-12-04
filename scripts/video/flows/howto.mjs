@@ -1,0 +1,354 @@
+/**
+ * The how-to clips: one flow per thing somebody came to the handbook to do.
+ *
+ * These are the script. A flow is a list of steps, each with the caption that
+ * appears while it runs, and the captions are the whole explanation: the clips
+ * are silent, so a step with no caption teaches nothing.
+ *
+ * Writing the steps
+ * -----------------
+ *   caption   one short imperative, in the handbook's own words. Keep it under
+ *             about sixty characters: the pill is centred over the product and
+ *             a second line starts covering what it is pointing at. The runner
+ *             holds each caption for roughly its own reading time, so a long
+ *             line slows the clip down as well as crowding the frame.
+ *   click     a target. `a[href="…"]` for navigation, `#id` for form fields,
+ *             `button=Save` for a button by its visible name. Prefer the href
+ *             and the id over the label: the label is the thing most likely to
+ *             be reworded, and the caption already carries the words.
+ *   type      [target, text]. Typed a key at a time, visibly.
+ *   select    [target, option]. A number picks the nth option, which is what
+ *             you want when the particular branch is not the point. A string
+ *             picks it by name. Works on a native <select> and on the app's
+ *             own CustomSelect, which is not one.
+ *   expect    something that must appear before the clip goes on. Checked
+ *             after the step's action, so it reads as "and then this shows".
+ *   url       the address the step must land on. A trailing slash matches a
+ *             prefix, for a form that redirects to the record it just made.
+ *   hold      extra seconds on screen, for a step whose point is to be looked
+ *             at rather than done.
+ *
+ * Why they submit for real
+ * ------------------------
+ * Every one of these runs against the local stack from scripts/local-up.ps1
+ * and really creates the record. A clip that stops short of the Save button
+ * is the one thing a reader cannot check for themselves, and "and then it
+ * appears in the list" is the half of the answer they actually wanted.
+ *
+ * That is also why every flow that creates something ends on an `expect` or a
+ * `url`. Without one, a clip whose submit was rejected still finishes, still
+ * encodes and still publishes, ending on a form full of red. It happened: the
+ * light take of the fellowship flow collided with the dark take's name, and
+ * nothing caught it but a viewing.
+ *
+ * Why this is a function
+ * ----------------------
+ * The names are generated per take, not per process. Both themes are filmed
+ * in one run, and a module that computed one name at import would have the
+ * dark take create the record and the light take collide with it. Calling
+ * `makeFlows()` for each take is what keeps the two independent.
+ *
+ * `todo` marks a flow that is planned and not yet written. It is reported as
+ * outstanding rather than skipped quietly, so the list below is the whole
+ * backlog and there is no second place to look.
+ */
+
+/**
+ * A dropdown that has no id to aim at.
+ *
+ * Most of the app's selects sit under a `<Label htmlFor>` and can be targeted
+ * by that id. The ones inside a composite field, the meeting schedule's
+ * frequency and day among them, share one label between three controls and so
+ * have no id of their own. They are closed buttons showing their placeholder,
+ * which is the only thing on screen that distinguishes them, and is what a
+ * person looking at the form would go by as well.
+ */
+const TRIGGER = (placeholder) => `button:has-text("${placeholder}")`;
+
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+/**
+ * Drawn separately, not as fixed pairs.
+ *
+ * Eighteen whole identities sounded like plenty and was not: every take of
+ * every creating flow spends one, both themes are filmed each run, and the
+ * email they generate is unique forever. After a dozen runs the pool was
+ * thin enough that `adding-a-member` drew a used name on both of its two
+ * attempts and failed the take.
+ *
+ * Eighteen by eighteen is three hundred and twenty four, from the same names,
+ * and every combination still reads like a person.
+ */
+const FIRST = [
+  'Grace', 'Samuel', 'Esther', 'Joshua', 'Deborah', 'Caleb',
+  'Hannah', 'Isaac', 'Ruth', 'Elijah', 'Naomi', 'Gideon',
+  'Abigail', 'Simeon', 'Priscilla', 'Nathaniel', 'Lydia', 'Ezra',
+];
+
+const LAST = [
+  'Adeyemi', 'Okonkwo', 'Mensah', 'Bankole', 'Nwosu', 'Asante',
+  'Oyelaran', 'Boateng', 'Chukwu', 'Danso', 'Eze', 'Appiah',
+  'Ogundipe', 'Baffour', 'Uche', 'Quartey', 'Afolayan', 'Owusu',
+];
+
+const PLACES = [
+  'Peckham', 'Deptford', 'Catford', 'Lewisham', 'Woolwich', 'Stratford',
+  'Croydon', 'Tottenham', 'Hackney', 'Dalston', 'Ilford', 'Barking',
+];
+
+/**
+ * Somebody to type into a form.
+ *
+ * The app enforces a unique email and a unique phone number, so a fixed
+ * identity works exactly once and every take after that films a 409. A
+ * counter in the address would solve that and put
+ * `grace.adeyemi.170462@example.org` on screen, which is the kind of detail
+ * that makes a demonstration look like a test fixture, because it is one. So
+ * the whole identity rotates instead.
+ *
+ * Both halves come from ranges that cannot reach a real person, which matters
+ * more than usual for details about to be on a page the public can read:
+ * example.org is reserved by RFC 2606, and 07700 900000 to 900999 is Ofcom's
+ * reserved range for drama.
+ */
+function castPerson() {
+  const first = pick(FIRST);
+  const last = pick(LAST);
+  return {
+    first,
+    last,
+    email: `${first}.${last}@example.org`.toLowerCase(),
+    phone: `07700 9${String(Math.floor(Math.random() * 1000)).padStart(5, '0')}`,
+  };
+}
+
+export function makeFlows() {
+  const person = castPerson();
+  const fellowship = `${pick(PLACES)} K-Group ${String.fromCharCode(65 + Math.floor(Math.random() * 6))}`;
+
+  return [
+    /* ─── People ────────────────────────────────────────────────────────── */
+    {
+      id: 'adding-a-member',
+      title: 'Adding a member',
+      docs: 'people/members.md',
+      section: 'Adding a member',
+      steps: [
+        {
+          goto: '/members',
+          caption: 'Open Members and click Add Member',
+          click: 'a[href="/members/new"]',
+          expect: '#firstName',
+        },
+        { caption: 'Their name', type: ['#firstName', person.first] },
+        { type: ['#lastName', person.last] },
+        { caption: 'An email address nobody else is using', type: ['#email', person.email] },
+        { caption: 'A phone number. This is how follow-up happens', type: ['#phone', person.phone] },
+        { caption: 'Gender and home branch are both required', select: ['#gender', 0] },
+        { select: ['#homeBranchId', 0] },
+        {
+          /**
+           * The caption says what the screen says, which took a viewing to
+           * get right: saving does not land on the directory, it lands on a
+           * confirmation holding a one-time password for the new member. A
+           * caption promising the directory would have been the first thing a
+           * reader noticed was wrong.
+           */
+          caption: 'Save, and you get a one-time password to pass on',
+          click: 'button[type="submit"]',
+          react: 2000,
+          scroll: -600,
+          // Unique to the confirmation screen, so a rejected submit becomes a
+          // failed clip rather than a published one ending on a red form.
+          expect: 'text=Temporary Password',
+          hold: 2.6,
+        },
+      ],
+    },
+    {
+      id: 'finding-somebody',
+      title: 'Finding somebody',
+      docs: 'people/members.md',
+      section: 'Finding somebody',
+      steps: [
+        {
+          goto: '/members',
+          caption: 'Type any part of a name or email address',
+          type: ['input[placeholder*="Search by name"]', 'ade'],
+        },
+        { caption: 'Search', click: 'button=Search', react: 1400, hold: 1.6 },
+        { caption: 'Not sure of the spelling? Narrow the list instead', hold: 0.8 },
+        { caption: 'Filter by fellowship, branch or status', click: TRIGGER('All Statuses'), react: 900 },
+        { caption: 'Click anybody to open their full record', hold: 2.4 },
+      ],
+    },
+
+    /* ─── Groups ────────────────────────────────────────────────────────── */
+    {
+      id: 'creating-a-fellowship',
+      title: 'Creating a fellowship',
+      docs: 'groups/fellowships.md',
+      section: 'Creating a fellowship',
+      steps: [
+        {
+          goto: '/fellowships',
+          caption: 'Open Fellowships and click New Fellowship',
+          click: 'a[href="/fellowships/new"]',
+          expect: '#fellowshipName',
+        },
+        { caption: 'Name it after where it meets, not who leads it', type: ['#fellowshipName', fellowship] },
+        { caption: 'Pick the type. This one cannot be changed later', select: ['#fellowshipType', 0] },
+        { select: ['#branchId', 0] },
+        { caption: 'A leader can be added now or later', select: ['#leaderId', 0] },
+        { caption: 'When it meets', select: [TRIGGER('Frequency...'), 0] },
+        { select: [TRIGGER('Day...'), 0] },
+        {
+          caption: 'Create it, and it appears on the fellowships page',
+          click: 'button[type="submit"]',
+          react: 2000,
+          // The caption makes a promise about the next screen, so the clip has
+          // to prove it before it is published.
+          expect: `text=${fellowship}`,
+          hold: 2.4,
+        },
+      ],
+    },
+    {
+      id: 'creating-a-department',
+      title: 'Creating a department',
+      docs: 'groups/departments.md',
+      section: 'Creating a department',
+      steps: [
+        {
+          goto: '/departments',
+          caption: 'Open Departments and click New Department',
+          click: 'a[href="/departments/new"]',
+          expect: '#departmentId',
+        },
+        // Any ministry, not the first one. A branch can only have each
+        // ministry once and the form still lists the ones it already has, so
+        // picking the top of the list works exactly once per branch.
+        { caption: 'Pick the ministry from the catalogue', select: ['#departmentId', { random: true }] },
+        { caption: 'Which branch it belongs to', select: ['#branchId', 0] },
+        { caption: 'Every department needs a lead', select: ['#leadMemberId', 0] },
+        // Index 1, not 0. The form refuses a deputy who is also the lead, and
+        // it refuses it quietly enough that the first take simply never
+        // submitted: no request in the API log, no error on screen, and a clip
+        // that ended on a filled-in form nobody had pressed Save on.
+        { caption: 'A deputy is optional but worth having', select: ['#deputyMemberId', 1] },
+        /**
+         * Filled in because the form will not submit without it, which is a
+         * bug rather than a rule.
+         *
+         * createBranchDepartmentSchema has `description` and `deputyMemberId`
+         * as `.optional()` but not `.nullable()`, and the page posts
+         * `data.description || null`. So an empty description is a null, a
+         * null is rejected, and the API answers 400 on a field the form marks
+         * optional. updateBranchDepartmentSchema already has the `.nullable()`
+         * that is missing here.
+         *
+         * Typing one is honest advice anyway, so the clip is not misleading
+         * while that stands. When it is fixed, this step can stay or go
+         * without changing what the clip teaches.
+         */
+        {
+          caption: 'Say what the ministry is for',
+          type: ['#description', 'Sound, lighting and live stream for every service.'],
+        },
+        {
+          caption: 'Create it, and it joins the ministry list',
+          click: 'button[type="submit"]',
+          react: 2000,
+          url: '/departments',
+          hold: 2.4,
+        },
+      ],
+    },
+
+    /* ─── Services ──────────────────────────────────────────────────────── */
+    {
+      id: 'recording-a-service',
+      title: 'Recording a service',
+      docs: 'services/taking-attendance.md',
+      section: 'Recording a service',
+      steps: [
+        {
+          goto: '/attendance',
+          caption: 'Open Attendance and start a new service',
+          click: 'a[href="/attendance/new"]',
+          react: 1600,
+        },
+        { caption: 'Say which service it was and when', hold: 2.6 },
+        { caption: 'Save it, then check people in against it', hold: 2.4 },
+      ],
+      /**
+       * Films, but is not embedded in the page yet.
+       *
+       * The last two steps only hold on the form with a caption over it: the
+       * fields are not mapped, so the clip never actually records a service.
+       * That is a tour, not a how-to, and the handbook already has a
+       * screenshot doing the same job better. It stays here, and stays shot,
+       * so that finishing it is an edit to these two steps rather than a new
+       * flow written from nothing.
+       */
+      draft: true,
+      todo: 'the /attendance/new fields are not mapped yet; the last two steps only hold',
+    },
+
+    /* ─── Outreach ──────────────────────────────────────────────────────── */
+    {
+      id: 'capturing-a-soul',
+      title: 'Capturing a soul',
+      docs: 'outreach/souls-pipeline.md',
+      section: 'Capturing a soul',
+      steps: [
+        {
+          goto: '/souls/capture',
+          caption: 'Capture somebody the moment you meet them',
+          expect: '#firstName',
+          hold: 1.2,
+        },
+        { caption: 'A name and a phone number is enough to start', type: ['#firstName', person.first] },
+        { type: ['#lastName', person.last] },
+        { caption: 'The phone number is the field that really matters', type: ['#phone', person.phone] },
+        { caption: 'Say which outreach they came from', select: ['#outreachId', 0] },
+        {
+          caption: 'Save, and their record opens, ready for follow-up',
+          click: 'button[type="submit"]',
+          react: 2000,
+          // Not a link to /souls: the sidebar carries one of those on every
+          // page, including the form this step is leaving. The capture
+          // redirects to the new record, so the id in the address is the proof.
+          url: '/souls/',
+          hold: 2.4,
+        },
+      ],
+    },
+
+    /* ─── Planned ─────────────────────────────────────────────────────────
+     * Written once the six above are proved. Each is a section that already
+     * exists in the handbook and already tells somebody to click something.
+     */
+    { id: 'approving-a-sign-up', title: 'Approving a sign-up', docs: 'people/approvals.md', section: 'Deciding on somebody', steps: [], todo: 'needs a pending sign-up in the seed' },
+    { id: 'giving-someone-a-role', title: 'Giving someone a role', docs: 'people/roles-and-access.md', section: 'Giving someone a role', steps: [], todo: 'the roles page needs a branch id in the route' },
+    { id: 'checking-people-in', title: 'Checking people in', docs: 'services/taking-attendance.md', section: 'Checking people in', steps: [], todo: 'needs a service id from the seed' },
+    { id: 'self-check-in', title: 'Letting members check themselves in', docs: 'services/taking-attendance.md', section: 'Letting members check themselves in', steps: [], todo: 'the QR route 500s on the edge runtime' },
+    { id: 'adding-a-branch', title: 'Adding a branch', docs: 'your-church/branches.md', section: 'Adding a branch', steps: [], todo: '' },
+    { id: 'adding-a-region', title: 'Adding a region', docs: 'your-church/regions.md', section: 'Adding one', steps: [], todo: '' },
+    { id: 'logging-a-follow-up', title: 'Logging a follow-up', docs: 'growing/follow-ups.md', section: 'Logging a follow-up', steps: [], todo: '' },
+    { id: 'moving-a-new-believer-along', title: 'Moving somebody along the pipeline', docs: 'growing/new-believers.md', section: 'Moving somebody along', steps: [], todo: '' },
+    { id: 'admitting-to-a-cohort', title: 'Admitting somebody to a cohort', docs: 'growing/membership-classes.md', section: 'Enrolment is not self-service', steps: [], todo: '' },
+    { id: 'raising-a-concern', title: 'Raising a concern', docs: 'care/concerns.md', section: 'Raising one', steps: [], todo: 'the concerns route 500s on the edge runtime' },
+    { id: 'setting-up-a-programme', title: 'Setting up an outreach programme', docs: 'outreach/programmes.md', section: 'Setting up a programme', steps: [], todo: '' },
+    { id: 'filling-in-a-form', title: 'Filling in a form', docs: 'your-account/forms.md', section: 'Filling one in', steps: [], todo: '' },
+    { id: 'reading-the-dashboard', title: 'Reading your dashboard', docs: 'insights/dashboard.md', section: 'The figures across the top', steps: [], todo: '' },
+    { id: 'exporting-a-report', title: 'Getting the data out', docs: 'insights/reports.md', section: 'Exporting', steps: [], todo: '' },
+    { id: 'two-step-sign-in', title: 'Setting up two-step sign-in', docs: 'start-here/signing-in.md', section: 'Setting up two-step sign-in', steps: [], todo: 'enrolment needs an authenticator; may have to be staged' },
+  ];
+}
+
+/** A listing, for reporting and for the docs report. Never used to drive a
+ *  take: a take calls makeFlows so it gets names of its own. */
+export const flows = makeFlows();
+export const ready = flows.filter((f) => f.steps.length > 0);
+export const planned = flows.filter((f) => f.steps.length === 0);

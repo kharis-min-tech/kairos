@@ -99,6 +99,17 @@ if (has('branch:write', branchId)) {
 }
 ```
 
+## Where grants come from
+
+Grants are resolved from the database on every request, by `resolveGrants` in `apps/api/src/lib/grants.ts`. It combines two sources:
+
+1. **Stored grants** in the `member_roles` table: the rows created when a role is assigned. Church-scoped rows store a placeholder id for the scope, and the branch recorded on the row is a filing handle, not the grant's reach.
+2. **The derived Branch Pastor grant**, synthesised for whoever currently holds the Main Pastor row in `branch_leadership` for a branch. It is never written to `member_roles` and never appears in the roles list.
+
+### The rule that surprises people
+
+A church target takes no hierarchical match, and that is worth stating twice. A member who is Branch System Admin of *every* branch in the church still cannot administer the membership programme, because the programme is church-scoped and the church is not inside any branch. Containment runs one way: a church grant reaches any branch, no quantity of branch grants ever reaches the church.
+
 ## Honorifics vs permissions
 
 `pastor` is a display-only honorific on `members.honorific`. It grants nothing. A member with the honorific "Pastor" who only holds a `FellowshipLeader` grant sees exactly what a fellowship leader sees, no more.

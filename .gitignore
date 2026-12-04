@@ -27,3 +27,24 @@ apps/docs/public/clips/
 
 # A build run out of the way of a live dev server (see next.config.ts).
 apps/web/.next-build/
+
+# VitePress build output and dep cache (apps/docs)
+apps/docs/.vitepress/cache/
+apps/docs/.vitepress/dist/
+
+# Docs media. Screenshots and how-to clips live in the ikharis-media R2
+# bucket, not here: 12 MB of binaries that every clone carries forever and
+# that show up as unreadable diffs in any pull request touching them. They are
+# uploaded by scripts/video/publish-assets.mjs and the pages find them through
+# apps/docs/.vitepress/asset-manifest.json, which IS committed because it is
+# the only record of which bytes a page is asking for.
+apps/docs/public/screenshots/
+scripts/video/.build/
+
+# Remotion promo video project. Self-contained, rendered output lives in
+# promo-video/out, and nothing in the app or the docs imports from it.
+promo-video/
+
+# Cloudflare Wrangler local state, and a stray probe file.
+.wrangler/
+.probe
