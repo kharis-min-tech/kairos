@@ -447,6 +447,51 @@ export async function runStep(page, step, index, total) {
     await page.waitForTimeout(step.react ?? REACT_MS);
   }
 
+  /**
+   * A date, in the app's own DateSelect.
+   *
+   * `select` cannot drive it. DateSelect is not a <select> and not a
+   * CustomSelect either: its trigger carries the field's id, but the thing it
+   * opens is a calendar grid of plain buttons with no id, no label and no
+   * role to aim at. That is why `setting-up-a-programme` sat stubbed.
+   *
+   *   date: '#programDate'        a day that is open for booking
+   *   date: ['#programDate', 20]  the 20th of whatever month is shown
+   *
+   * Why the middle of the grid when no day is named: the grid renders the
+   * tail of the previous month and the head of the next one, so the same
+   * number appears twice and the ends are the ambiguous part. Disabled cells
+   * are filtered out first, because a form with `minDate` greys out the past
+   * and clicking one silently does nothing.
+   */
+  if (step.date) {
+    const [selector, day] = Array.isArray(step.date) ? step.date : [step.date, null];
+    const trigger = locate(page, selector);
+    await trigger.waitFor({ state: 'visible', timeout: 20_000 });
+    await trigger.scrollIntoViewIfNeeded().catch(() => {});
+    await glide(page, await targetPoint(page, trigger));
+    await page.evaluate(() => window.__stage.ping());
+    await trigger.click({ timeout: 20_000 });
+
+    const grid = page.locator('div.grid-cols-7').last();
+    await grid.waitFor({ state: 'visible', timeout: 10_000 });
+    const cells = grid.locator('button:not([disabled])');
+    await cells.first().waitFor({ state: 'visible', timeout: 10_000 });
+
+    const count = await cells.count();
+    if (count === 0) throw new Error(`no selectable day in ${selector}`);
+    const cell =
+      day === null
+        ? cells.nth(Math.floor(count / 2))
+        : cells.filter({ hasText: new RegExp(`^${day}$`) }).first();
+
+    await cell.waitFor({ state: 'visible', timeout: 10_000 });
+    await glide(page, await targetPoint(page, cell));
+    await page.evaluate(() => window.__stage.ping());
+    await cell.click({ timeout: 10_000 });
+    await page.waitForTimeout(step.react ?? REACT_MS);
+  }
+
   if (step.scroll) {
     await page.evaluate(
       (by) =>

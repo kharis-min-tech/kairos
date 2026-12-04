@@ -60,6 +60,8 @@ Total souls captured in the period, what proportion went on to convert, and whic
 The reports page itself has no export. The figures here are meant to be read on
 the screen, or screenshotted for a meeting.
 
+<FeatureVideo id="exporting-a-report" title="Narrowing a list, then taking it as a spreadsheet" />
+
 What you can export is the underlying lists, from the pages that own them:
 
 - **Members** — open [Members](/people/members), narrow it with the filters, then

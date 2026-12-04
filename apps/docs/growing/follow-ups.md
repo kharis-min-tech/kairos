@@ -22,6 +22,8 @@ You choose the context when you log it. iKharis does not work it out from the pe
 
 Open **Follow-ups** and you get three tabs. They are separate queues rather than one list because they are different kinds of work on different clocks.
 
+<FeatureVideo id="working-the-queues" title="What each of the three queues is for" />
+
 ### First-timers
 
 Everybody who came through a **First-Time Visitor** form in your branch in the **last 60 days** and has had **no follow-up logged at all**, newest first.

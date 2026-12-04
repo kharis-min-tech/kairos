@@ -18,6 +18,8 @@ Your dashboard shows the same count, so if you are the person who handles this y
 
 Each person waiting shows you their name and photo, email and phone, the branch they chose, and when they registered.
 
+<FeatureVideo id="approving-a-sign-up" title="Finding the queue, and letting somebody in" />
+
 That is usually enough. If it is not, ring the number before you approve, rather than approving and hoping.
 
 **Approve** gives them access immediately. The next time they load iKharis the menu fills out, and they can see their branch, their groups and the forms.

@@ -17,6 +17,10 @@
  *             and the id over the label: the label is the thing most likely to
  *             be reworded, and the caption already carries the words.
  *   type      [target, text]. Typed a key at a time, visibly.
+ *   date      the app's DateSelect, which `select` cannot drive: its trigger
+ *             carries the field id but it opens a calendar of plain buttons.
+ *             `date: '#programDate'` takes a day that is open for booking;
+ *             `date: ['#programDate', 20]` takes the 20th of the month shown.
  *   select    [target, option]. A number picks the nth option, which is what
  *             you want when the particular branch is not the point. A string
  *             picks it by name. Works on a native <select> and on the app's
@@ -135,6 +139,7 @@ export function makeFlows() {
    * by RFC 2606.
    */
   const branch = `Kharis ${pick(PLACES)} ${String.fromCharCode(65 + Math.floor(Math.random() * 6))}`;
+  const programme = `${pick(PLACES)} Outreach ${String.fromCharCode(65 + Math.floor(Math.random() * 6))}`;
   const branchEmail = `${branch.replace(/\s+/g, '.').toLowerCase()}@example.org`;
 
   return [
@@ -340,7 +345,30 @@ export function makeFlows() {
      * Written once the six above are proved. Each is a section that already
      * exists in the handbook and already tells somebody to click something.
      */
-    { id: 'approving-a-sign-up', title: 'Approving a sign-up', docs: 'people/approvals.md', section: 'Deciding on somebody', steps: [], todo: 'ready to write. The seed does create pending sign-ups (New Applicant, Unverified User); the old note was wrong' },
+    {
+      id: 'approving-a-sign-up',
+      title: 'Approving a sign-up',
+      docs: 'people/approvals.md',
+      section: 'Deciding on somebody',
+      // The queue is reached from Members rather than the sidebar, which is
+      // the bit people miss, so the clip starts there and takes the badge.
+      steps: [
+        {
+          goto: '/members',
+          caption: 'The queue lives behind the badge on Members',
+          click: 'a[href="/members/approval"]',
+          expect: 'button=Approve',
+        },
+        { caption: 'Everyone here has signed up and is waiting', hold: 2.2 },
+        { caption: 'Open somebody first if you need to check who they are', hold: 2.0 },
+        {
+          caption: 'Approve, and they can sign in',
+          click: 'button=Approve',
+          react: 1800,
+          hold: 2.4,
+        },
+      ],
+    },
     { id: 'giving-someone-a-role', title: 'Giving someone a role', docs: 'people/roles-and-access.md', section: 'Giving someone a role', steps: [], todo: 'the roles page is /admin/branches/[id]/roles, an edge-runtime page, so it needs a branch id AND a non-localhost target' },
     { id: 'checking-people-in', title: 'Checking people in', docs: 'services/taking-attendance.md', section: 'Checking people in', steps: [], todo: 'ready to write. The seed does create services (35 active rows); the old note was wrong' },
     { id: 'self-check-in', title: 'Letting members check themselves in', docs: 'services/taking-attendance.md', section: 'Letting members check themselves in', steps: [], todo: 'not a broken route. /attendance/check-in is an edge-runtime page, which next dev and next start cannot serve; it returns 200 on staging. Needs VIDEO_WEB_URL pointed at a deployment, not localhost' },
@@ -377,11 +405,65 @@ export function makeFlows() {
       ],
     },
     { id: 'adding-a-region', title: 'Adding a region', docs: 'your-church/regions.md', section: 'Adding one', steps: [], todo: 'regionName is a continent select and country depends on it; a region is unique per country, so the second take of a run collides' },
-    { id: 'logging-a-follow-up', title: 'Logging a follow-up', docs: 'growing/follow-ups.md', section: 'Logging a follow-up', steps: [], todo: '' },
+    {
+      id: 'working-the-queues',
+      title: 'Working the follow-up queues',
+      docs: 'growing/follow-ups.md',
+      section: 'The three queues',
+      // Covers the queues, not the logging. Logging happens on a member's own
+      // record, which is an edge-runtime page and so cannot be filmed against
+      // localhost; see logging-a-follow-up below.
+      steps: [
+        { goto: '/follow-ups', caption: 'Three queues, because they are three different jobs', hold: 2.6 },
+        // `text=` rather than a bare string: locate() treats anything without
+        // a prefix as a CSS selector, so "First-timers" matched nothing. These
+        // are TabsTriggers, which are not buttons by role either.
+        { caption: 'First-timers: somebody visited and nobody has rung yet', click: 'text=First-timers', react: 1100, hold: 2.2 },
+        { caption: 'No group: they are in, but in nothing', click: 'text=No group', react: 1100, hold: 2.2 },
+        { caption: 'Due: a follow-up was promised and the date has passed', click: 'text=Due', react: 1100, hold: 2.4 },
+        { caption: 'Open anybody to log what happened', hold: 2.2 },
+      ],
+    },
+    { id: 'logging-a-follow-up', title: 'Logging a follow-up', docs: 'growing/follow-ups.md', section: 'Logging a follow-up', steps: [], todo: 'logging happens on /members/[id], an edge-runtime page: fine on staging, unserveable on localhost. The queues themselves are covered by working-the-queues' },
     { id: 'moving-a-new-believer-along', title: 'Moving somebody along the pipeline', docs: 'growing/new-believers.md', section: 'Moving somebody along', steps: [], todo: '' },
     { id: 'admitting-to-a-cohort', title: 'Admitting somebody to a cohort', docs: 'growing/membership-classes.md', section: 'Enrolment is not self-service', steps: [], todo: '' },
     { id: 'raising-a-concern', title: 'Raising a concern', docs: 'care/concerns.md', section: 'Raising one', steps: [], todo: 'not a broken route. /concerns is an edge-runtime page, same as self-check-in: fine on staging, unserveable on localhost' },
-    { id: 'setting-up-a-programme', title: 'Setting up an outreach programme', docs: 'outreach/programmes.md', section: 'Setting up a programme', steps: [], todo: 'every field is targetable except programDate, which is a DateSelect composite the step DSL has no verb for' },
+    {
+      id: 'setting-up-a-programme',
+      title: 'Setting up an outreach programme',
+      docs: 'outreach/programmes.md',
+      section: 'Setting up a programme',
+      // Unblocked by the `date` verb. The form refuses a date in the past, so
+      // the verb's default (a day that is open for booking) is the right one
+      // here: naming a fixed day would expire.
+      steps: [
+        {
+          goto: '/outreach/programs/new',
+          caption: 'Name it after the outreach, not the date',
+          type: ['#programName', programme],
+        },
+        // By name, not index 0. The API refuses a programme for a branch that
+        // is not your own ("You can only create programs for your own branch",
+        // 403) and the list is alphabetical, so index 0 is Accra while the
+        // capture account is London. The 403 logs the session out, the page
+        // redirects, and the failure then looks like a missing submit button.
+        { caption: 'Which branch is running it', select: ['#branchId', 'Kharis London Central'] },
+        { caption: 'When it happens', date: '#programDate' },
+        { caption: 'Where to meet', type: ['#location', 'Peckham High Street'] },
+        {
+          caption: 'Create it, and workers can start signing up',
+          // `button[type="submit"]`, not `button=Create Program`. The name
+          // match times out on this form the way it does not on the fellowship
+          // one, and the submit attribute is what the other creating flows
+          // already use successfully.
+          click: 'button[type="submit"]',
+          react: 2400,
+          url: '/outreach/programs/',
+          expect: `text=${programme}`,
+          hold: 2.4,
+        },
+      ],
+    },
     { id: 'filling-in-a-form', title: 'Filling in a form', docs: 'your-account/forms.md', section: 'Filling one in', steps: [], todo: '' },
     {
       id: 'reading-the-dashboard',
@@ -402,7 +484,20 @@ export function makeFlows() {
         { caption: 'Anything with a number is a link into the full list', hold: 2.6 },
       ],
     },
-    { id: 'exporting-a-report', title: 'Getting the data out', docs: 'insights/reports.md', section: 'Exporting', steps: [], todo: 'the reports page has no Export CSV. It exists on /members and /forms/submissions only; the docs section was wrong and now points there' },
+    {
+      id: 'exporting-a-report',
+      title: 'Getting the data out',
+      docs: 'insights/reports.md',
+      section: 'Exporting',
+      // Deliberately on Members, not Reports. The reports page has no export;
+      // the docs used to say it did, and this clip is the correction made
+      // visible: you narrow a list, then take that list.
+      steps: [
+        { goto: '/members', caption: 'Exports come from the list, not the reports page', hold: 2.2 },
+        { caption: 'Narrow it first. You export what the filters left', click: TRIGGER('All Statuses'), react: 900 },
+        { caption: 'Then take the list as a spreadsheet', click: 'button=Export CSV', react: 2200, hold: 2.6 },
+      ],
+    },
     { id: 'two-step-sign-in', title: 'Setting up two-step sign-in', docs: 'start-here/signing-in.md', section: 'Setting up two-step sign-in', steps: [], todo: 'enrolment needs an authenticator; may have to be staged' },
   ];
 }

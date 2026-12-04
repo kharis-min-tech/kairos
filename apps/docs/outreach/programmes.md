@@ -18,6 +18,8 @@ A programme is an evangelism event: a street outreach, a crusade, a visitation d
 
 Click **Create Programme** and fill in:
 
+<FeatureVideo id="setting-up-a-programme" title="Naming it, dating it and giving it a place" />
+
 | Field | Notes |
 |-------|-------|
 | Programme name | Needed. Something people will recognise on a list |
