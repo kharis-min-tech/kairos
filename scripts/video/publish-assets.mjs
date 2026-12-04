@@ -37,7 +37,7 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, writeFileSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { REPO_ROOT, BUILD_DIR } from './config.mjs';
 
@@ -88,9 +88,30 @@ const SOURCES = [
   },
 ];
 
-const manifest = existsSync(MANIFEST)
-  ? JSON.parse(readFileSync(MANIFEST, 'utf8'))
-  : { base: '', files: {} };
+/**
+ * Read it, rather than ask whether it is there and then read it.
+ *
+ * `existsSync` followed by a read is a check against one moment and a use at
+ * another, and the two can disagree — CodeQL flags the pattern (js/file-system-race)
+ * where the later use is the write at the end of this script. One syscall that
+ * either returns the bytes or says why it could not is both simpler and has no
+ * window in the middle.
+ *
+ * Only a missing file is a fresh start. Anything else — a directory in its
+ * place, a permissions problem, unreadable JSON — is a real fault, and
+ * silently publishing with an empty manifest would orphan every asset already
+ * in the bucket.
+ */
+function readManifest() {
+  try {
+    return JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return { base: '', files: {} };
+    throw error;
+  }
+}
+
+const manifest = readManifest();
 
 const base = value('base');
 if (base) manifest.base = base.replace(/\/+$/, '');
@@ -151,12 +172,18 @@ let bytes = 0;
 
 for (const source of SOURCES) {
   if (only && source.name !== only) continue;
-  if (!existsSync(source.from)) {
+  // Same reasoning as readManifest: list it, and let "not there" be the
+  // answer, rather than asking first and listing second.
+  let entries;
+  try {
+    entries = readdirSync(source.from);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
     skipped.push(`${source.name}: nothing at ${source.from}`);
     continue;
   }
 
-  const files = readdirSync(source.from)
+  const files = entries
     .filter((f) => source.exts.includes(extname(f).toLowerCase()))
     .sort();
 
