@@ -42,7 +42,27 @@ const SHOTS = [
   { path: '/forms', light: 'forms', dark: 'forms-dark' },
   { path: '/profile', light: 'profile', dark: 'profile-dark' },
   { path: '/profile/settings', light: 'settings', dark: 'settings-dark' },
+  /**
+   * Two-step sign-in, shown already on.
+   *
+   * The setup itself is not filmed: enrolling needs an authenticator, and
+   * doing it on a real account issues a new secret and breaks whatever is
+   * already paired. What a reader actually wants is to know what the settled
+   * state looks like, which this is, and the page's prose carries the rest.
+   */
+  { path: '/profile/settings/security', light: 'two-step', dark: 'two-step-dark' },
 ];
+
+/**
+ * Shoot only what is named, when anything is.
+ *
+ * Without this the only option is all forty-odd, which against a deployment
+ * means recapturing every page from live data to add one file.
+ */
+const ONLY = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+const WANTED = ONLY.length
+  ? SHOTS.filter((s) => ONLY.some((o) => s.light === o || s.dark === o || s.path === o))
+  : SHOTS;
 
 /** Cannot be reached by navigation alone. */
 const MANUAL = [
@@ -63,6 +83,34 @@ async function dress(page) {
       `,
     })
     .catch(() => {});
+  /**
+   * Blur real people, the same way the clips do.
+   *
+   * These stills were originally taken against the local seed, where every
+   * name is invented. Shot against a deployment they carry whoever is really
+   * in there, so the four named people and any address that is not one of the
+   * seed domains get blurred before the shutter.
+   */
+  await page.evaluate(() => {
+    const NAMES = ['Daniel Bolarinwa', 'David Antwi', 'Luke Mbanya', 'Phoebe Frimpong', 'Ruth Hilary'];
+    const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const names = NAMES.flatMap((n) => {
+      const p = n.trim().split(/\s+/);
+      return [esc(n), esc(p.join('.')), esc(p.join('_')), esc(p.join('-')), esc(p.join('').toLowerCase())];
+    });
+    const email = String.raw`[\w.+-]+@(?!kairos\.local|kharis\.org)[\w-]+\.[\w.]+`;
+    const re = new RegExp([...names, email].join('|'), 'i');
+    for (const el of document.body.querySelectorAll('*')) {
+      if (el.dataset.redacted === '1') continue;
+      const tag = el.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') continue;
+      if (!re.test(el.textContent || '')) continue;
+      if ([...el.children].some((c) => re.test(c.textContent || ''))) continue;
+      el.dataset.redacted = '1';
+      el.style.filter = 'blur(6px)';
+    }
+  });
+
   await page.evaluate(() => {
     const swaps = [
       [/@kairos\.local/g, '@kharis.org'],
@@ -119,7 +167,7 @@ try {
       [theme],
     );
 
-    for (const shot of SHOTS) {
+    for (const shot of WANTED) {
       const name = shot[theme];
       const page = await (shot.anon ? anonCtx : ctx).newPage();
       let status = 0;

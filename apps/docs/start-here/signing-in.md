@@ -50,6 +50,22 @@ It means that after your password, you enter a short code from an authenticator 
 
 Ordinary members are encouraged to set it up but not required to.
 
+You set it up, and later check on it, under **Profile → Settings → Security**. Once it is on, that page is also where you get fresh recovery codes or turn it off again.
+
+<div class="screenshot-window screenshot-light">
+
+![The security settings page showing two-step sign-in switched on, with the number of recovery codes left and buttons to get new codes or turn it off](/screenshots/two-step.png)
+
+</div>
+
+<div class="screenshot-window screenshot-dark">
+
+![The security settings page in dark mode, showing two-step sign-in switched on](/screenshots/two-step-dark.png)
+
+</div>
+
+Setting it up is three steps: the page shows a QR code, you scan it with an authenticator app such as Google Authenticator, Microsoft Authenticator or 1Password, and you type the first 6-digit code back in to prove the pairing worked. From then on you are asked for a code each time you sign in.
+
 ::: warning Keep your recovery codes
 When you set up two-step sign-in you are given recovery codes. Save them somewhere other than the phone that generates the codes.
 
