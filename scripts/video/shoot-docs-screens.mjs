@@ -51,6 +51,25 @@ const SHOTS = [
    * state looks like, which this is, and the page's prose carries the rest.
    */
   { path: '/profile/settings/security', light: 'two-step', dark: 'two-step-dark', stopAfter: 'Two-step sign-in' },
+  /**
+   * These three were on the MANUAL list, which was wrong: the routes exist.
+   * They were the oldest shots on the site, still carrying the previous
+   * generation's sidebar and the Kairos name.
+   */
+  { path: '/forms/submissions', light: 'form-submission', dark: 'form-submission-dark', stopBelow: 'table' },
+  { path: '/fellowships/map', light: 'fellowships-map-light', dark: 'fellowships-map-dark', stopBelow: '.mapboxgl-map' },
+  { path: '/outreach/programs', light: 'outreach', dark: 'outreach-dark' },
+  {
+    path: '/fellowships/map',
+    light: 'nearest-fellowship-light',
+    dark: 'nearest-fellowship-dark',
+    act: [
+      { fill: ['input[placeholder*="postcode" i]', 'SE1 7PB'] },
+      { click: 'button:has-text("GO")' },
+      { wait: 4000 },
+    ],
+    stopBelow: '.mapboxgl-map',
+  },
 ];
 
 /**
@@ -65,12 +84,21 @@ const WANTED = ONLY.length
   : SHOTS;
 
 /** Cannot be reached by navigation alone. */
-const MANUAL = [
-  { files: 'fellowships-map-light / fellowships-map-dark', why: 'needs NEXT_PUBLIC_MAPBOX_TOKEN; renders blank without it' },
-  { files: 'nearest-fellowship-light / nearest-fellowship-dark', why: 'needs the map plus a postcode search' },
-  { files: 'form-submission / form-submission-dark', why: 'needs a form filled in and submitted' },
-  { files: 'outreach / outreach-dark', why: 'no list route; outreach programmes are reached from a parent page' },
-];
+/**
+ * Nothing, now.
+ *
+ * Every entry that used to be here was wrong, and the shots they excused were
+ * the oldest on the site: still showing the previous generation's sidebar and
+ * the Kairos name, years after the app stopped looking like that. The map
+ * needs a Mapbox token, which the deployment has even though a local dev
+ * server does not; /forms/submissions and /outreach/programs are both real
+ * routes; and the nearest-fellowship view is a postcode search away, which
+ * `act` now performs.
+ *
+ * Leave it empty. A page that cannot be reached should get a shot entry that
+ * fails loudly, not a note explaining why nobody looked.
+ */
+const MANUAL = [];
 
 const ERROR_RX = /(something went wrong|failed to|unable to load|an error occurred)/i;
 
@@ -100,14 +128,47 @@ async function dress(page) {
     });
     const email = String.raw`[\w.+-]+@(?!kairos\.local|kharis\.org)[\w-]+\.[\w.]+`;
     const re = new RegExp([...names, email].join('|'), 'i');
+
+    /**
+     * Phone numbers, by exception rather than by name.
+     *
+     * The seed uses Ofcom's drama range (+447700000xxx), which exists to be
+     * printed, plus a couple of obvious dummies. Anything else on a page shot
+     * against a deployment is a real mobile belonging to a real person, and
+     * the member directory prints one under every name.
+     */
+    const PHONE = String.raw`(?:\+44|0)\d[\d\s()-]{7,}\d`;
+    const FAKE = /^(?:\+?44|0)?7700000\d+$|^0?123456789\d?$|^0?7897654321$|^\+?447700900\d+$/;
+    const hasRealPhone = (text) => {
+      const found = text.match(new RegExp(PHONE, 'g'));
+      if (!found) return false;
+      return found.some((p) => !FAKE.test(p.replace(/[\s()-]/g, '')));
+    };
+
+    const hits = (text) => re.test(text) || hasRealPhone(text);
+
     for (const el of document.body.querySelectorAll('*')) {
       if (el.dataset.redacted === '1') continue;
       const tag = el.tagName;
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') continue;
-      if (!re.test(el.textContent || '')) continue;
-      if ([...el.children].some((c) => re.test(c.textContent || ''))) continue;
+      const text = el.textContent || '';
+      if (!hits(text)) continue;
+      // Blur the leaf that carries it, not the whole card above it.
+      if ([...el.children].some((c) => hits(c.textContent || ''))) continue;
       el.dataset.redacted = '1';
       el.style.filter = 'blur(6px)';
+    }
+
+    /**
+     * Uploaded photographs.
+     *
+     * Every avatar and cover image is served from Cloudflare Images, and
+     * against a deployment those are real people's faces. Blurring text alone
+     * left them in: a name can be covered while the photograph beside it is
+     * not, which is worse than useless.
+     */
+    for (const img of document.querySelectorAll('img[src*="imagedelivery.net"]')) {
+      img.style.filter = 'blur(8px)';
     }
   });
 
@@ -116,6 +177,17 @@ async function dress(page) {
       [/@kairos\.local/g, '@kharis.org'],
       [/\bNew Applicant\b/g, 'Blessing Okafor'],
       [/\bUnverified User\b/g, 'Tunde Afolabi'],
+      /**
+       * The dashboard greets whoever is signed in by first name, so every
+       * shot of it carried the account holder's. Blurring it would leave a
+       * smudge where the page's friendliest line should be, and the same
+       * name is blurred two pages away in the directory, so showing it here
+       * was inconsistent as well as personal. Swapped, not hidden.
+       *
+       * Runs after the blur pass, so a full name has already been covered
+       * and only the bare greeting is left to rewrite.
+       */
+      [/\bGood (day|morning|afternoon|evening), [^!]+!/g, 'Good $1, Samuel!'],
     ];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const nodes = [];
@@ -178,6 +250,19 @@ try {
         await page.goto(`${APP.web}${shot.path}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
         await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
         await page.waitForTimeout(1500);
+
+        /**
+         * A page that needs a nudge before it shows what the docs describe.
+         * Only the nearest-fellowship shot uses it: the map opens on the
+         * globe, and the thing being documented is what comes back after a
+         * postcode search.
+         */
+        for (const step of shot.act ?? []) {
+          if (step.fill) await page.fill(step.fill[0], step.fill[1], { timeout: 15_000 });
+          if (step.click) await page.click(step.click, { timeout: 15_000 });
+          if (step.wait) await page.waitForTimeout(step.wait);
+        }
+
         await dress(page);
 
         const body = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
@@ -203,15 +288,31 @@ try {
            * reshoot after the page grows still cuts in the right place.
            */
           let clip;
-          if (shot.stopAfter) {
-            clip = await page.evaluate((needle) => {
-              const hit = [...document.querySelectorAll('h1,h2,h3,h4,p,span,div')]
-                .find((e) => (e.textContent || '').trim() === needle);
-              const card = hit?.closest('div[class*="rounded"]') ?? hit?.parentElement;
-              if (!card) return null;
-              const r = card.getBoundingClientRect();
-              return { x: 0, y: 0, width: document.documentElement.clientWidth, height: Math.ceil(r.bottom + 14) };
-            }, shot.stopAfter);
+          if (shot.stopAfter || shot.stopBelow) {
+            clip = await page.evaluate(
+              ([needle, selector]) => {
+                // `stopBelow` takes a selector, for a page whose useful part
+                // has no heading to name: the fellowship map fills about a
+                // third of the frame and leaves the rest blank page.
+                const box = selector
+                  ? document.querySelector(selector)
+                  : (() => {
+                      const hit = [...document.querySelectorAll('h1,h2,h3,h4,p,span,div')].find(
+                        (e) => (e.textContent || '').trim() === needle,
+                      );
+                      return hit?.closest('div[class*="rounded"]') ?? hit?.parentElement ?? null;
+                    })();
+                if (!box) return null;
+                const r = box.getBoundingClientRect();
+                return {
+                  x: 0,
+                  y: 0,
+                  width: document.documentElement.clientWidth,
+                  height: Math.ceil(r.bottom + 14),
+                };
+              },
+              [shot.stopAfter ?? null, shot.stopBelow ?? null],
+            );
           }
           await page.screenshot({ path: join(OUT, `${name}.png`), ...(clip ? { clip } : {}) });
         }
