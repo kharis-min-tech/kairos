@@ -1,16 +1,16 @@
 /* ─── Kairos colour tokens ──────────────────────────────────────────────── */
 :root {
-  --kairos-purple: #6D28D9;
+  --kairos-purple: #5D3FD3;
   --kairos-purple-deep: #451ebb;
-  --kairos-gold: #D97706;
+  --kairos-gold: #f8b537;
 }
 
 /* ─── VitePress light mode overrides ────────────────────────────────────── */
 :root {
-  --vp-c-brand-1: #6D28D9;
+  --vp-c-brand-1: #5D3FD3;
   --vp-c-brand-2: #451ebb;
   --vp-c-brand-3: #5d3fd3;
-  --vp-c-brand-soft: rgba(109, 40, 217, 0.12);
+  --vp-c-brand-soft: rgba(93, 63, 211, 0.12);
   --vp-c-bg: #ffffff;
   --vp-c-bg-soft: #f9f9f9;
   --vp-c-bg-mute: #f3f0ff;
@@ -19,12 +19,12 @@
   --vp-c-text-3: #6b7280;
   --vp-c-border: #e5e1f0;
   --vp-c-divider: #ede9fe;
-  --vp-c-tip-1: #6D28D9;
+  --vp-c-tip-1: #5D3FD3;
   --vp-c-tip-2: #451ebb;
-  --vp-c-tip-soft: rgba(109, 40, 217, 0.08);
-  --vp-c-warning-1: #D97706;
-  --vp-c-warning-2: #b45309;
-  --vp-c-warning-soft: rgba(217, 119, 6, 0.08);
+  --vp-c-tip-soft: rgba(93, 63, 211, 0.08);
+  --vp-c-warning-1: #f8b537;
+  --vp-c-warning-2: #d99a1f;
+  --vp-c-warning-soft: rgba(248, 181, 55, 0.08);
   --vp-c-danger-1: #E11D48;
   --vp-c-danger-2: #be123c;
   --vp-c-danger-soft: rgba(225, 29, 72, 0.08);
@@ -32,10 +32,10 @@
 
 /* ─── VitePress dark mode overrides ─────────────────────────────────────── */
 .dark {
-  --vp-c-brand-1: #a78bfa;
-  --vp-c-brand-2: #8b5cf6;
-  --vp-c-brand-3: #7c3aed;
-  --vp-c-brand-soft: rgba(167, 139, 250, 0.10);
+  --vp-c-brand-1: #a894f5;
+  --vp-c-brand-2: #8a6eec;
+  --vp-c-brand-3: #5D3FD3;
+  --vp-c-brand-soft: rgba(168, 148, 245, 0.10);
   --vp-c-bg: #0a0a0a;
   --vp-c-bg-soft: #111111;
   --vp-c-bg-mute: #1a1a1a;
@@ -45,8 +45,8 @@
   --vp-c-border: #222222;
   --vp-c-divider: #1e1e1e;
   color-scheme: dark;
-  --vp-c-tip-1: #a78bfa;
-  --vp-c-tip-soft: rgba(167, 139, 250, 0.1);
+  --vp-c-tip-1: #a894f5;
+  --vp-c-tip-soft: rgba(168, 148, 245, 0.1);
   --vp-c-warning-1: #f8b537;
   --vp-c-warning-soft: rgba(248, 181, 55, 0.1);
 }
@@ -92,12 +92,31 @@
 }
 
 /* ─── Content ────────────────────────────────────────────────────────────── */
-.VPDoc .container { max-width: 860px; }
-.vp-doc h1 { font-size: 1.9rem; font-weight: 800; letter-spacing: -0.03em; }
-.vp-doc h2 { font-size: 1.2rem; font-weight: 700; border-top: 1px solid var(--vp-c-divider); padding-top: 1.5rem; margin-top: 2rem; }
-.vp-doc h3 { font-size: 1rem; font-weight: 600; }
-.vp-doc p, .vp-doc li { font-size: 0.95rem; line-height: 1.75; color: var(--vp-c-text-2); }
+/*
+ * Sized for reading, not for reference.
+ *
+ * The old scale — h1 at 1.9rem, body at 0.95rem, a rule drawn above every h2 —
+ * is the house style of developer documentation: dense and scannable, built
+ * for somebody hunting one fact in a page they will never read twice.
+ *
+ * These pages are the opposite. They are read start to finish, by people who
+ * are not developers, often on a phone, sometimes by somebody who would rather
+ * be doing almost anything else. So the body text is a full point larger, the
+ * headings carry real weight against it, and the horizontal rules are gone:
+ * they chopped every page into fragments and made short pages look like
+ * reference tables.
+ */
+.VPDoc .container { max-width: 820px; }
+.vp-doc h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.035em; line-height: 1.15; margin-bottom: 0.75rem; }
+.vp-doc h2 { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.02em; margin-top: 3rem; padding-top: 0; border-top: none; }
+.vp-doc h3 { font-size: 1.2rem; font-weight: 600; margin-top: 2rem; }
+.vp-doc p, .vp-doc li { font-size: 1.0625rem; line-height: 1.75; color: var(--vp-c-text-2); }
+.vp-doc li + li { margin-top: 0.4rem; }
 .vp-doc strong { color: var(--vp-c-text-1); font-weight: 600; }
+
+/* The opening paragraph of a page reads as a standfirst, so a reader can tell
+   from one line whether they are on the right page. */
+.vp-doc h1 + p { font-size: 1.2rem; line-height: 1.6; }
 
 /* ─── Tables ─────────────────────────────────────────────────────────────── */
 .vp-doc table { width: 100%; border-collapse: collapse; font-size: 0.875rem; margin: 1.25rem 0; }
@@ -110,23 +129,57 @@
 /* ─── Code ───────────────────────────────────────────────────────────────── */
 .vp-doc div[class*='language-'] { border-radius: 8px; border: 1px solid var(--vp-c-border); }
 .dark .vp-doc div[class*='language-'] { background: #0d0d0d !important; }
-.vp-doc :not(pre) > code { background: var(--vp-c-bg-mute); color: var(--vp-c-brand-1); border-radius: 4px; padding: 0.15em 0.4em; font-size: 0.85em; border: 1px solid var(--vp-c-border); }
+/*
+ * Inline "code" in these pages is almost never code. It is the name of a
+ * button, a tab or a field — `Add Member`, `Approval Queue`. Setting that in a
+ * monospace face tinted brand-purple makes a button look like a variable, and
+ * is a large part of why these pages read as developer documentation. It is
+ * set in the body face instead, as a UI chip, so it reads as the thing on
+ * screen that the reader is being told to click.
+ */
+.vp-doc :not(pre) > code {
+  background: var(--vp-c-bg-mute);
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-base);
+  font-weight: 600;
+  border-radius: 5px;
+  padding: 0.15em 0.45em;
+  font-size: 0.92em;
+  border: 1px solid var(--vp-c-border);
+}
 
 /* ─── Custom blocks ──────────────────────────────────────────────────────── */
 .vp-doc .custom-block { border-radius: 8px; border: 1px solid; padding: 1rem 1.25rem; margin: 1.25rem 0; }
-.vp-doc .custom-block.tip { border-color: rgba(109,40,217,0.25); background: var(--vp-c-tip-soft); }
-.vp-doc .custom-block.warning { border-color: rgba(217,119,6,0.25); background: var(--vp-c-warning-soft); }
+.vp-doc .custom-block.tip { border-color: rgba(93,63,211,0.25); background: var(--vp-c-tip-soft); }
+.vp-doc .custom-block.warning { border-color: rgba(248,181,55,0.25); background: var(--vp-c-warning-soft); }
 .vp-doc .custom-block.danger { border-color: rgba(225,29,72,0.25); background: var(--vp-c-danger-soft); }
 .vp-doc .custom-block-title { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.4rem; }
 
 /* ─── Home page ──────────────────────────────────────────────────────────── */
-.VPHero .name { background: linear-gradient(135deg, #6D28D9 0%, #D97706 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+/* The hero has no .name element: the product name is drawn as the brand
+   lockup instead, by HeroLogo.vue. The gradient that used to be painted
+   through the wordmark went with it. */
+
+/* The nav bar carries the same lockup in place of the site title. */
+.VPNavBarTitle .logo { height: 24px; width: auto; margin-right: 0; }
+
+/* The hero has no image: the mark appeared twice once the lockup arrived,
+   beside the headline and again at 300px to the right of it. The lockup is
+   the one that names the product, so the large mark went. */
+
+/* VitePress leaves a deep gap under the hero for a feature grid that is no
+   longer there, and another below the content for the same reason. The home
+   sections supply their own spacing. */
+.VPHome { padding-bottom: 0 !important; margin-bottom: 0 !important; }
+.VPHero { padding-bottom: 24px !important; }
+.VPContent.is-home { padding-bottom: 0 !important; }
+
 .VPHero .tagline { font-size: 1.1rem; color: var(--vp-c-text-2); max-width: 540px; line-height: 1.65; }
 .VPHero .actions .VPButton.brand { background: var(--kairos-purple); border-color: var(--kairos-purple); color: #fff; font-weight: 600; }
 .VPHero .actions .VPButton.brand:hover { background: var(--kairos-purple-deep); border-color: var(--kairos-purple-deep); }
 .VPHero .actions .VPButton.alt { border-color: var(--vp-c-border); color: var(--vp-c-text-1); }
 .VPFeature { border: 1px solid var(--vp-c-border) !important; border-radius: 10px !important; background: var(--vp-c-bg-soft) !important; transition: border-color 0.15s, box-shadow 0.15s; }
-.VPFeature:hover { border-color: var(--vp-c-brand-1) !important; box-shadow: 0 0 0 1px var(--vp-c-brand-soft), 0 4px 16px rgba(109,40,217,0.08) !important; }
+.VPFeature:hover { border-color: var(--vp-c-brand-1) !important; box-shadow: 0 0 0 1px var(--vp-c-brand-soft), 0 4px 16px rgba(93,63,211,0.08) !important; }
 .VPFeature .title { font-size: 0.95rem; font-weight: 700; color: var(--vp-c-text-1); }
 .VPFeature .details { font-size: 0.85rem; color: var(--vp-c-text-2); line-height: 1.6; }
 /* Make feature card icons visible in dark mode */
@@ -135,7 +188,7 @@
 .dark .VPFeature .icon { opacity: 0.75; filter: brightness(2.5); }
 
 /* ─── Search ─────────────────────────────────────────────────────────────── */
-.VPLocalSearchBox { --vp-local-search-highlight-bg: rgba(109,40,217,0.15); --vp-local-search-highlight-text: #6D28D9; }
+.VPLocalSearchBox { --vp-local-search-highlight-bg: rgba(93,63,211,0.15); --vp-local-search-highlight-text: #5D3FD3; }
 
 /* ─── Footer / Nav ───────────────────────────────────────────────────────── */
 .VPFooter { border-top: 1px solid var(--vp-c-border) !important; background: var(--vp-c-bg-soft) !important; }
@@ -168,7 +221,7 @@
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--vp-c-border);
-  box-shadow: 0 8px 30px rgba(109, 40, 217, 0.12), 0 2px 6px rgba(0,0,0,0.08);
+  box-shadow: 0 8px 30px rgba(93, 63, 211, 0.12), 0 2px 6px rgba(0,0,0,0.08);
 }
 
 /* Mac titlebar */
@@ -225,6 +278,14 @@
 html.dark .screenshot-light { display: none !important; }
 html.dark .screenshot-dark { display: block !important; }
 
+/* Same swap, for the brand lockup in the hero. Global rather than scoped to
+   HeroLogo.vue: written as scoped :global() rules, Vue collapsed them into a
+   bare "html.dark { display: none }" and blanked the whole page in dark mode. */
+.hero-logo .logo-light { display: block; }
+.hero-logo .logo-dark { display: none; }
+html.dark .hero-logo .logo-light { display: none; }
+html.dark .hero-logo .logo-dark { display: block; }
+
 /* ─── Mobile ─────────────────────────────────────────────────────────────── */
 @media (max-width: 768px) {
   .vp-doc h1 { font-size: 1.5rem; }
@@ -232,7 +293,6 @@ html.dark .screenshot-dark { display: block !important; }
   .VPDoc .container { padding: 0 1rem; }
   .vp-doc table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; font-size: 0.8rem; }
   .vp-doc th, .vp-doc td { padding: 0.5rem 0.75rem; white-space: nowrap; }
-  .VPHero .name { font-size: 2rem !important; }
   .VPHero .tagline { font-size: 0.95rem; }
   .vp-doc .custom-block { font-size: 0.875rem; }
   .VPNavBarAppearance { display: flex !important; align-items: center; margin-right: 0.25rem; }
@@ -241,7 +301,6 @@ html.dark .screenshot-dark { display: block !important; }
 
 @media (max-width: 480px) {
   .vp-doc h1 { font-size: 1.3rem; }
-  .VPHero .name { font-size: 1.7rem !important; }
 }
 
 /* ─── Sidebar icons ──────────────────────────────────────────────────────── */
@@ -349,13 +408,13 @@ html.dark .screenshot-dark { display: block !important; }
 .VPFlyout .menu {
   border: 1px solid var(--vp-c-border) !important;
   border-radius: 10px !important;
-  box-shadow: 0 8px 32px rgba(109, 40, 217, 0.12), 0 2px 8px rgba(0,0,0,0.08) !important;
+  box-shadow: 0 8px 32px rgba(93, 63, 211, 0.12), 0 2px 8px rgba(0,0,0,0.08) !important;
   background: var(--vp-c-bg) !important;
   min-width: 200px;
 }
 
 .dark .VPFlyout .menu {
-  box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 2px 8px rgba(109,40,217,0.15) !important;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 2px 8px rgba(93,63,211,0.15) !important;
 }
 
 .VPFlyout .VPMenuLink a {
@@ -419,11 +478,6 @@ html.dark .screenshot-dark { display: block !important; }
   }
 
   /* Hero */
-  .VPHero .name {
-    font-size: 2.4rem !important;
-    line-height: 1.1 !important;
-  }
-
   .VPHero .text {
     font-size: 2.4rem !important;
     line-height: 1.1 !important;

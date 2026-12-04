@@ -407,11 +407,10 @@ export default function DepartmentDetailPage() {
               <p className="text-muted-foreground">
                 {dept.description ?? 'No description provided.'}
               </p>
+              {/* The member count lived here too, and showed a bare "_" when
+                  it was absent. The Members tab already carries the roster and
+                  its count, so this was a second, worse copy of the same fact. */}
               <div className="grid grid-cols-2 gap-2 pt-2 text-xs text-muted-foreground">
-                <div>
-                  <p className="font-medium text-foreground">Members</p>
-                  <p>{dept.memberCount ?? 0}</p>
-                </div>
                 <div>
                   <p className="font-medium text-foreground">Started</p>
                   <p>{dept.startDate}</p>

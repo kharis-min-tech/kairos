@@ -17,11 +17,14 @@
     "db:fresh": "turbo db:fresh --filter=@kairos/database",
     "db:studio": "turbo db:studio --filter=@kairos/database",
     "db:seed": "turbo db:seed --filter=@kairos/database",
-    "db:seed-souls": "turbo db:seed-souls --filter=@kairos/database"
+    "db:seed-souls": "turbo db:seed-souls --filter=@kairos/database",
+    "docs:screens": "node scripts/video/shoot-docs-screens.mjs",
+    "docs:clips": "node scripts/video/shoot-howto.mjs",
+    "docs:publish": "node scripts/video/publish-assets.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",
-  
+    "cross-spawn": "^7.1.2",
     "turbo": "^2.4.4",
     "typescript": "^5.7.3"
   },

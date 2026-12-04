@@ -141,3 +141,19 @@ export function useGiftAidMemberSearch(q: string) {
     enabled: q.trim().length >= 2,
   });
 }
+
+/**
+ * The whole-register tally for the admin header.
+ *
+ * Its own query key rather than a slice of the list: the list is re-fetched
+ * on every filter change, and these numbers do not move when an admin
+ * narrows the table. Invalidated by the same `['gift-aid']` prefix the
+ * mutations already use, so matching or cancelling a declaration updates the
+ * counts without any extra wiring.
+ */
+export function useGiftAidStats() {
+  return useQuery({
+    queryKey: ['gift-aid', 'stats'],
+    queryFn: async () => (await api.giftAid.stats()).data!,
+  });
+}
