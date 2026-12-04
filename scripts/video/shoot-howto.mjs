@@ -45,10 +45,40 @@ const RAW = join(BUILD_DIR, 'howto-raw');
  */
 const SHOT = { width: 1280, height: 720 };
 
+/**
+ * People to blur, for runs against a deployment rather than the seeded local
+ * stack. Matched case-insensitively wherever they are drawn, and blurred in
+ * the DOM before any frame is captured.
+ *
+ * This covers these names and nothing else. Anybody else in that database is
+ * filmed in full, which is the thing to weigh before pointing VIDEO_WEB_URL at
+ * an environment holding real records.
+ *
+ * Add a name with --redact "Some Name", repeated as needed.
+ */
+const REDACT = [
+  'Daniel Bolarinwa',
+  'David Antwi',
+  'Luke Mbanya',
+  'Phoebe Frimpong',
+  ...process.argv.reduce(
+    (acc, a, i) => (a === '--redact' && process.argv[i + 1] ? [...acc, process.argv[i + 1]] : acc),
+    [],
+  ),
+];
+
 const args = process.argv.slice(2);
 const themeArg = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : null;
 const themes = themeArg ? [themeArg] : ['light', 'dark'];
-const wanted = args.filter((a) => !a.startsWith('--') && a !== themeArg);
+// A --redact value is a person's name, not a flow id, so it has to come out
+// of the positional list the same way --theme's value does.
+const redactArgs = args.reduce(
+  (acc, a, i) => (a === '--redact' && args[i + 1] ? [...acc, args[i + 1]] : acc),
+  [],
+);
+const wanted = args.filter(
+  (a) => !a.startsWith('--') && a !== themeArg && !redactArgs.includes(a),
+);
 
 const selected = wanted.length
   ? wanted.map((id) => {
@@ -179,7 +209,13 @@ try {
         timezoneId: 'Europe/London',
       });
 
-      await context.addInitScript(([t]) => { window.__stageTheme = t; }, [theme]);
+      await context.addInitScript(
+        ([t, r]) => {
+          window.__stageTheme = t;
+          window.__stageRedact = r;
+        },
+        [theme, REDACT],
+      );
       await context.addInitScript(STAGE_INIT);
 
       const page = await context.newPage();

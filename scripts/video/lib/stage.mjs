@@ -47,6 +47,80 @@ export const STAGE_INIT = () => {
   } catch { /* ditto */ }
 
   /**
+   * Blurs named people out of the frame.
+   *
+   * For filming against a deployment rather than the seeded local stack, where
+   * the records belong to actual members. `window.__stageRedact` is a list of
+   * names set from the harness; anything matching is wrapped and blurred in
+   * the DOM, before a frame is ever captured.
+   *
+   * Done in the page, not to the pixels afterwards. Blurring a video means
+   * finding the text again in every frame, and it moves: a list scrolls, a
+   * dropdown opens over it. Here the name is blurred wherever it is drawn, for
+   * as long as it is drawn, including in anything rendered later.
+   *
+   * It covers the names it is given and nothing else. A member who is not on
+   * the list is filmed in full, so that list is the whole of the protection.
+   */
+  const redact = () => {
+    const names = window.__stageRedact ?? [];
+    if (!names.length || !document.body) return;
+    /**
+     * Each name, plus the shapes it takes in an address.
+     *
+     * Blurring only the display name leaves "ruth.adeleke@kharis.org" sitting
+     * underneath it in full, which gives up the same name and an address with
+     * it. So every name also matches its dotted, underscored, hyphenated and
+     * run-together forms.
+     *
+     * Initials are deliberately not matched: "RA" on an avatar is two letters
+     * that would blur half the page.
+     */
+    const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const source = names
+      .flatMap((n) => {
+        const parts = String(n).trim().split(/\s+/);
+        const joined = parts.join('').toLowerCase();
+        return [
+          esc(n),
+          esc(parts.join('.')),
+          esc(parts.join('_')),
+          esc(parts.join('-')),
+          esc(joined),
+        ];
+      })
+      .join('|');
+    /**
+     * Matched on elements, not on text nodes.
+     *
+     * React renders `{firstName} {lastName}` as three separate text nodes, so
+     * no single node ever contains "Ruth Adeleke" and a text-node walker finds
+     * nothing at all. The element's textContent has the whole name in it.
+     *
+     * The tightest element wins: if a card and the heading inside it both
+     * contain the name, only the heading is blurred, so a blur never spreads
+     * over a whole record.
+     */
+    const re = new RegExp(source, 'i');
+    const matches = [];
+    for (const el of document.body.querySelectorAll('*')) {
+      if (el.closest('.kairos-stage') || el.dataset.redacted === '1') continue;
+      const tag = el.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') continue;
+      if (!re.test(el.textContent || '')) continue;
+      // Keep only the deepest match: skip anything with a descendant that also
+      // carries the name.
+      if ([...el.children].some((c) => re.test(c.textContent || ''))) continue;
+      matches.push(el);
+    }
+    for (const el of matches) {
+      el.dataset.redacted = '1';
+      el.style.filter = 'blur(6px)';
+    }
+  };
+  window.__stageRedactNow = redact;
+
+  /**
    * Presentation dressing, held for the length of the clip.
    *
    * The same swaps the screenshot harness makes, with one difference that
@@ -241,6 +315,9 @@ export const STAGE_INIT = () => {
       requestAnimationFrame(() => {
         queued = false;
         install();
+        // Same pass as the overlay, so a name that arrives with a re-render is
+        // blurred in the frame it appears in rather than the one after.
+        redact();
       });
     });
     observer.observe(document.documentElement, {
