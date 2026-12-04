@@ -18,6 +18,8 @@ How to record who came to a service, let members check themselves in, and see at
 
 Before anyone can be checked in, the service has to exist. Go to **Attendance** and click **Record a service**.
 
+<FeatureVideo id="recording-a-service" title="Creating the service before anyone is checked in" />
+
 | Field | Notes |
 |-------|-------|
 | Branch | Required |

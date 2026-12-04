@@ -31,6 +31,8 @@ A small badge under the greeting tells you which of these you are looking at. If
 
 If you administer a branch or the church, the top of the page is a row of numbers: how many people, how many of them are confirmed Members, last week's attendance, and how many fellowships are running.
 
+<FeatureVideo id="reading-the-dashboard" title="What the figures mean, and what to scroll for" />
+
 ::: tip Total congregation and Confirmed members are not the same number
 Total congregation is everybody. Confirmed members counts only the people who have completed the [membership class](/growing/membership-classes), and for most branches that is the smaller number by a long way.
 

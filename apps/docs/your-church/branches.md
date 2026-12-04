@@ -18,6 +18,8 @@ A branch is a church location. This covers adding one, appointing its leadership
 
 Click **New Branch**. The region has to exist first, so [create the region](/your-church/regions) before the branch that sits in it.
 
+<FeatureVideo id="adding-a-branch" title="Naming a branch and putting it in a region" />
+
 | Field | Required | Notes |
 |-------|----------|-------|
 | Branch name | Yes | Unique within its region |

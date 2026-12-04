@@ -391,11 +391,15 @@ export function makeFlows() {
       // Creates nothing, so it is the one flow that can be re-shot freely and
       // the one with no submit to prove. The captions carry all of it.
       steps: [
-        { goto: '/dashboard', caption: 'Everything here is your branch only', hold: 2.2 },
-        { caption: 'The figures across the top are this week against last', hold: 2.6 },
-        { caption: 'Pick a branch to narrow it', click: TRIGGER('Pick a branch'), react: 900, hold: 1.8 },
-        { caption: 'Scroll for attendance, growth and who has gone quiet', scroll: 520, hold: 2.8 },
-        { caption: 'Anything with a number is a link into the full list', hold: 2.4 },
+        // No clicks. The branch picker looked like the obvious thing to point
+        // at and is not there: it returns null unless you administer two or
+        // more branches, and the seeded admin has one. A reading flow that
+        // depends on a conditional control fails on exactly the machine where
+        // nobody is watching.
+        { goto: '/dashboard', caption: 'Everything here is your branch only', hold: 2.4 },
+        { caption: 'The figures across the top are this week against last', hold: 2.8 },
+        { caption: 'Scroll for attendance, growth and who has gone quiet', scroll: 520, hold: 3.0 },
+        { caption: 'Anything with a number is a link into the full list', hold: 2.6 },
       ],
     },
     { id: 'exporting-a-report', title: 'Getting the data out', docs: 'insights/reports.md', section: 'Exporting', steps: [], todo: 'the reports page has no Export CSV. It exists on /members and /forms/submissions only; the docs section was wrong and now points there' },
