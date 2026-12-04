@@ -57,4 +57,12 @@ Total souls captured in the period, what proportion went on to convert, and whic
 
 ## Exporting
 
-Narrow the data with the filters first, then click **Export CSV**. Members and attendance lists have their own export buttons on their own pages.
+The reports page itself has no export. The figures here are meant to be read on
+the screen, or screenshotted for a meeting.
+
+What you can export is the underlying lists, from the pages that own them:
+
+- **Members** — open [Members](/people/members), narrow it with the filters, then
+  click **Export CSV**. You get the people the filters left, not the whole roll.
+- **Form submissions** — open the submissions list from
+  [Forms](/your-account/forms) and click **Export CSV** there.

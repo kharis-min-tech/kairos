@@ -126,6 +126,17 @@ export function makeFlows() {
   const person = castPerson();
   const fellowship = `${pick(PLACES)} K-Group ${String.fromCharCode(65 + Math.floor(Math.random() * 6))}`;
 
+  /**
+   * A branch, and an address for it.
+   *
+   * Same reasoning as castPerson: the branch name has to differ every take or
+   * the second one films a collision, and the address has to be unreachable
+   * because it ends up on a page the public can read. example.org is reserved
+   * by RFC 2606.
+   */
+  const branch = `Kharis ${pick(PLACES)} ${String.fromCharCode(65 + Math.floor(Math.random() * 6))}`;
+  const branchEmail = `${branch.replace(/\s+/g, '.').toLowerCase()}@example.org`;
+
   return [
     /* ─── People ────────────────────────────────────────────────────────── */
     {
@@ -333,16 +344,61 @@ export function makeFlows() {
     { id: 'giving-someone-a-role', title: 'Giving someone a role', docs: 'people/roles-and-access.md', section: 'Giving someone a role', steps: [], todo: 'the roles page needs a branch id in the route' },
     { id: 'checking-people-in', title: 'Checking people in', docs: 'services/taking-attendance.md', section: 'Checking people in', steps: [], todo: 'needs a service id from the seed' },
     { id: 'self-check-in', title: 'Letting members check themselves in', docs: 'services/taking-attendance.md', section: 'Letting members check themselves in', steps: [], todo: 'the QR route 500s on the edge runtime' },
-    { id: 'adding-a-branch', title: 'Adding a branch', docs: 'your-church/branches.md', section: 'Adding a branch', steps: [], todo: '' },
-    { id: 'adding-a-region', title: 'Adding a region', docs: 'your-church/regions.md', section: 'Adding one', steps: [], todo: '' },
+    {
+      id: 'adding-a-branch',
+      title: 'Adding a branch',
+      docs: 'your-church/branches.md',
+      section: 'Adding a branch',
+      steps: [
+        {
+          goto: '/admin/branches',
+          caption: 'Open Branches and click New Branch',
+          click: 'a[href="/admin/branches/new"]',
+          expect: '#branchName',
+        },
+        { caption: 'Name it after the place it meets', type: ['#branchName', branch] },
+        // Every control on this form is either a plain input or a CustomSelect
+        // carrying its own id, so all of them can be aimed at directly. The
+        // programme form is not like this: its date is a DateSelect composite.
+        { caption: 'Main or satellite', select: ['#branchType', 0] },
+        { caption: 'Which region it sits under', select: ['#regionId', 0] },
+        { caption: 'A contact address for the branch', type: ['#email', branchEmail] },
+        { type: ['#phone', person.phone] },
+        {
+          caption: 'Create it, and it joins the branch list',
+          click: 'button=Create Branch',
+          react: 2000,
+          url: '/admin/branches',
+          // The form redirects to the list, so the new name proves the submit
+          // was accepted rather than silently rejected.
+          expect: `text=${branch}`,
+          hold: 2.4,
+        },
+      ],
+    },
+    { id: 'adding-a-region', title: 'Adding a region', docs: 'your-church/regions.md', section: 'Adding one', steps: [], todo: 'regionName is a continent select and country depends on it; a region is unique per country, so the second take of a run collides' },
     { id: 'logging-a-follow-up', title: 'Logging a follow-up', docs: 'growing/follow-ups.md', section: 'Logging a follow-up', steps: [], todo: '' },
     { id: 'moving-a-new-believer-along', title: 'Moving somebody along the pipeline', docs: 'growing/new-believers.md', section: 'Moving somebody along', steps: [], todo: '' },
     { id: 'admitting-to-a-cohort', title: 'Admitting somebody to a cohort', docs: 'growing/membership-classes.md', section: 'Enrolment is not self-service', steps: [], todo: '' },
     { id: 'raising-a-concern', title: 'Raising a concern', docs: 'care/concerns.md', section: 'Raising one', steps: [], todo: 'the concerns route 500s on the edge runtime' },
-    { id: 'setting-up-a-programme', title: 'Setting up an outreach programme', docs: 'outreach/programmes.md', section: 'Setting up a programme', steps: [], todo: '' },
+    { id: 'setting-up-a-programme', title: 'Setting up an outreach programme', docs: 'outreach/programmes.md', section: 'Setting up a programme', steps: [], todo: 'every field is targetable except programDate, which is a DateSelect composite the step DSL has no verb for' },
     { id: 'filling-in-a-form', title: 'Filling in a form', docs: 'your-account/forms.md', section: 'Filling one in', steps: [], todo: '' },
-    { id: 'reading-the-dashboard', title: 'Reading your dashboard', docs: 'insights/dashboard.md', section: 'The figures across the top', steps: [], todo: '' },
-    { id: 'exporting-a-report', title: 'Getting the data out', docs: 'insights/reports.md', section: 'Exporting', steps: [], todo: '' },
+    {
+      id: 'reading-the-dashboard',
+      title: 'Reading your dashboard',
+      docs: 'insights/dashboard.md',
+      section: 'The figures across the top',
+      // Creates nothing, so it is the one flow that can be re-shot freely and
+      // the one with no submit to prove. The captions carry all of it.
+      steps: [
+        { goto: '/dashboard', caption: 'Everything here is your branch only', hold: 2.2 },
+        { caption: 'The figures across the top are this week against last', hold: 2.6 },
+        { caption: 'Pick a branch to narrow it', click: TRIGGER('Pick a branch'), react: 900, hold: 1.8 },
+        { caption: 'Scroll for attendance, growth and who has gone quiet', scroll: 520, hold: 2.8 },
+        { caption: 'Anything with a number is a link into the full list', hold: 2.4 },
+      ],
+    },
+    { id: 'exporting-a-report', title: 'Getting the data out', docs: 'insights/reports.md', section: 'Exporting', steps: [], todo: 'the reports page has no Export CSV. It exists on /members and /forms/submissions only; the docs section was wrong and now points there' },
     { id: 'two-step-sign-in', title: 'Setting up two-step sign-in', docs: 'start-here/signing-in.md', section: 'Setting up two-step sign-in', steps: [], todo: 'enrolment needs an authenticator; may have to be staged' },
   ];
 }
