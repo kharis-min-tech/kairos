@@ -327,9 +327,22 @@ try {
        * is the one failure the footage cannot tell you about afterwards,
        * which is why it is caught here rather than left to a viewing.
        */
-      const signedOut = trouble.some((t) => t.startsWith('401') || t.startsWith('403'));
+      /**
+       * 401 and 403 are not the same news.
+       *
+       * 401 is nobody: the token is gone and every later take films an empty
+       * app, so the run has to stop. 403 is somebody who is not allowed, which
+       * means the session is perfectly alive and one call was refused. Treating
+       * them alike aborted a whole run as "expired" a minute after the session
+       * had been minted and verified, and sent somebody off to type a code
+       * that was not needed.
+       */
+      const signedOut = trouble.some((t) => t.startsWith('401'));
+      const forbidden = trouble.filter((t) => t.startsWith('403'));
+
       if (signedOut && !failed) failed = 'signed out mid-take: the access token expired';
       if (signedOut) expired = true;
+      if (forbidden.length && !failed) failed = `refused mid-take: ${forbidden[0]}`;
 
       const video = page.video();
       await context.close();

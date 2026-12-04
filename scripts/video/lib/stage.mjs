@@ -436,7 +436,18 @@ export async function runStep(page, step, index, total) {
   const label = step.label ?? `Step ${index + 1} of ${total}`;
 
   if (step.goto) {
-    await page.goto(step.goto, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    /**
+     * Resolve a bare path against wherever the run is pointed.
+     *
+     * The harness navigates for step one itself and strips that step's goto,
+     * so this only ever sees a later one, and page.goto rejects "/somewhere"
+     * outright: a flow that moved between two pages died on "Cannot navigate
+     * to invalid URL" after the earlier steps had already done their writes.
+     */
+    const target = /^https?:\/\//.test(step.goto)
+      ? step.goto
+      : `${new URL(page.url()).origin}${step.goto}`;
+    await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
     await stageReady(page);
   }
@@ -665,6 +676,39 @@ export async function runStep(page, step, index, total) {
         }),
       step.scroll,
     );
+  }
+
+  /**
+   * `drag` moves one thing onto another, for boards that have no other way.
+   *
+   *   drag: ['[aria-roledescription="draggable"]', 'h3:has-text("Session 2")']
+   *
+   * dnd-kit listens on pointer events and ignores a press that never moves,
+   * so a press-and-jump lands nothing: it needs a nudge past its activation
+   * distance before it will treat the gesture as a drag at all, then real
+   * intermediate moves, then a pause on the target so the drop zone registers
+   * before the button comes up. glide drives the painted cursor and the real
+   * one together, so holding the button through it films as a drag.
+   */
+  if (step.drag) {
+    const [fromSel, toSel] = step.drag;
+    const from = locate(page, fromSel);
+    const to = locate(page, toSel);
+    await from.waitFor({ state: 'visible', timeout: 20_000 });
+    await to.waitFor({ state: 'visible', timeout: 20_000 });
+
+    const start = await targetPoint(page, from);
+    await glide(page, start);
+    await page.evaluate(() => window.__stage.ping());
+    await page.mouse.down();
+
+    await page.mouse.move(start.x + 10, start.y + 10, { steps: 5 });
+    await page.waitForTimeout(150);
+
+    await glide(page, await targetPoint(page, to));
+    await page.waitForTimeout(350);
+    await page.mouse.up();
+    await page.waitForTimeout(step.react ?? REACT_MS);
   }
 
   /**

@@ -541,8 +541,85 @@ export function makeFlows() {
         { caption: 'Open anybody to log what happened', hold: 2.2 },
       ],
     },
-    { id: 'logging-a-follow-up', title: 'Logging a follow-up', docs: 'growing/follow-ups.md', section: 'Logging a follow-up', steps: [], todo: 'the old note here was wrong and cost a shoot. /members/[id] only DISPLAYS follow-up history ("Combined fellowship and department follow-ups") with no control to add one, and /follow-ups is a queue view that working-the-queues already covers. Logging appears to live in a fellowship or department member context: find the control before writing steps' },
-    { id: 'moving-a-new-believer-along', title: 'Moving somebody along the pipeline', docs: 'growing/new-believers.md', section: 'Moving somebody along', steps: [], todo: 'the board at /new-believers is drag-and-drop (dnd-kit: DndLiveRegion in the DOM). Clicking a name selects rather than navigates, revealing an assign-mentor and a remove-from-pipeline action but no stage control, so moving a stage needs a drag the step DSL cannot express yet' },
+    {
+      id: 'logging-a-follow-up',
+      title: 'Logging a follow-up',
+      docs: 'growing/follow-ups.md',
+      section: 'Logging a follow-up',
+      /**
+       * In a fellowship, not on the member. /members/[id] shows the combined
+       * history and offers no way to add to it, and /follow-ups is the queue
+       * that working-the-queues already covers. The form lives behind the
+       * Follow-ups tab of a fellowship, which is where the pastoral contact
+       * actually happens.
+       *
+       * A contact needs a member, at least one method and an answer to
+       * whether they were reached; leave any of the three out and the form
+       * refuses in place.
+       */
+      steps: [
+        {
+          goto: '/fellowships',
+          caption: 'Follow-ups belong to the group doing the caring',
+          click: 'a[href^="/fellowships/"]:not([href$="/new"])',
+          expect: 'button:has-text("Followups")',
+        },
+        { caption: 'Open the follow-up record', click: 'button:has-text("Followups")', expect: 'button:has-text("Log Followup")' },
+        { caption: 'Start a new one', click: 'button:has-text("Log Followup")', expect: '#fellowship-fu-member' },
+        { caption: 'Who was contacted', select: ['#fellowship-fu-member', { random: true }] },
+        { caption: 'How you reached out', click: 'button:text-is("WhatsApp")', react: 600 },
+        { caption: 'And whether you actually got hold of them', click: 'button:text-is("Yes")', react: 600 },
+        { caption: 'What came of it, for whoever picks this up next', type: ['#fellowship-fu-notes', 'Spoke on Sunday evening. Settling in well, asked about joining the choir.'] },
+        {
+          caption: 'Save, and it joins their pastoral history',
+          click: 'button:has-text("Save follow-up")',
+          react: 2400,
+          // The form stays open and complains when validation fails, so its
+          // own submit button going away is the signal it went through.
+          absent: 'button:has-text("Save follow-up")',
+          hold: 2.6,
+        },
+      ],
+    },
+    {
+      id: 'moving-a-new-believer-along',
+      title: 'Moving somebody along the pipeline',
+      docs: 'growing/new-believers.md',
+      section: 'Moving somebody along',
+      /**
+       * The drag is the subject; the register is a precondition the prose has
+       * to carry. Saving the feedback modal sets sessionCompletedAt, and the
+       * API refuses that unless the student already has an attendance row for
+       * the stage they are leaving, so a teacher takes the register first.
+       *
+       * Filming that half does not survive a second run: "Mark all present"
+       * disables once a session's register is saved, so the step passes once
+       * and then times out for good. It belongs in the page's text, next to
+       * this clip, not inside it.
+       */
+      steps: [
+        { goto: '/new-believers', caption: 'Everyone enrolled, by where they have got to', hold: 2.8 },
+        { caption: 'Each column is a session in the course', hold: 2.4 },
+        {
+          caption: 'Drag somebody into the session they are starting',
+          drag: ['[aria-roledescription="draggable"]', 'h3:has-text("Session 2")'],
+          react: 2200,
+          expect: 'text=Session Feedback Required',
+          hold: 2.4,
+        },
+        {
+          caption: 'Nobody advances without a note on how they got on',
+          type: ['placeholder=How did the session go', 'Engaged well and asked good questions. Ready for Session 2.'],
+        },
+        {
+          caption: 'Confirm, and the move is saved with the feedback attached',
+          click: 'button:has-text("Confirm Move")',
+          react: 2400,
+          absent: 'text=Session Feedback Required',
+          hold: 2.6,
+        },
+      ],
+    },
     { id: 'admitting-to-a-cohort', title: 'Admitting somebody to a cohort', docs: 'growing/membership-classes.md', section: 'Enrolment is not self-service', steps: [], todo: 'blocked on data, not on code. /membership/interest is empty on staging (the waiting list renders its explanatory copy and no rows), so there is nobody to admit and the clip would film an empty pool. Needs an interest entry first, which is itself a write' },
     { id: 'raising-a-concern', title: 'Raising a concern', docs: 'care/concerns.md', section: 'Raising one', steps: [], todo: 'not a broken route. /concerns is an edge-runtime page, same as self-check-in: fine on staging, unserveable on localhost' },
     {
