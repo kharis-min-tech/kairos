@@ -12,6 +12,53 @@ export type MembershipCohortStatus = 'planned' | 'active' | 'completed' | 'cance
 export type MembershipEnrollmentStatus = 'enrolled' | 'graduated' | 'withdrawn' | 'deferred';
 
 /**
+ * Enrolment lifecycle.
+ *
+ *   enrolled  — live. Currently part of the cohort.
+ *   graduated — finished it; `members.membershipClassCompletedAt` is stamped
+ *   withdrawn — removed by an admin, or left of their own accord
+ *   deferred  — rolled on to a later intake
+ *
+ * Only `enrolled` is live, exactly as only `waiting` is live in the pool
+ * below.
+ *
+ * WHY THIS IS A CONSTANT AND NOT A STRING YOU TYPE OUT.
+ * An ended enrolment keeps its row, because the audit trail needs it. That
+ * makes "no longer in the class" a PREDICATE rather than a missing row, and
+ * a predicate has to be restated at every read site or it is silently lost.
+ * It was lost once: `getMyMembership` selected the member's latest enrolment
+ * of any status and the card rendered a withdrawn one as "In progress", so a
+ * member removed from a cohort went on seeing her progress in it for three
+ * months while every admin screen showed her correctly gone.
+ *
+ * Read sites use `isLiveEnrollment` or this constant. Do not hand-write
+ * `status === 'enrolled'`: the point is that there is one place to find.
+ */
+export const LIVE_ENROLLMENT_STATUS = 'enrolled' satisfies MembershipEnrollmentStatus;
+
+/** Every status that is not `enrolled`. An enrolment that has ended. */
+export type MembershipEndedEnrollmentStatus = Exclude<MembershipEnrollmentStatus, 'enrolled'>;
+
+/**
+ * Whether this enrolment still places the member in the cohort.
+ *
+ * Takes the row rather than a bare status, because at the call sites that
+ * matter the row is what is in hand and `isLiveEnrollment(enrollment)` reads
+ * as the question being asked.
+ *
+ * `status` is typed as `string` rather than `MembershipEnrollmentStatus` on
+ * purpose: the column is a varchar with a CHECK constraint, so Drizzle hands
+ * back `string` and every caller would otherwise need a cast. A cast at four
+ * call sites is four places to get it wrong, which is the problem this
+ * function exists to remove rather than relocate.
+ */
+export function isLiveEnrollment(
+  enrollment: { status: string } | null | undefined,
+): boolean {
+  return enrollment?.status === LIVE_ENROLLMENT_STATUS;
+}
+
+/**
  * Pool lifecycle.
  *
  *   waiting   — in the pool, awaiting admission by a Membership Admin
@@ -181,6 +228,31 @@ export interface MembershipEnrollmentDetail extends MembershipEnrollmentWithMemb
   cohortName: string;
   records: MembershipSessionRecord[];
   readiness: MembershipGraduationReadiness;
+}
+
+/**
+ * An enrolment that has ended, as the member themselves is shown it.
+ *
+ * Deliberately NOT a `MembershipEnrollment`, and deliberately carrying no
+ * `readiness`: there is no progress to report on a class you are no longer
+ * in, and the five unmet requirements that used to render underneath read as
+ * homework still owed. This is the whole shape a client gets, so there is
+ * nothing to render by mistake.
+ *
+ * It is a separate field from `enrollment` rather than a status on it for
+ * the same reason. `if (mine.enrollment)` is the obvious thing to write, it
+ * is what both clients wrote, and on a single nullable field carrying any
+ * status it is wrong. Split in two, the obvious thing is also the correct
+ * thing.
+ */
+export interface MembershipEndedEnrollment {
+  cohortId: string;
+  cohortName: string;
+  status: MembershipEndedEnrollmentStatus;
+  /** Null when they graduated, or when no reason was recorded. */
+  withdrawnReason?: MembershipWithdrawnReason | null;
+  /** When the enrolment was last written — its ending, in practice. */
+  endedAt: string;
 }
 
 // ── Graduation gate ───────────────────────────────────────────────────────

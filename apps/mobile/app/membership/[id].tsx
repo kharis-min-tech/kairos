@@ -35,7 +35,7 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
-import { CHURCH_SCOPE } from '@kairos/types';
+import { CHURCH_SCOPE, isLiveEnrollment } from '@kairos/types';
 import type {
   MembershipEnrollmentWithMember,
   MembershipSession,
@@ -286,7 +286,7 @@ function Roster({
 
             {/* Only an open enrolment can be marked or withdrawn. A graduated
                 one is settled, and the API refuses both. */}
-            {r.status === 'enrolled' ? (
+            {isLiveEnrollment(r) ? (
               <View style={styles.rosterActions}>
                 <Input
                   value={score}
@@ -396,7 +396,7 @@ function Register({
   c: ThemeColors;
 }) {
   const qc = useQueryClient();
-  const active = useMemo(() => roster.filter((r) => r.status === 'enrolled'), [roster]);
+  const active = useMemo(() => roster.filter(isLiveEnrollment), [roster]);
   const [draft, setDraft] = useState<
     Record<string, { attended: boolean; homework: string; quiz: string }>
   >({});
@@ -508,7 +508,7 @@ function Graduation({
   c: ThemeColors;
 }) {
   const qc = useQueryClient();
-  const active = useMemo(() => rows.filter((r) => r.status === 'enrolled'), [rows]);
+  const active = useMemo(() => rows.filter(isLiveEnrollment), [rows]);
 
   // Who the gate turned away last time, and why. Kept in state rather than
   // shown in a one-shot toast: "3 not eligible" is useless without the

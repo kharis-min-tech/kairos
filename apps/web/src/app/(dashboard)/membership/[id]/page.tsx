@@ -34,7 +34,7 @@ import {
   UserMinus,
 } from 'lucide-react';
 import { formatShortDate } from '@kairos/core';
-import { CHURCH_SCOPE } from '@kairos/types';
+import { CHURCH_SCOPE, isLiveEnrollment } from '@kairos/types';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import {
   useMembershipCohort,
@@ -258,7 +258,7 @@ function RosterTab({ roster }: { roster: MembershipEnrollmentWithMember[] }) {
                 <td className="px-4 py-2 text-right">
                   {/* Only an open enrolment can be withdrawn. A graduated one
                       is settled, and the API refuses it. */}
-                  {e.status === 'enrolled' ? (
+                  {isLiveEnrollment(e) ? (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -550,7 +550,7 @@ function SessionRegister({
     ),
   );
 
-  const active = roster.filter((r) => r.status === 'enrolled');
+  const active = roster.filter(isLiveEnrollment);
 
   function submit() {
     const records = active.map((r) => {
@@ -684,7 +684,7 @@ function GraduationTab({
   const [overrideFor, setOverrideFor] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
 
-  const active = useMemo(() => roster.filter((r) => r.status === 'enrolled'), [roster]);
+  const active = useMemo(() => roster.filter(isLiveEnrollment), [roster]);
 
   const nameFor = useMemo(() => {
     const map = new Map(
