@@ -2,9 +2,7 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -12,12 +10,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import {
   Button,
   Card,
   EmptyState,
-  radii,
   spacing,
   StatusText,
   typography,
@@ -35,7 +32,7 @@ import {
   type FormType,
 } from '@kairos/types';
 import { DirectoryToolbar } from '@/components/directory-toolbar';
-import { useReduceMotion } from '@/components/motion/use-reduce-motion';
+import { DirectoryFilterGroup, DirectoryFilterOption, DirectoryFilterSheet } from '@/components/directory-filter-sheet';
 import { api } from '@/lib/api-client';
 import { useRequireCapability } from '@/lib/capabilities';
 import {
@@ -53,7 +50,6 @@ export default function FormsSubmissions() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const reducedMotion = useReduceMotion();
   const [filters, setFilters] = useState<Filters>({});
   const [draft, setDraft] = useState<Filters | null>(null);
   const [search, setSearch] = useState('');
@@ -173,79 +169,39 @@ export default function FormsSubmissions() {
         </>
       )}
 
-      <Modal
+      <DirectoryFilterSheet
         visible={draft !== null}
-        presentationStyle="pageSheet"
-        animationType={reducedMotion === false ? 'slide' : 'none'}
-        onRequestClose={() => setDraft(null)}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft({})}
+        onApply={() => {
+          setFilters(draft ?? {});
+          setDraft(null);
+        }}
       >
-        <SafeAreaView style={styles.safe}>
-          <View style={styles.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setDraft(null)} style={styles.iconButton}>
-              <X size={21} color={c.ink} />
-            </Pressable>
-            <Text style={styles.headerTitle}>Filters</Text>
-            <Pressable accessibilityRole="button" onPress={() => setDraft({})} style={styles.clearButton}>
-              <Text style={styles.actionText}>Reset</Text>
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.container}>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>Status</Text>
-            <Card padding="none">
-              <FilterOption label="Any status" selected={!draft?.status} onPress={() => setDraft((prev) => ({ ...prev, status: undefined }))} />
-              {statusOptions.map((value) => (
-                <FilterOption
-                  key={value}
-                  label={FORM_SUBMISSION_STATUS_LABEL[value]}
-                  selected={draft?.status === value}
-                  onPress={() => setDraft((prev) => ({ ...prev, status: value }))}
-                />
-              ))}
-            </Card>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>Form type</Text>
-            <Card padding="none">
-              <FilterOption label="All forms" selected={!draft?.formType} onPress={() => setDraft((prev) => ({ ...prev, formType: undefined }))} />
-              {FORM_TYPES.filter((type) => visibleTypes.includes(type)).map((type) => (
-                <FilterOption
-                  key={type}
-                  label={FORM_DEFINITIONS[type].title}
-                  selected={draft?.formType === type}
-                  onPress={() => setDraft((prev) => ({ ...prev, formType: type }))}
-                />
-              ))}
-            </Card>
-          </ScrollView>
-          <View style={styles.sheetFooter}>
-            <Pressable
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}
-              onPress={() => {
-                setFilters(draft ?? {});
-                setDraft(null);
-              }}
-            >
-              <Text style={styles.applyLabel}>Apply filters</Text>
-            </Pressable>
-          </View>
-        </SafeAreaView>
-      </Modal>
+        <DirectoryFilterGroup label="Status">
+          <DirectoryFilterOption label="Any status" selected={!draft?.status} onPress={() => setDraft((prev) => ({ ...prev, status: undefined }))} />
+          {statusOptions.map((value) => (
+            <DirectoryFilterOption
+              key={value}
+              label={FORM_SUBMISSION_STATUS_LABEL[value]}
+              selected={draft?.status === value}
+              onPress={() => setDraft((prev) => ({ ...prev, status: value }))}
+            />
+          ))}
+        </DirectoryFilterGroup>
+        <DirectoryFilterGroup label="Form type">
+          <DirectoryFilterOption label="All forms" selected={!draft?.formType} onPress={() => setDraft((prev) => ({ ...prev, formType: undefined }))} />
+          {FORM_TYPES.filter((type) => visibleTypes.includes(type)).map((type) => (
+            <DirectoryFilterOption
+              key={type}
+              label={FORM_DEFINITIONS[type].title}
+              selected={draft?.formType === type}
+              onPress={() => setDraft((prev) => ({ ...prev, formType: type }))}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
     </SafeAreaView>
-  );
-}
-
-function FilterOption({ label, onPress, selected }: { label: string; onPress: () => void; selected: boolean }) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.option, pressed && styles.pressed]}
-    >
-      <Text style={[styles.optionLabel, selected && styles.actionText]}>{label}</Text>
-      {selected ? <Check color={c.primary} size={18} /> : null}
-    </Pressable>
   );
 }
 
@@ -262,11 +218,8 @@ function makeStyles(c: ThemeColors) {
     },
     headerTitle: { ...typography.cardTitle, color: c.ink, flex: 1, textAlign: 'center' },
     iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    clearButton: { minHeight: 44, justifyContent: 'center' },
-    actionText: { ...typography.meta, color: c.primary, fontWeight: '600' },
     container: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.sm },
     listContent: { paddingTop: spacing.xs },
-    sectionTitle: { ...typography.meta, color: c.inkMuted, fontWeight: '600', paddingTop: spacing.sm },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     rowContent: { flex: 1, gap: spacing.xs },
     rowTitle: { ...typography.body, color: c.ink, fontWeight: '600' },
@@ -276,16 +229,5 @@ function makeStyles(c: ThemeColors) {
     message: { gap: spacing.sm },
     error: { ...typography.body, color: c.danger },
     accessError: { margin: spacing.lg, gap: spacing.sm },
-    option: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md },
-    optionLabel: { ...typography.body, color: c.ink, flex: 1 },
-    sheetFooter: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: c.page },
-    applyButton: {
-      minHeight: 48,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.primary,
-      borderRadius: radii.md,
-    },
-    applyLabel: { ...typography.body, color: c.onPrimary, fontWeight: '600' },
   });
 }

@@ -33,6 +33,12 @@ import {
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
 import type { FollowupQueueRow, MeActivityItem, MeFollowupItem } from '@kairos/types';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
 
@@ -157,6 +163,8 @@ export default function FollowUps() {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('todo');
   const [filter, setFilter] = useState<FilterKind>('all');
+  const [draftFilter, setDraftFilter] = useState<FilterKind | null>(null);
+  const activeFilter = filter === 'all' ? undefined : FILTERS.find((option) => option.key === filter);
 
   const inbox = useQuery({
     queryKey: ['me', 'followups'],
@@ -257,24 +265,11 @@ export default function FollowUps() {
         />
       ) : tab === 'todo' ? (
         <>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.chipsScroll}
-            contentContainerStyle={styles.chipsRow}
-          >
-            {FILTERS.map((f) => (
-              <Pressable
-                key={f.key}
-                onPress={() => setFilter(f.key)}
-                style={[styles.chip, filter === f.key && styles.chipActive]}
-              >
-                <Text style={[styles.chipLabel, filter === f.key && styles.chipLabelActive]}>
-                  {f.label}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+          <DirectoryToolbar
+            filters={activeFilter ? [{ label: activeFilter.label, onRemove: () => setFilter('all') }] : []}
+            expanded={draftFilter !== null}
+            onOpenFilters={() => setDraftFilter(filter)}
+          />
 
           <FlatList
             data={rows}
@@ -294,7 +289,7 @@ export default function FollowUps() {
               ) : (
                 <View style={styles.empty}>
                   <EmptyState
-                    title="All caught up"
+                    title={filter === 'all' ? 'All caught up' : 'No matching items'}
                     message={
                       filter === 'all'
                         ? 'Nothing pending right now. Enjoy the quiet.'
@@ -339,6 +334,26 @@ export default function FollowUps() {
           )}
         />
       )}
+      <DirectoryFilterSheet
+        visible={draftFilter !== null}
+        onClose={() => setDraftFilter(null)}
+        onReset={() => setDraftFilter('all')}
+        onApply={() => {
+          if (draftFilter !== null) setFilter(draftFilter);
+          setDraftFilter(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Type">
+          {FILTERS.map((option) => (
+            <DirectoryFilterOption
+              key={option.key}
+              label={option.label}
+              selected={draftFilter === option.key}
+              onPress={() => setDraftFilter(option.key)}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
     </SafeAreaView>
   );
 
@@ -503,24 +518,6 @@ function makeStyles(c: ThemeColors) {
   },
   subTitle: { ...typography.screenTitle, color: c.ink },
   subMeta: { ...typography.meta, color: c.inkMuted, lineHeight: 16 },
-  chipsScroll: { flexGrow: 0, flexShrink: 0 },
-  chipsRow: {
-    flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
-    paddingBottom: spacing.md,
-    alignItems: 'center',
-  },
-  chip: {
-    paddingHorizontal: spacing.md,
-    height: 32,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  chipActive: { backgroundColor: c.primary },
-  chipLabel: { ...typography.meta, color: c.ink, fontWeight: '600' },
-  chipLabelActive: { color: '#ffffff' },
   listContent: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxl,

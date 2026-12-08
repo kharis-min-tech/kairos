@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -15,8 +14,6 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
-  Search,
-  X,
   Handshake,
   Phone,
   Plus,
@@ -25,8 +22,6 @@ import {
 import {
   EmptyState,
   Card,
-  Input,
-  radii,
   spacing,
   typography,
   useThemedStyles,
@@ -36,6 +31,13 @@ import {
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
 import { isAwaitingAction } from '@kairos/types';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
+import { useDirectorySearch } from '@/lib/directory-search';
 import { api } from '@/lib/api-client';
 
 const PAGE_SIZE = 25;
@@ -51,15 +53,8 @@ const STATUS_FILTERS = [
   'Lost Contact',
 ] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
-
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
+type Filters = { status: StatusFilter; overdueOnly: boolean };
+const DEFAULT_FILTERS: Filters = { status: 'All', overdueOnly: false };
 
 interface SoulRow {
   id: string;
@@ -79,9 +74,20 @@ export default function SoulsDirectory() {
   const c = useColors();
   const router = useRouter();
   const [searchInput, setSearchInput] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const debouncedSearch = useDebounced(searchInput.trim(), 250);
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [draft, setDraft] = useState<Filters | null>(null);
+  const { status: statusFilter, overdueOnly } = filters;
+  const debouncedSearch = useDirectorySearch(searchInput);
+  const activeFilters = [
+    ...(statusFilter !== 'All' ? [{
+      label: statusFilter,
+      onRemove: () => setFilters((current) => ({ ...current, status: 'All' })),
+    }] : []),
+    ...(overdueOnly ? [{
+      label: 'Overdue follow-ups',
+      onRemove: () => setFilters((current) => ({ ...current, overdueOnly: false })),
+    }] : []),
+  ];
 
   const list = useInfiniteQuery({
     queryKey: ['souls', 'list-infinite', { search: debouncedSearch, statusFilter, overdueOnly }],
@@ -113,10 +119,10 @@ export default function SoulsDirectory() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.headerBar}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
           <ChevronLeft color={c.ink} size={24} strokeWidth={1.5} />
         </Pressable>
-        <Text style={styles.headerTitle}>Souls</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>Souls</Text>
         <View style={styles.headerActions}>
           <Pressable
             onPress={() => router.push('/souls/capture' as never)}
@@ -131,68 +137,50 @@ export default function SoulsDirectory() {
         </View>
       </View>
 
-      <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search souls"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
-        />
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.statusChipScroll}
-          contentContainerStyle={styles.statusChipRow}
-        >
-          {STATUS_FILTERS.map((s) => {
-            const active = statusFilter === s;
-            return (
-              <Pressable
-                key={s}
-                onPress={() => setStatusFilter(s)}
-                style={[styles.statusChip, active && styles.statusChipActive]}
-              >
-                <Text
-                  style={[styles.statusChipLabel, active && styles.statusChipLabelActive]}
-                >
-                  {s}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        <Pressable
-          style={styles.overdueToggle}
-          onPress={() => setOverdueOnly((p) => !p)}
-        >
-          <View
-            style={[
-              styles.overdueBox,
-              overdueOnly && styles.overdueBoxChecked,
-            ]}
-          >
-            {overdueOnly ? (
-              <AlertCircle color="#ffffff" size={12} strokeWidth={2} />
-            ) : null}
-          </View>
-          <Text style={styles.overdueLabel}>Only show overdue follow-ups</Text>
-        </Pressable>
-      </View>
+      <DirectoryToolbar
+        searchLabel="Search souls"
+        value={searchInput}
+        onChangeText={setSearchInput}
+        filters={activeFilters}
+        expanded={draft !== null}
+        onOpenFilters={() => setDraft(filters)}
+      />
+      <DirectoryFilterSheet
+        visible={draft !== null}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft(DEFAULT_FILTERS)}
+        onApply={() => {
+          if (draft) setFilters(draft);
+          setDraft(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Pipeline status">
+          {STATUS_FILTERS.map((status) => (
+            <DirectoryFilterOption
+              key={status}
+              label={status === 'All' ? 'All statuses' : status}
+              selected={draft?.status === status}
+              onPress={() => setDraft((current) => current && { ...current, status })}
+            />
+          ))}
+        </DirectoryFilterGroup>
+        <DirectoryFilterGroup label="Follow-up">
+          <DirectoryFilterOption
+            label="Any follow-up status"
+            selected={draft?.overdueOnly === false}
+            onPress={() => setDraft((current) => current && { ...current, overdueOnly: false })}
+          />
+          <DirectoryFilterOption
+            label="Overdue follow-ups"
+            selected={draft?.overdueOnly === true}
+            onPress={() => setDraft((current) => current && { ...current, overdueOnly: true })}
+          />
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
 
       <FlatList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={rows}
         keyExtractor={(s) => s.id}
         contentContainerStyle={styles.container}
@@ -323,57 +311,6 @@ function makeStyles(c: ThemeColors) {
     alignItems: 'center',
     gap: spacing.md,
   },
-  controlsBlock: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  statusChipScroll: { flexGrow: 0, flexShrink: 0 },
-  statusChipRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    paddingRight: spacing.lg,
-    alignItems: 'center',
-  },
-  statusChip: {
-    paddingHorizontal: spacing.md,
-    height: 32,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  statusChipActive: {
-    backgroundColor: c.primary,
-  },
-  statusChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  statusChipLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
-  },
-  overdueToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  overdueBox: {
-    width: 18,
-    height: 18,
-    borderRadius: radii.xs,
-    borderWidth: 1.5,
-    borderColor: c.inkVeryFaded,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  overdueBoxChecked: {
-    backgroundColor: c.danger,
-    borderColor: c.danger,
-  },
-  overdueLabel: { ...typography.meta, color: c.ink },
   container: {
     padding: spacing.lg,
     paddingTop: 0,

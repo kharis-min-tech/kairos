@@ -20,7 +20,6 @@ import {
   colors,
   spacing,
   typography,
-  radii,
   useThemedStyles,
   type ThemeColors,
   useColors,
@@ -28,6 +27,8 @@ import {
 import { api } from '@/lib/api-client';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
+import { DirectoryFilterGroup, DirectoryFilterOption, DirectoryFilterSheet } from '@/components/directory-filter-sheet';
 
 type Range = '6w' | '3m' | 'ytd';
 
@@ -39,7 +40,7 @@ const RANGE_WEEKS: Record<Range, number> = {
 const RANGE_LABELS: Record<Range, string> = {
   '6w': '6 weeks',
   '3m': '3 months',
-  ytd: 'YTD',
+  ytd: '52 weeks',
 };
 
 export default function AttendanceComparison() {
@@ -47,6 +48,7 @@ export default function AttendanceComparison() {
   const c = useColors();
   const router = useRouter();
   const [range, setRange] = useState<Range>('6w');
+  const [draft, setDraft] = useState<Range | null>(null);
   const weeks = RANGE_WEEKS[range];
 
   const caps = useCapabilities();
@@ -93,6 +95,32 @@ export default function AttendanceComparison() {
         <View style={{ width: 24 }} />
       </View>
 
+      <DirectoryToolbar
+        filters={range === '6w' ? [] : [{ label: RANGE_LABELS[range], onRemove: () => setRange('6w') }]}
+        expanded={draft !== null}
+        onOpenFilters={() => setDraft(range)}
+      />
+      <DirectoryFilterSheet
+        visible={draft !== null}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft('6w')}
+        onApply={() => {
+          if (draft) setRange(draft);
+          setDraft(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Comparison window">
+          {(Object.keys(RANGE_LABELS) as Range[]).map((option) => (
+            <DirectoryFilterOption
+              key={option}
+              label={RANGE_LABELS[option]}
+              selected={draft === option}
+              onPress={() => setDraft(option)}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
+
       <ScrollView
         contentContainerStyle={styles.container}
         refreshControl={
@@ -106,23 +134,6 @@ export default function AttendanceComparison() {
           />
         }
       >
-        <View style={styles.rangeRow}>
-          {(Object.keys(RANGE_LABELS) as Range[]).map((r) => {
-            const active = range === r;
-            return (
-              <Pressable
-                key={r}
-                onPress={() => setRange(r)}
-                style={[styles.rangeChip, active && styles.rangeChipActive]}
-              >
-                <Text style={[styles.rangeLabel, active && styles.rangeLabelActive]}>
-                  {RANGE_LABELS[r]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
         {trends.isLoading ? (
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xl }} />
         ) : (
@@ -280,26 +291,6 @@ function makeStyles(c: ThemeColors) {
     paddingBottom: spacing.xxl,
     gap: spacing.md,
   },
-
-  rangeRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  rangeChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  rangeChipActive: {
-    backgroundColor: c.primary,
-  },
-  rangeLabel: {
-    ...typography.meta,
-    color: c.inkMuted,
-    fontWeight: '600',
-  },
-  rangeLabelActive: { color: '#ffffff' },
 
   heroCard: { gap: spacing.xs },
   heroEyebrow: { ...typography.eyebrow, color: c.inkMuted },

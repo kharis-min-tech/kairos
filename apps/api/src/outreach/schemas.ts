@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+const queryBoolean = z
+  .union([z.boolean(), z.enum(['true', 'false'])])
+  .transform((value) => value === true || value === 'true');
+
 // ── Outreach Programs ──────────────────────────────────────
 
 export const createProgramSchema = z.object({
@@ -38,7 +42,7 @@ export const listProgramsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(20),
   search: z.string().optional(),
   branchId: z.string().uuid().optional(),
-  isCompleted: z.coerce.boolean().optional(),
+  isCompleted: queryBoolean.optional(),
   coordinatorId: z.string().uuid().optional(),
   startDate: z.string().date().optional(),
   endDate: z.string().date().optional(),
@@ -92,7 +96,7 @@ export const listSoulsQuerySchema = z.object({
   status: z.enum(['New', 'Following Up', 'Interested', 'Not Interested', 'Converted', 'Lost Contact']).optional(),
   assignedMemberId: z.string().uuid().optional(),
   outreachId: z.string().uuid().optional(),
-  overdueOnly: z.coerce.boolean().optional(),
+  overdueOnly: queryBoolean.optional(),
   // Persona-aware filters layered on top of role scope.
   branchId: z.string().uuid().optional(),
   fellowshipId: z.string().uuid().optional(),

@@ -23,9 +23,13 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { DirectorySingleFilter } from '@/components/directory-single-filter';
 
-const WINDOW_CHOICES = [3, 4, 6, 8, 12] as const;
-type WindowChoice = (typeof WINDOW_CHOICES)[number];
+const WINDOWS = ([3, 4, 6, 8, 12] as const).map((value) => ({
+  value,
+  label: `${value} services`,
+}));
+type WindowChoice = (typeof WINDOWS)[number]['value'];
 
 export default function MissingMembersFullList() {
   const styles = useThemedStyles(makeStyles);
@@ -51,25 +55,13 @@ export default function MissingMembersFullList() {
         <View style={{ width: 24 }} />
       </View>
 
-      <View style={styles.filterRow}>
-        <Text style={styles.filterLabel}>Missing across the last</Text>
-        <View style={styles.chipRow}>
-          {WINDOW_CHOICES.map((n) => {
-            const active = n === services;
-            return (
-              <Pressable
-                key={n}
-                onPress={() => setServices(n)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                  {n} services
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      <DirectorySingleFilter
+        label="Recent services"
+        options={WINDOWS}
+        value={services}
+        defaultValue={3}
+        onChange={setServices}
+      />
 
       <ScrollView
         contentContainerStyle={styles.container}
@@ -93,7 +85,7 @@ export default function MissingMembersFullList() {
         ) : (
           <>
             <Text style={styles.countLabel}>
-              {data.length} member{data.length === 1 ? '' : 's'} · sorted by streak
+              {data.length} member{data.length === 1 ? '' : 's'} missing across the last {services} services
             </Text>
             {data.map((m, idx) => (
               <Pressable
@@ -150,23 +142,6 @@ function makeStyles(c: ThemeColors) {
     paddingVertical: spacing.md,
   },
   headerTitle: { ...typography.cardTitle, color: c.ink },
-  filterRow: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
-    gap: spacing.xs,
-  },
-  filterLabel: { ...typography.eyebrow, color: c.inkMuted },
-  chipRow: { flexDirection: 'row', gap: spacing.xs, flexWrap: 'wrap' },
-  chip: {
-    paddingHorizontal: spacing.md,
-    height: 32,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  chipActive: { backgroundColor: c.primary },
-  chipLabel: { ...typography.meta, color: c.ink, fontWeight: '600' },
-  chipLabelActive: { color: '#ffffff' },
   container: {
     padding: spacing.lg,
     paddingBottom: spacing.xxl,

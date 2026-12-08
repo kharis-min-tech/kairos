@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -15,8 +14,6 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
-  Search,
-  X,
   Plus,
   ShieldCheck,
 } from 'lucide-react-native';
@@ -25,8 +22,6 @@ import {
   Avatar,
   Badge,
   Card,
-  Input,
-  radii,
   spacing,
   typography,
   useThemedStyles,
@@ -34,11 +29,27 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import type { MemberWithBranchProtected } from '@kairos/types';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
+import { useDirectorySearch } from '@/lib/directory-search';
 import { api } from '@/lib/api-client';
 import { DIRECTORY_CAPABILITIES, useCapabilities, useRequireCapability } from '@/lib/capabilities';
 
 type TypeFilter = 'all' | 'member' | 'attendee';
 type StatusFilter = 'all' | 'approved' | 'pending' | 'rejected';
+
+const TYPE_LABEL: Record<TypeFilter, string> = {
+  all: 'All people',
+  member: 'Members',
+  attendee: 'Attendees',
+};
+
+type Filters = { type: TypeFilter; status: StatusFilter };
+const DEFAULT_FILTERS: Filters = { type: 'all', status: 'all' };
 
 const STATUS_LABEL: Record<StatusFilter, string> = {
   all: 'All statuses',
@@ -49,25 +60,29 @@ const STATUS_LABEL: Record<StatusFilter, string> = {
 
 const PAGE_SIZE = 25;
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
-
 export default function MembersDirectory() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
   const [searchInput, setSearchInput] = useState('');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const debouncedSearch = useDebounced(searchInput.trim(), 300);
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [draft, setDraft] = useState<Filters | null>(null);
+  const debouncedSearch = useDirectorySearch(searchInput);
   const caps = useCapabilities();
   const canAdmin = caps.has('signup:approve') || caps.has('branch:write');
+
+  const typeFilter = filters.type;
+  const statusFilter = canAdmin ? filters.status : 'all';
+  const activeFilters = [
+    ...(typeFilter !== 'all' ? [{
+      label: TYPE_LABEL[typeFilter],
+      onRemove: () => setFilters((current) => ({ ...current, type: 'all' })),
+    }] : []),
+    ...(statusFilter !== 'all' ? [{
+      label: STATUS_LABEL[statusFilter],
+      onRemove: () => setFilters((current) => ({ ...current, status: 'all' })),
+    }] : []),
+  ];
 
   // GET /api/members is a leadership read: a row carries email, phone, address
   // and emergency contacts, and the endpoint now refuses a caller holding none
@@ -113,10 +128,10 @@ export default function MembersDirectory() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.headerBar}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
           <ChevronLeft color={c.ink} size={24} strokeWidth={1.5} />
         </Pressable>
-        <Text style={styles.headerTitle}>Members</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>Members</Text>
         <View style={styles.headerActions}>
           {canAdmin ? (
             <Pressable
@@ -140,70 +155,50 @@ export default function MembersDirectory() {
         </View>
       </View>
 
-      <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search by name or email"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
-        />
-
-        <View style={styles.filterRow}>
-          {(['all', 'member', 'attendee'] as TypeFilter[]).map((f) => {
-            const selected = typeFilter === f;
-            return (
-              <Pressable
-                key={f}
-                onPress={() => setTypeFilter(f)}
-                style={[styles.filterChip, selected && styles.filterChipActive]}
-              >
-                <Text style={[styles.filterLabel, selected && styles.filterLabelActive]}>
-                  {f === 'all' ? 'All' : f === 'member' ? 'Members' : 'Attendees'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
+      <DirectoryToolbar
+        searchLabel="Search by name or email"
+        value={searchInput}
+        onChangeText={setSearchInput}
+        filters={activeFilters}
+        expanded={draft !== null}
+        onOpenFilters={() => setDraft({ type: typeFilter, status: statusFilter })}
+      />
+      <DirectoryFilterSheet
+        visible={draft !== null}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft(DEFAULT_FILTERS)}
+        onApply={() => {
+          if (draft) setFilters(draft);
+          setDraft(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Person type">
+          {(Object.keys(TYPE_LABEL) as TypeFilter[]).map((type) => (
+            <DirectoryFilterOption
+              key={type}
+              label={TYPE_LABEL[type]}
+              selected={draft?.type === type}
+              onPress={() => setDraft((current) => current && { ...current, type })}
+            />
+          ))}
+        </DirectoryFilterGroup>
         {canAdmin ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, flexShrink: 0 }}
-            contentContainerStyle={styles.filterRow}
-          >
-            {(Object.keys(STATUS_LABEL) as StatusFilter[]).map((s) => {
-              const selected = statusFilter === s;
-              return (
-                <Pressable
-                  key={s}
-                  onPress={() => setStatusFilter(s)}
-                  style={[styles.filterChip, selected && styles.filterChipActive]}
-                >
-                  <Text
-                    style={[styles.filterLabel, selected && styles.filterLabelActive]}
-                  >
-                    {STATUS_LABEL[s]}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+          <DirectoryFilterGroup label="Approval status">
+            {(Object.keys(STATUS_LABEL) as StatusFilter[]).map((status) => (
+              <DirectoryFilterOption
+                key={status}
+                label={STATUS_LABEL[status]}
+                selected={draft?.status === status}
+                onPress={() => setDraft((current) => current && { ...current, status })}
+              />
+            ))}
+          </DirectoryFilterGroup>
         ) : null}
-      </View>
+      </DirectoryFilterSheet>
 
       <FlatList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={rows}
         keyExtractor={(m) => m.id}
         contentContainerStyle={styles.container}
@@ -322,33 +317,6 @@ function makeStyles(c: ThemeColors) {
   },
   headerTitle: { ...typography.cardTitle, color: c.ink },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  controlsBlock: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
-    gap: spacing.sm,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  filterChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  filterChipActive: {
-    backgroundColor: c.primary,
-  },
-  filterLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  filterLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
-  },
   container: {
     padding: spacing.lg,
     paddingTop: 0,

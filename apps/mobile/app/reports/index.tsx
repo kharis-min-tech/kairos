@@ -8,15 +8,12 @@ import {
   ActivityIndicator,
   RefreshControl,
   Dimensions,
-  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   ChevronLeft,
-  ChevronRight,
-  Check,
   TrendingDown,
   TrendingUp,
   UserX,
@@ -24,7 +21,6 @@ import {
   Sparkles,
   PieChart,
   LayoutGrid,
-  Filter,
 } from 'lucide-react-native';
 import Svg, { Rect, Circle, Line as SvgLine, Text as SvgText, G } from 'react-native-svg';
 import {
@@ -42,14 +38,16 @@ import { api } from '@/lib/api-client';
 import { formatShortDate } from '@kairos/core';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
+import { DirectoryFilterGroup, DirectoryFilterOption, DirectoryFilterSheet } from '@/components/directory-filter-sheet';
 
 type WindowMonths = 3 | 6 | 12;
 type WindowChoice = { value: WindowMonths; label: string };
 
 const WINDOW_CHOICES: WindowChoice[] = [
-  { value: 3, label: '3 mo' },
-  { value: 6, label: '6 mo' },
-  { value: 12, label: '12 mo' },
+  { value: 3, label: '3 months' },
+  { value: 6, label: '6 months' },
+  { value: 12, label: '12 months' },
 ];
 
 const BUCKET_ORDER: FrequencyBucketKey[] = [
@@ -73,22 +71,31 @@ function formatPct(rate: number): string {
   return `${pct}%`;
 }
 
-type ScopeKind = 'branch' | 'department' | 'fellowship';
+type ReportScope = { kind: 'department' | 'fellowship'; id: string };
 
 type WindowWeeks = 4 | 8 | 12 | 26;
 const WEEK_PRESETS: { value: WindowWeeks; label: string }[] = [
-  { value: 4, label: '4w' },
-  { value: 8, label: '8w' },
-  { value: 12, label: '12w' },
-  { value: 26, label: '26w' },
+  { value: 4, label: '4 weeks' },
+  { value: 8, label: '8 weeks' },
+  { value: 12, label: '12 weeks' },
+  { value: 26, label: '26 weeks' },
 ];
+
+type ReportFilters = {
+  scope: ReportScope | null;
+  windowWeeks: WindowWeeks;
+  engagedWindowMonths: WindowMonths;
+};
+
+const DEFAULT_FILTERS: ReportFilters = { scope: null, windowWeeks: 8, engagedWindowMonths: 3 };
 
 export default function Reports() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const [engagedWindowMonths, setEngagedWindowMonths] = useState<WindowMonths>(3);
-  const [windowWeeks, setWindowWeeks] = useState<WindowWeeks>(8);
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [draft, setDraft] = useState<ReportFilters | null>(null);
+  const { scope, windowWeeks, engagedWindowMonths } = filters;
   const branchId = useAuthStore((s) => s.user?.homeBranchId ?? null);
   const caps = useCapabilities();
 
@@ -105,12 +112,6 @@ export default function Reports() {
       router.replace('/my-attendance');
     }
   }, [canSeeReports, router]);
-
-  // Scope filter — reports default to the whole branch. Picking a dept or
-  // fellowship narrows every downstream report to that group's members.
-  const [scopeKind, setScopeKind] = useState<ScopeKind>('branch');
-  const [scopeId, setScopeId] = useState<string | null>(null);
-  const [scopePickerOpen, setScopePickerOpen] = useState<ScopeKind | null>(null);
 
   const departments = useQuery({
     queryKey: ['reports', 'scope', 'departments', branchId],
@@ -129,11 +130,6 @@ export default function Reports() {
     },
   });
 
-  const scope = useMemo(() => {
-    if (scopeKind === 'branch' || !scopeId) return null;
-    return { kind: scopeKind, id: scopeId } as const;
-  }, [scopeKind, scopeId]);
-
   const scopeParams = useMemo(
     () =>
       scope?.kind === 'department'
@@ -148,11 +144,29 @@ export default function Reports() {
     if (!scope) return 'Whole branch';
     if (scope.kind === 'department') {
       const d = departments.data?.find((x) => x.id === scope.id);
-      return d ? `Dept · ${d.departmentName}` : 'Department';
+      return d?.departmentName ?? 'Department';
     }
     const f = fellowships.data?.find((x) => x.id === scope.id);
-    return f ? `Fellowship · ${f.fellowshipName}` : 'Fellowship';
+    return f?.fellowshipName ?? 'Fellowship';
   }, [scope, departments.data, fellowships.data]);
+
+  const activeFilters = [
+    ...(scope ? [{
+      label: scopeLabel,
+      onRemove: () => setFilters((current) => ({ ...current, scope: null })),
+    }] : []),
+    ...(windowWeeks !== DEFAULT_FILTERS.windowWeeks ? [{
+      label: `${windowWeeks} weeks`,
+      onRemove: () => setFilters((current) => ({ ...current, windowWeeks: DEFAULT_FILTERS.windowWeeks })),
+    }] : []),
+    ...(engagedWindowMonths !== DEFAULT_FILTERS.engagedWindowMonths ? [{
+      label: `${engagedWindowMonths} months`,
+      onRemove: () => setFilters((current) => ({
+        ...current,
+        engagedWindowMonths: DEFAULT_FILTERS.engagedWindowMonths,
+      })),
+    }] : []),
+  ];
 
   const summary = useQuery({
     queryKey: ['attendance', 'reports', 'summary', { weeks: windowWeeks, ...scopeParams }],
@@ -235,69 +249,19 @@ export default function Reports() {
         <View style={{ width: 24 }} />
       </View>
 
+      <DirectoryToolbar
+        scope={scope ? undefined : scopeLabel}
+        filters={activeFilters}
+        expanded={draft !== null}
+        onOpenFilters={() => setDraft(filters)}
+      />
+
       <ScrollView
         contentContainerStyle={styles.container}
         refreshControl={
           <RefreshControl refreshing={isFetching} onRefresh={refresh} tintColor={c.primary} />
         }
       >
-        <View style={styles.scopeRow}>
-          <Pressable
-            onPress={() => setScopePickerOpen('branch')}
-            style={[
-              styles.scopeChip,
-              scopeKind === 'branch' && styles.scopeChipActive,
-            ]}
-          >
-            <Filter
-              color={scopeKind === 'branch' ? '#ffffff' : c.primary}
-              size={12}
-              strokeWidth={1.5}
-            />
-            <Text
-              style={[
-                styles.scopeChipLabel,
-                scopeKind === 'branch' && styles.scopeChipLabelActive,
-              ]}
-              numberOfLines={1}
-            >
-              {scopeLabel}
-            </Text>
-          </Pressable>
-          {scope ? (
-            <Pressable
-              onPress={() => {
-                setScopeKind('branch');
-                setScopeId(null);
-              }}
-              hitSlop={6}
-              style={styles.scopeClear}
-            >
-              <Text style={styles.scopeClearLabel}>Clear</Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View style={styles.presetRow}>
-          <Text style={styles.presetLabel}>Window</Text>
-          {WEEK_PRESETS.map((p) => {
-            const active = p.value === windowWeeks;
-            return (
-              <Pressable
-                key={p.value}
-                onPress={() => setWindowWeeks(p.value)}
-                style={[styles.presetChip, active && styles.presetChipActive]}
-              >
-                <Text
-                  style={[styles.presetChipLabel, active && styles.presetChipLabelActive]}
-                >
-                  {p.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
         <SummaryTile summary={summary.data} loading={summary.isLoading} error={summary.error} />
 
         <TrendsCard
@@ -320,24 +284,6 @@ export default function Reports() {
             </View>
             <Text style={styles.sectionTitle}>How often people show up</Text>
           </View>
-          <View style={styles.windowRow}>
-            {WINDOW_CHOICES.map((w) => {
-              const active = engagedWindowMonths === w.value;
-              return (
-                <Pressable
-                  key={w.value}
-                  onPress={() => setEngagedWindowMonths(w.value)}
-                  style={[styles.windowChip, active && styles.windowChipActive]}
-                >
-                  <Text
-                    style={[styles.windowChipLabel, active && styles.windowChipLabelActive]}
-                  >
-                    {w.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
           <FrequencyBucketsCard
             data={frequency.data}
             loading={frequency.isLoading}
@@ -357,128 +303,89 @@ export default function Reports() {
           error={missing.error}
         />
 
-        <Text style={styles.footnote}>
-          Reports are scoped to your branch. Filter by department or fellowship
-          from the chip above.
-        </Text>
       </ScrollView>
 
-      <ScopePickerModal
-        open={!!scopePickerOpen}
-        onClose={() => setScopePickerOpen(null)}
-        departments={departments.data ?? []}
-        fellowships={fellowships.data ?? []}
-        scopeKind={scopeKind}
-        scopeId={scopeId}
-        onPick={(kind, id) => {
-          setScopeKind(kind);
-          setScopeId(id);
-          setScopePickerOpen(null);
+      <DirectoryFilterSheet
+        visible={draft !== null}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft(DEFAULT_FILTERS)}
+        onApply={() => {
+          if (draft) setFilters(draft);
+          setDraft(null);
         }}
-      />
+      >
+        <DirectoryFilterGroup label="Attendance window">
+          {WEEK_PRESETS.map(({ label, value }) => (
+            <DirectoryFilterOption
+              key={value}
+              label={label}
+              selected={draft?.windowWeeks === value}
+              onPress={() => setDraft((current) => current && { ...current, windowWeeks: value })}
+            />
+          ))}
+        </DirectoryFilterGroup>
+        <DirectoryFilterGroup label="Engagement window">
+          {WINDOW_CHOICES.map(({ label, value }) => (
+            <DirectoryFilterOption
+              key={value}
+              label={label}
+              selected={draft?.engagedWindowMonths === value}
+              onPress={() => setDraft((current) => current && { ...current, engagedWindowMonths: value })}
+            />
+          ))}
+        </DirectoryFilterGroup>
+        <DirectoryFilterGroup label="Report scope">
+          <DirectoryFilterOption
+            label="Whole branch"
+            selected={draft !== null && !draft.scope}
+            onPress={() => setDraft((current) => current && { ...current, scope: null })}
+          />
+          {departments.data?.length ? (
+            <Text accessibilityRole="header" style={styles.scopeSection}>Departments</Text>
+          ) : null}
+          {departments.data?.map((department) => (
+            <DirectoryFilterOption
+              key={department.id}
+              label={department.departmentName}
+              selected={draft?.scope?.kind === 'department' && draft.scope.id === department.id}
+              onPress={() => setDraft((current) => current && {
+                ...current,
+                scope: { kind: 'department', id: department.id },
+              })}
+            />
+          ))}
+          {fellowships.data?.length ? (
+            <Text accessibilityRole="header" style={styles.scopeSection}>Fellowships</Text>
+          ) : null}
+          {fellowships.data?.map((fellowship) => (
+            <DirectoryFilterOption
+              key={fellowship.id}
+              label={fellowship.fellowshipName}
+              selected={draft?.scope?.kind === 'fellowship' && draft.scope.id === fellowship.id}
+              onPress={() => setDraft((current) => current && {
+                ...current,
+                scope: { kind: 'fellowship', id: fellowship.id },
+              })}
+            />
+          ))}
+          {departments.isPending || fellowships.isPending ? (
+            branchId ? <ActivityIndicator color={c.primary} /> : null
+          ) : null}
+          {departments.isError || fellowships.isError ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                if (departments.isError) void departments.refetch();
+                if (fellowships.isError) void fellowships.refetch();
+              }}
+              style={styles.scopeSection}
+            >
+              <Text style={styles.errorLine}>Retry loading departments and fellowships</Text>
+            </Pressable>
+          ) : null}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
     </SafeAreaView>
-  );
-}
-
-function ScopePickerModal({
-  open,
-  onClose,
-  departments,
-  fellowships,
-  scopeKind,
-  scopeId,
-  onPick,
-}: {
-  open: boolean;
-  onClose: () => void;
-  departments: { id: string; departmentName: string }[];
-  fellowships: { id: string; fellowshipName: string }[];
-  scopeKind: ScopeKind;
-  scopeId: string | null;
-  onPick: (kind: ScopeKind, id: string | null) => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.scopeBackdrop} onPress={onClose}>
-        <Pressable style={styles.scopeSheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.scopeSheetHandle} />
-          <Text style={styles.scopeSheetTitle}>Filter reports by…</Text>
-
-          <Pressable
-            onPress={() => onPick('branch', null)}
-            style={[
-              styles.scopeSheetRow,
-              scopeKind === 'branch' && styles.scopeSheetRowActive,
-            ]}
-          >
-            <Text style={styles.scopeSheetRowLabel}>Whole branch</Text>
-            {scopeKind === 'branch' ? (
-              <Check color={c.primary} size={16} strokeWidth={2} />
-            ) : null}
-          </Pressable>
-
-          <Text style={styles.scopeSheetHeader}>Departments</Text>
-          <ScrollView style={{ maxHeight: 200 }}>
-            {departments.length === 0 ? (
-              <Text style={styles.scopeEmpty}>No departments in this branch.</Text>
-            ) : (
-              departments.map((d) => {
-                const active = scopeKind === 'department' && scopeId === d.id;
-                return (
-                  <Pressable
-                    key={d.id}
-                    onPress={() => onPick('department', d.id)}
-                    style={[styles.scopeSheetRow, active && styles.scopeSheetRowActive]}
-                  >
-                    <Text style={styles.scopeSheetRowLabel}>{d.departmentName}</Text>
-                    {active ? (
-                      <Check color={c.primary} size={16} strokeWidth={2} />
-                    ) : (
-                      <ChevronRight
-                        color={c.inkVeryFaded}
-                        size={14}
-                        strokeWidth={1.5}
-                      />
-                    )}
-                  </Pressable>
-                );
-              })
-            )}
-          </ScrollView>
-
-          <Text style={styles.scopeSheetHeader}>Fellowships</Text>
-          <ScrollView style={{ maxHeight: 200 }}>
-            {fellowships.length === 0 ? (
-              <Text style={styles.scopeEmpty}>No fellowships in this branch.</Text>
-            ) : (
-              fellowships.map((f) => {
-                const active = scopeKind === 'fellowship' && scopeId === f.id;
-                return (
-                  <Pressable
-                    key={f.id}
-                    onPress={() => onPick('fellowship', f.id)}
-                    style={[styles.scopeSheetRow, active && styles.scopeSheetRowActive]}
-                  >
-                    <Text style={styles.scopeSheetRowLabel}>{f.fellowshipName}</Text>
-                    {active ? (
-                      <Check color={c.primary} size={16} strokeWidth={2} />
-                    ) : (
-                      <ChevronRight
-                        color={c.inkVeryFaded}
-                        size={14}
-                        strokeWidth={1.5}
-                      />
-                    )}
-                  </Pressable>
-                );
-              })
-            )}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
   );
 }
 
@@ -1362,28 +1269,6 @@ function makeStyles(c: ThemeColors) {
     ...typography.meta,
     fontWeight: '700',
   },
-  windowRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    marginBottom: spacing.sm,
-  },
-  windowChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  windowChipActive: {
-    backgroundColor: c.primary,
-  },
-  windowChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '600',
-  },
-  windowChipLabelActive: {
-    color: '#ffffff',
-  },
   subMeta: {
     ...typography.meta,
     color: c.inkMuted,
@@ -1495,116 +1380,13 @@ function makeStyles(c: ThemeColors) {
     textAlign: 'center',
     paddingVertical: spacing.sm,
   },
-  footnote: {
+  scopeSection: {
     ...typography.meta,
-    color: c.inkFaded,
-    paddingHorizontal: spacing.xs,
-    lineHeight: 15,
-  },
-
-  scopeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  scopeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
+    color: c.inkMuted,
+    fontWeight: '600',
     paddingHorizontal: spacing.md,
-    height: 32,
-    borderRadius: radii.pill,
-    backgroundColor: 'rgba(93,63,211,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(93,63,211,0.15)',
-    flexShrink: 1,
-    maxWidth: '80%',
-  },
-  scopeChipActive: {
-    backgroundColor: c.primary,
-    borderColor: c.primary,
-  },
-  scopeChipLabel: {
-    ...typography.meta,
-    color: c.primary,
-    fontWeight: '600',
-  },
-  scopeChipLabelActive: { color: '#ffffff' },
-  scopeClear: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-  },
-  scopeClearLabel: {
-    ...typography.meta,
-    color: c.inkMuted,
-    fontWeight: '600',
-  },
-  presetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  presetLabel: {
-    ...typography.eyebrow,
-    color: c.inkMuted,
-    marginRight: spacing.xs,
-  },
-  presetChip: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-  },
-  presetChipActive: {
-    backgroundColor: 'rgba(93,63,211,0.1)',
-    borderColor: c.primary,
-  },
-  presetChipLabel: { ...typography.meta, color: c.inkMuted, fontWeight: '600' },
-  presetChipLabelActive: { color: c.primary, fontWeight: '700' },
-
-  scopeBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    justifyContent: 'flex-end',
-  },
-  scopeSheet: {
-    backgroundColor: c.card,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    padding: spacing.lg,
-    gap: spacing.xs,
-  },
-  scopeSheetHandle: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.inkGhost,
-    marginBottom: spacing.sm,
-  },
-  scopeSheetTitle: { ...typography.cardTitle, color: c.ink, marginBottom: spacing.xs },
-  scopeSheetHeader: {
-    ...typography.eyebrow,
-    color: c.inkMuted,
-    marginTop: spacing.md,
-    marginBottom: spacing.xs,
-  },
-  scopeSheetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.md,
-  },
-  scopeSheetRowActive: { backgroundColor: 'rgba(93,63,211,0.08)' },
-  scopeSheetRowLabel: { ...typography.body, color: c.ink, flex: 1 },
-  scopeEmpty: {
-    ...typography.meta,
-    color: c.inkMuted,
-    padding: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xs,
   },
 });
 }

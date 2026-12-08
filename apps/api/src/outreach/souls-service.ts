@@ -3,6 +3,7 @@ import { toIsoOrNull } from '../lib/sql-dates';
 import type { Database } from '@kairos/database';
 import {
   souls,
+  followUps,
   members,
   outreachPrograms,
   outreachParticipants,
@@ -21,7 +22,7 @@ import { authHasCapability } from '../lib/grants';
 import { authHasAnyCapability } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import { resolveBranchAuthority } from '../notifications/recipients';
-import { NotificationEventType } from '@kairos/types';
+import { NotificationEventType, SoulStatus } from '@kairos/types';
 
 function soulPortalUrl(soulId: string): string {
   const base = process.env['FRONTEND_URL'] ?? 'http://localhost:3002';
@@ -565,6 +566,20 @@ export async function listSouls(
     );
   }
 
+  // Match the dashboard's critical follow-up windows. The correlated lookup
+  // uses the follow_ups.soul_id index and treats no logged contact as overdue.
+  const needsFollowUp = inArray(souls.status, [
+    SoulStatus.New, SoulStatus.FollowingUp, SoulStatus.Interested,
+  ]);
+  const overdueWindow = sql`case when ${souls.status} = ${SoulStatus.Interested}
+    then interval '120 hours' else interval '72 hours' end`;
+  const isOverdue = sql<boolean>`(${needsFollowUp} and not exists (
+    select 1 from ${followUps}
+    where ${followUps.soulId} = ${souls.id}
+      and ${followUps.followUpDate} > now() - (${overdueWindow})
+  ))`;
+  if (query.overdueOnly) conditions.push(isOverdue);
+
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   const offset = (query.page - 1) * query.limit;
 
@@ -589,6 +604,7 @@ export async function listSouls(
         notes: souls.notes,
         createdAt: souls.createdAt,
         updatedAt: souls.updatedAt,
+        isOverdue,
         lastFollowUpDate: sql<Date | string | null>`(
           SELECT MAX(follow_up_date) 
           FROM follow_ups 

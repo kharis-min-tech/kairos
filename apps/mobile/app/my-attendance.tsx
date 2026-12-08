@@ -26,6 +26,7 @@ import {
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
 import { api } from '@/lib/api-client';
+import { DirectorySingleFilter } from '@/components/directory-single-filter';
 
 type Window = 4 | 12 | 26;
 const WINDOWS: { value: Window; label: string }[] = [
@@ -80,6 +81,14 @@ export default function MyAttendance() {
         <View style={{ width: 24 }} />
       </View>
 
+      <DirectorySingleFilter
+        label="Attendance window"
+        options={WINDOWS}
+        value={weeks}
+        defaultValue={12}
+        onChange={setWeeks}
+      />
+
       <ScrollView
         contentContainerStyle={styles.container}
         refreshControl={
@@ -90,25 +99,6 @@ export default function MyAttendance() {
           />
         }
       >
-        <View style={styles.windowRow}>
-          {WINDOWS.map((w) => {
-            const active = weeks === w.value;
-            return (
-              <Pressable
-                key={w.value}
-                onPress={() => setWeeks(w.value)}
-                style={[styles.windowChip, active && styles.windowChipActive]}
-              >
-                <Text
-                  style={[styles.windowLabel, active && styles.windowLabelActive]}
-                >
-                  {w.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
         {snapshot.isLoading ? (
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
         ) : null}
@@ -270,21 +260,6 @@ function makeStyles(c: ThemeColors) {
     paddingBottom: spacing.xxl,
     gap: spacing.lg,
   },
-  windowRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  windowChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  windowChipActive: {
-    backgroundColor: c.primary,
-  },
-  windowLabel: { ...typography.meta, color: c.ink, fontWeight: '600' },
-  windowLabelActive: { color: '#ffffff' },
   heroCard: {
     borderRadius: radii.lg,
     padding: spacing.lg,

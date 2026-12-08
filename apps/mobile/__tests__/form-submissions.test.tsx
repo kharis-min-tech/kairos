@@ -176,6 +176,25 @@ it('searches the personal history without mixing reviewer results into it', asyn
   expect(mockList).not.toHaveBeenCalled();
 });
 
+it('combines search and both filters in personal history without querying the API again', async () => {
+  const screen = renderScreen(<MyFormSubmissions />);
+  expect(await screen.findByText('Grace Hopper')).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText('Search your submissions'), 'London');
+  fireEvent.press(screen.getByLabelText('Filters'));
+  expect(screen.queryByRole('radio', { name: 'Baptism' })).toBeNull();
+  fireEvent.press(screen.getByRole('radio', { name: 'Baby Dedication' }));
+  fireEvent.press(screen.getByRole('radio', { name: 'New' }));
+  fireEvent.press(screen.getByText('Apply filters'));
+
+  expect(screen.getByText('No matching submissions')).toBeTruthy();
+  fireEvent.press(screen.getByRole('button', { name: 'Remove New filter' }));
+  expect(screen.getByText('Grace Hopper')).toBeTruthy();
+  expect(screen.queryByText('Ada Lovelace')).toBeNull();
+  expect(screen.getByDisplayValue('London')).toBeTruthy();
+  expect(mockMine).toHaveBeenCalledTimes(1);
+  expect(mockList).not.toHaveBeenCalled();
+});
+
 it('keeps the name and contact details out of an anonymous testimony', async () => {
   mockGet.mockResolvedValueOnce({
     data: {

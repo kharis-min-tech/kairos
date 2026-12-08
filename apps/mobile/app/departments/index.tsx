@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -7,18 +7,15 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, X, Plus } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react-native';
 import {
   EmptyState,
   Badge,
   Card,
-  Input,
-  radii,
   spacing,
   typography,
   useThemedStyles,
@@ -26,6 +23,13 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import type { BranchDepartmentWithDetails } from '@kairos/types';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
+import { directoryBranch, matchesDirectorySearch, useDirectoryPages, useDirectorySearch } from '@/lib/directory-search';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
@@ -33,15 +37,8 @@ import { useCapabilities } from '@/lib/capabilities';
 const PAGE_SIZE = 25;
 
 type BranchScope = 'home' | 'all';
-
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
+type Filters = { branchScope: BranchScope; type: string | null };
+const DEFAULT_FILTERS: Filters = { branchScope: 'home', type: null };
 
 export default function DepartmentsDirectory() {
   const styles = useThemedStyles(makeStyles);
@@ -56,64 +53,56 @@ export default function DepartmentsDirectory() {
     caps.systemRole === 'admin' || (!!homeBranchId && caps.has('branch:write', { kind: 'branch', id: homeBranchId }));
 
   const [searchInput, setSearchInput] = useState('');
-  const [branchScope, setBranchScope] = useState<BranchScope>('home');
-  const [typeFilter, setTypeFilter] = useState<string | null>(null);
-  const debouncedSearch = useDebounced(searchInput.trim().toLowerCase(), 250);
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [draft, setDraft] = useState<Filters | null>(null);
+  const search = useDirectorySearch(searchInput);
 
-  const branchIdParam = branchScope === 'home' ? homeBranchId : undefined;
+  const currentBranchId = directoryBranch(user);
+  const canChangeBranchScope = caps.systemRole === 'admin';
+  const allBranches = canChangeBranchScope && filters.branchScope === 'all';
+  const branchId = allBranches ? undefined : currentBranchId;
 
   const globalDepts = useQuery({
     queryKey: ['departments', 'listGlobal'],
     queryFn: async () => (await api.departments.listGlobal()).data ?? [],
     staleTime: 5 * 60 * 1000,
   });
+  const departmentTypes = globalDepts.data ?? [];
+  const selectedType = departmentTypes.find((department) => department.id === filters.type);
+  const activeFilters = [
+    ...(allBranches ? [{
+      label: 'All available branches',
+      onRemove: () => setFilters((current) => ({ ...current, branchScope: 'home' })),
+    }] : []),
+    ...(filters.type ? [{
+      label: selectedType?.departmentName ?? 'Department type',
+      onRemove: () => setFilters((current) => ({ ...current, type: null })),
+    }] : []),
+  ];
 
-  const list = useInfiniteQuery({
-    queryKey: [
-      'departments',
-      'list-infinite',
-      { branchId: branchIdParam, departmentId: typeFilter },
-    ],
-    initialPageParam: 1,
-    queryFn: async ({ pageParam }) => {
-      const res = await api.departments.list({
-        branchId: branchIdParam,
-        departmentId: typeFilter ?? undefined,
-        page: pageParam,
-        limit: PAGE_SIZE,
-      });
-      return res.data!;
-    },
-    getNextPageParam: (last) => {
-      const page = last.meta?.page ?? 1;
-      const totalPages = last.meta?.totalPages ?? 1;
-      return page < totalPages ? page + 1 : undefined;
-    },
-  });
-
-  const rows = useMemo(
-    () => (list.data?.pages ?? []).flatMap((p) => p.data as BranchDepartmentWithDetails[]),
-    [list.data],
+  const { query: list, rows, searching, loadMore } = useDirectoryPages(
+    ['departments', 'list-infinite', user?.id, { branchId, departmentId: filters.type }],
+    async (page) => (await api.departments.list({
+      branchId,
+      departmentId: filters.type ?? undefined,
+      page,
+      limit: PAGE_SIZE,
+    })).data!,
+    !!search,
   );
-
-  const filtered = useMemo(() => {
-    if (!debouncedSearch) return rows;
-    return rows.filter((r) => {
-      const hay = `${r.departmentName} ${r.branchName ?? ''} ${r.description ?? ''}`.toLowerCase();
-      return hay.includes(debouncedSearch);
-    });
-  }, [rows, debouncedSearch]);
-
-  const total = list.data?.pages[0]?.meta?.total ?? rows.length;
-  const showEmpty = !list.isLoading && filtered.length === 0;
+  const filtered: BranchDepartmentWithDetails[] = rows.filter((department) =>
+    matchesDirectorySearch(search, department.departmentName, department.branchName, department.description),
+  );
+  const total = search ? filtered.length : list.data?.pages[0]?.meta?.total ?? rows.length;
+  const showEmpty = !list.isLoading && !list.isError && !searching && filtered.length === 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.headerBar}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
           <ChevronLeft color={c.ink} size={24} strokeWidth={1.5} />
         </Pressable>
-        <Text style={styles.headerTitle}>Departments</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>Departments</Text>
         {canCreateDepartment ? (
           <Pressable
             onPress={() => router.push('/departments/new')}
@@ -128,61 +117,64 @@ export default function DepartmentsDirectory() {
         )}
       </View>
 
-      <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search departments"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
-        />
-
-        <View style={styles.filterRow}>
-          <ScopeChip
-            active={branchScope === 'home'}
-            onPress={() => setBranchScope('home')}
-            label="My branch"
+      <DirectoryToolbar
+        searchLabel="Search departments"
+        value={searchInput}
+        onChangeText={setSearchInput}
+        scope={branchId ? 'My branch' : undefined}
+        filters={activeFilters}
+        expanded={draft !== null}
+        onOpenFilters={() => setDraft(filters)}
+      />
+      <DirectoryFilterSheet
+        visible={draft !== null}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft(DEFAULT_FILTERS)}
+        onApply={() => {
+          if (draft) setFilters(draft);
+          setDraft(null);
+        }}
+      >
+        {canChangeBranchScope ? (
+          <DirectoryFilterGroup label="Branch">
+            <DirectoryFilterOption
+              label="My branch"
+              selected={draft?.branchScope === 'home'}
+              onPress={() => setDraft((current) => current && { ...current, branchScope: 'home' })}
+            />
+            <DirectoryFilterOption
+              label="All available branches"
+              selected={draft?.branchScope === 'all'}
+              onPress={() => setDraft((current) => current && { ...current, branchScope: 'all' })}
+            />
+          </DirectoryFilterGroup>
+        ) : null}
+        <DirectoryFilterGroup label="Department type">
+          <DirectoryFilterOption
+            label="Any department"
+            selected={draft?.type === null}
+            onPress={() => setDraft((current) => current && { ...current, type: null })}
           />
-          <ScopeChip
-            active={branchScope === 'all'}
-            onPress={() => setBranchScope('all')}
-            label="All"
-          />
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.typeChipScroll}
-          contentContainerStyle={styles.typeChipRow}
-        >
-          <TypeChip
-            active={typeFilter === null}
-            onPress={() => setTypeFilter(null)}
-            label="Any dept"
-          />
-          {(globalDepts.data ?? []).map((d) => (
-            <TypeChip
-              key={d.id}
-              active={typeFilter === d.id}
-              onPress={() => setTypeFilter(d.id)}
-              label={d.departmentName}
+          {departmentTypes.map((department) => (
+            <DirectoryFilterOption
+              key={department.id}
+              label={department.departmentName}
+              selected={draft?.type === department.id}
+              onPress={() => setDraft((current) => current && { ...current, type: department.id })}
             />
           ))}
-        </ScrollView>
-      </View>
+          {globalDepts.isLoading ? <Text style={styles.rowMeta}>Loading department types…</Text> : null}
+          {globalDepts.isError ? (
+            <Pressable accessibilityRole="button" onPress={() => void globalDepts.refetch()}>
+              <Text style={styles.errorLine}>Couldn’t load department types. Try again.</Text>
+            </Pressable>
+          ) : null}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
 
       <FlatList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={filtered}
         keyExtractor={(d) => d.id}
         contentContainerStyle={styles.container}
@@ -190,11 +182,7 @@ export default function DepartmentsDirectory() {
         maxToRenderPerBatch={16}
         windowSize={10}
         removeClippedSubviews
-        onEndReached={() => {
-          if (list.hasNextPage && !list.isFetchingNextPage) {
-            list.fetchNextPage();
-          }
-        }}
+        onEndReached={loadMore}
         onEndReachedThreshold={0.4}
         refreshControl={
           <RefreshControl
@@ -205,7 +193,7 @@ export default function DepartmentsDirectory() {
         }
         ListHeaderComponent={
           <View style={{ marginBottom: spacing.md }}>
-            {list.isLoading ? (
+            {list.isLoading || (searching && filtered.length === 0) ? (
               <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.xl }} />
             ) : null}
 
@@ -233,8 +221,8 @@ export default function DepartmentsDirectory() {
               <EmptyState
                 title="No departments found"
                 message={
-                  debouncedSearch
-                    ? `Nothing matched "${debouncedSearch}". Try a different query or clear filters.`
+                  search
+                    ? `Nothing matched "${search}". Try a different query or clear filters.`
                     : 'No departments in this scope. Tap + to create one.'
                 }
               />
@@ -289,47 +277,6 @@ export default function DepartmentsDirectory() {
   );
 }
 
-function ScopeChip({
-  active,
-  onPress,
-  label,
-}: {
-  active: boolean;
-  onPress: () => void;
-  label: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable onPress={onPress} style={[styles.scopeChip, active && styles.scopeChipActive]}>
-      <Text style={[styles.scopeChipLabel, active && styles.scopeChipLabelActive]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function TypeChip({
-  active,
-  onPress,
-  label,
-}: {
-  active: boolean;
-  onPress: () => void;
-  label: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable onPress={onPress} style={[styles.typeChip, active && styles.typeChipActive]}>
-      <Text
-        style={[styles.typeChipLabel, active && styles.typeChipLabelActive]}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 function makeStyles(c: ThemeColors) {
   return StyleSheet.create({
   safe: { flex: 1, backgroundColor: c.page },
@@ -341,61 +288,6 @@ function makeStyles(c: ThemeColors) {
     paddingVertical: spacing.md,
   },
   headerTitle: { ...typography.cardTitle, color: c.ink },
-  controlsBlock: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  scopeChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  scopeChipActive: {
-    backgroundColor: c.primary,
-  },
-  scopeChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  scopeChipLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
-  },
-  typeChipScroll: { flexGrow: 0, flexShrink: 0 },
-  typeChipRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    paddingRight: spacing.lg,
-    alignItems: 'center',
-  },
-  typeChip: {
-    paddingHorizontal: spacing.sm,
-    height: 30,
-    justifyContent: 'center',
-    borderRadius: radii.sm,
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-  },
-  typeChipActive: {
-    backgroundColor: 'rgba(93,63,211,0.1)',
-    borderColor: c.primary,
-  },
-  typeChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-  },
-  typeChipLabelActive: {
-    color: c.primary,
-    fontWeight: '700',
-  },
   container: {
     padding: spacing.lg,
     paddingTop: 0,

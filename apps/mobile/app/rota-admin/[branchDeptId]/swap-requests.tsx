@@ -29,12 +29,19 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import type { RotaSwapRequestWithDetails } from '@kairos/types';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
 import { api } from '@/lib/api-client';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 
 type Filter = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'all';
 
+const DEFAULT_FILTER = 'pending';
 const FILTER_LABELS: Record<Filter, string> = {
   pending: 'Pending',
   approved: 'Approved',
@@ -50,7 +57,8 @@ export default function SwapRequestsAdmin() {
   const qc = useQueryClient();
   const { branchDeptId } = useLocalSearchParams<{ branchDeptId: string }>();
 
-  const [filter, setFilter] = useState<Filter>('pending');
+  const [filter, setFilter] = useState<Filter>(DEFAULT_FILTER);
+  const [draftFilter, setDraftFilter] = useState<Filter | null>(null);
   const [reviewFor, setReviewFor] = useState<{
     row: RotaSwapRequestWithDetails;
     decision: 'approved' | 'rejected';
@@ -106,27 +114,11 @@ export default function SwapRequestsAdmin() {
         <View style={{ width: 24 }} />
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.tabsScroll}
-        contentContainerStyle={styles.tabs}
-      >
-        {(Object.keys(FILTER_LABELS) as Filter[]).map((f) => {
-          const active = f === filter;
-          return (
-            <Pressable
-              key={f}
-              onPress={() => setFilter(f)}
-              style={[styles.tab, active && styles.tabActive]}
-            >
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
-                {FILTER_LABELS[f]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <DirectoryToolbar
+        filters={filter === DEFAULT_FILTER ? [] : [{ label: FILTER_LABELS[filter], onRemove: () => setFilter(DEFAULT_FILTER) }]}
+        expanded={draftFilter !== null}
+        onOpenFilters={() => setDraftFilter(filter)}
+      />
 
       <ScrollView
         contentContainerStyle={styles.container}
@@ -178,6 +170,26 @@ export default function SwapRequestsAdmin() {
           }}
         />
       ) : null}
+      <DirectoryFilterSheet
+        visible={draftFilter !== null}
+        onClose={() => setDraftFilter(null)}
+        onReset={() => setDraftFilter(DEFAULT_FILTER)}
+        onApply={() => {
+          if (draftFilter !== null) setFilter(draftFilter);
+          setDraftFilter(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Request status">
+          {(Object.keys(FILTER_LABELS) as Filter[]).map((option) => (
+            <DirectoryFilterOption
+              key={option}
+              label={FILTER_LABELS[option]}
+              selected={draftFilter === option}
+              onPress={() => setDraftFilter(option)}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
     </SafeAreaView>
   );
 }
@@ -366,28 +378,6 @@ function makeStyles(c: ThemeColors) {
       paddingVertical: spacing.md,
     },
     headerTitle: { ...typography.cardTitle, color: c.ink, flex: 1, textAlign: 'center' },
-    tabsScroll: { flexGrow: 0, flexShrink: 0 },
-    tabs: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: spacing.lg,
-      gap: spacing.xs,
-      paddingBottom: spacing.sm,
-    },
-    tab: {
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-      borderRadius: radii.pill,
-      backgroundColor: c.card,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    tabActive: {
-      backgroundColor: 'rgba(93,63,211,0.1)',
-      borderColor: c.primary,
-    },
-    tabLabel: { ...typography.body, color: c.inkMuted, fontWeight: '600' },
-    tabLabelActive: { color: c.primary, fontWeight: '700' },
     container: {
       padding: spacing.lg,
       paddingBottom: spacing.xxl,

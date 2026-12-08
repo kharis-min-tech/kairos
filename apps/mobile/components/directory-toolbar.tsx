@@ -1,4 +1,4 @@
-import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { MapPin, SlidersHorizontal, X } from 'lucide-react-native';
 import { radii, spacing, typography, useTheme, useThemedStyles, type ThemeColors } from '@kairos/ui-native';
 import { DirectorySearch } from './directory-search';
@@ -16,24 +16,29 @@ export function DirectoryToolbar({
   filters,
   expanded,
   onOpenFilters,
+  style,
 }: {
-  searchLabel: string;
-  value: string;
-  onChangeText: (value: string) => void;
+  searchLabel?: string;
+  value?: string;
+  onChangeText?: (value: string) => void;
   scope?: string;
   filters: ActiveFilter[];
   expanded: boolean;
   onOpenFilters: () => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   const styles = useThemedStyles(makeStyles);
   const { colors, scheme } = useTheme();
   const accent = scheme === 'dark' ? colors.primaryLight : colors.primary;
   const count = filters.length;
+  const hasSearch = !!searchLabel && !!onChangeText;
 
   return (
-    <View style={styles.toolbar}>
+    <View style={[styles.toolbar, !hasSearch && styles.filterOnly, style]}>
       <View style={styles.searchRow}>
-        <DirectorySearch label={searchLabel} value={value} onChangeText={onChangeText} style={styles.search} />
+        {hasSearch ? (
+          <DirectorySearch label={searchLabel} value={value ?? ''} onChangeText={onChangeText} style={styles.search} />
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Filters"
@@ -52,7 +57,7 @@ export function DirectoryToolbar({
         </Pressable>
       </View>
       {scope || count ? (
-        <View style={styles.chips}>
+        <View style={[styles.chips, !hasSearch && styles.inlineChips]}>
           {scope ? (
             <View style={styles.scope}>
               <MapPin color={colors.inkMuted} size={15} strokeWidth={1.7} />
@@ -82,7 +87,8 @@ export function DirectoryToolbar({
 function makeStyles(c: ThemeColors) {
   return StyleSheet.create({
     toolbar: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm },
-    searchRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
+    filterOnly: { flexDirection: 'row-reverse', alignItems: 'flex-start', gap: spacing.sm },
+    searchRow: { flexDirection: 'row', alignItems: 'stretch', justifyContent: 'flex-end', gap: spacing.sm },
     search: { flex: 1 },
     filter: {
       minHeight: 44,
@@ -99,6 +105,7 @@ function makeStyles(c: ThemeColors) {
     filterText: { ...typography.meta, flexShrink: 1, fontWeight: '600', color: c.ink },
     active: { borderColor: c.primary, backgroundColor: c.primaryTint },
     chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.sm },
+    inlineChips: { flex: 1, minHeight: 44, minWidth: 0 },
     scope: { flexDirection: 'row', alignItems: 'center', minHeight: 36, gap: spacing.xs },
     scopeLabel: { ...typography.meta, flexShrink: 1, color: c.inkMuted },
     chipTouch: { minHeight: 44, maxWidth: '100%', justifyContent: 'center', borderRadius: radii.md },

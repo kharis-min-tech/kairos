@@ -26,11 +26,23 @@ import {
 import { formatShortDate } from '@kairos/core';
 import { CHURCH_SCOPE } from '@kairos/types';
 import type { MembershipInterestStatus } from '@kairos/types';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
 import { api } from '@/lib/api-client';
 import { alert } from '@/lib/alert';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 
-const STATUSES: MembershipInterestStatus[] = ['waiting', 'admitted', 'lapsed', 'withdrawn'];
+const DEFAULT_STATUS = 'waiting';
+const STATUS_LABELS: Record<MembershipInterestStatus, string> = {
+  waiting: 'Waiting',
+  admitted: 'Admitted',
+  lapsed: 'Lapsed',
+  withdrawn: 'Withdrawn',
+};
 
 /**
  * The interest pool, on a phone: who is waiting, and admitting them.
@@ -56,7 +68,8 @@ export default function MembershipInterestScreen() {
   const isAdmin = caps.has('membership:admin', CHURCH_SCOPE);
   useRequireCapability(isAdmin, '/membership');
 
-  const [status, setStatus] = useState<MembershipInterestStatus>('waiting');
+  const [status, setStatus] = useState<MembershipInterestStatus>(DEFAULT_STATUS);
+  const [draftStatus, setDraftStatus] = useState<MembershipInterestStatus | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [cohortId, setCohortId] = useState('');
 
@@ -109,6 +122,7 @@ export default function MembershipInterestScreen() {
   }
 
   function changeStatus(next: MembershipInterestStatus) {
+    if (next === status) return;
     // A row that scrolls out of the current filter must not stay silently
     // selected underneath it.
     setSelected([]);
@@ -125,19 +139,11 @@ export default function MembershipInterestScreen() {
         <View style={{ width: 24 }} />
       </View>
 
-      <View style={styles.chipRow}>
-        {STATUSES.map((s) => (
-          <Pressable
-            key={s}
-            onPress={() => changeStatus(s)}
-            style={[styles.chip, status === s && styles.chipActive]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: status === s }}
-          >
-            <Text style={[styles.chipLabel, status === s && styles.chipLabelActive]}>{s}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <DirectoryToolbar
+        filters={status === DEFAULT_STATUS ? [] : [{ label: STATUS_LABELS[status], onRemove: () => changeStatus(DEFAULT_STATUS) }]}
+        expanded={draftStatus !== null}
+        onOpenFilters={() => setDraftStatus(status)}
+      />
 
       <ScrollView
         contentContainerStyle={styles.container}
@@ -276,6 +282,26 @@ export default function MembershipInterestScreen() {
           />
         </View>
       ) : null}
+      <DirectoryFilterSheet
+        visible={draftStatus !== null}
+        onClose={() => setDraftStatus(null)}
+        onReset={() => setDraftStatus(DEFAULT_STATUS)}
+        onApply={() => {
+          if (draftStatus !== null) changeStatus(draftStatus);
+          setDraftStatus(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Interest status">
+          {(Object.keys(STATUS_LABELS) as MembershipInterestStatus[]).map((option) => (
+            <DirectoryFilterOption
+              key={option}
+              label={STATUS_LABELS[option]}
+              selected={draftStatus === option}
+              onPress={() => setDraftStatus(option)}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
     </SafeAreaView>
   );
 }
@@ -291,13 +317,6 @@ function makeStyles(c: ThemeColors) {
       paddingVertical: spacing.sm,
     },
     headerTitle: { ...typography.screenTitle, color: c.ink },
-    chipRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: spacing.xs,
-      paddingHorizontal: spacing.md,
-      paddingBottom: spacing.sm,
-    },
     chip: {
       paddingHorizontal: spacing.sm,
       paddingVertical: 6,

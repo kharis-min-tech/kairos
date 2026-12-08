@@ -24,16 +24,14 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { DirectorySingleFilter } from '@/components/directory-single-filter';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 
-type Window = 4 | 8 | 12 | 26;
-
-const WINDOW_LABELS: Record<Window, string> = {
-  4: '4w',
-  8: '8w',
-  12: '12w',
-  26: '26w',
-};
+const WINDOWS = ([4, 8, 12, 26] as const).map((value) => ({
+  value,
+  label: `${value} weeks`,
+}));
+type Window = (typeof WINDOWS)[number]['value'];
 
 export default function FellowshipAttendance() {
   const styles = useThemedStyles(makeStyles);
@@ -89,22 +87,13 @@ export default function FellowshipAttendance() {
         <View style={{ width: 24 }} />
       </View>
 
-      <View style={styles.tabs}>
-        {(Object.keys(WINDOW_LABELS) as unknown as Window[]).map((w) => {
-          const active = w == weeks;
-          return (
-            <Pressable
-              key={w}
-              onPress={() => setWeeks(w)}
-              style={[styles.tab, active && styles.tabActive]}
-            >
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
-                {WINDOW_LABELS[w]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <DirectorySingleFilter
+        label="Attendance window"
+        options={WINDOWS}
+        value={weeks}
+        defaultValue={8}
+        onChange={setWeeks}
+      />
 
       <ScrollView
         contentContainerStyle={styles.container}
@@ -254,26 +243,6 @@ function makeStyles(c: ThemeColors) {
       paddingVertical: spacing.md,
     },
     headerTitle: { ...typography.cardTitle, color: c.ink, flex: 1, textAlign: 'center' },
-    tabs: {
-      flexDirection: 'row',
-      paddingHorizontal: spacing.lg,
-      gap: spacing.xs,
-      paddingBottom: spacing.sm,
-    },
-    tab: {
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-      borderRadius: radii.pill,
-      backgroundColor: c.card,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    tabActive: {
-      backgroundColor: 'rgba(93,63,211,0.1)',
-      borderColor: c.primary,
-    },
-    tabLabel: { ...typography.body, color: c.inkMuted, fontWeight: '600' },
-    tabLabelActive: { color: c.primary, fontWeight: '700' },
     container: {
       padding: spacing.lg,
       paddingBottom: spacing.xxl,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,13 +11,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, X, Plus, MapPin, Calendar } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Plus, MapPin, Calendar } from 'lucide-react-native';
 import {
   EmptyState,
   Badge,
   Card,
-  Input,
-  radii,
   spacing,
   typography,
   useThemedStyles,
@@ -26,21 +24,25 @@ import {
 } from '@kairos/ui-native';
 import type { OutreachProgramWithDetails } from '@kairos/types';
 import { formatShortDate } from '@kairos/core';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
+import { useDirectorySearch } from '@/lib/directory-search';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 
 const PAGE_SIZE = 25;
-type CompletedFilter = 'active' | 'completed' | 'all';
-
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
+const PROGRAM_STATUS_LABEL = {
+  active: 'Active',
+  completed: 'Completed',
+  all: 'All statuses',
+} as const;
+type CompletedFilter = keyof typeof PROGRAM_STATUS_LABEL;
+const DEFAULT_STATUS: CompletedFilter = 'active';
 
 export default function OutreachDirectory() {
   const styles = useThemedStyles(makeStyles);
@@ -54,8 +56,13 @@ export default function OutreachDirectory() {
     caps.systemRole === 'admin' ||
     (!!homeBranchId && caps.has('branch:write', { kind: 'branch', id: homeBranchId }));
   const [searchInput, setSearchInput] = useState('');
-  const [statusFilter, setStatusFilter] = useState<CompletedFilter>('active');
-  const debouncedSearch = useDebounced(searchInput.trim(), 250);
+  const [statusFilter, setStatusFilter] = useState<CompletedFilter>(DEFAULT_STATUS);
+  const [draft, setDraft] = useState<CompletedFilter | null>(null);
+  const debouncedSearch = useDirectorySearch(searchInput);
+  const activeFilters = statusFilter === 'all' ? [] : [{
+    label: PROGRAM_STATUS_LABEL[statusFilter],
+    onRemove: () => setStatusFilter('all'),
+  }];
 
   const list = useInfiniteQuery({
     queryKey: [
@@ -99,10 +106,10 @@ export default function OutreachDirectory() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.headerBar}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
           <ChevronLeft color={c.ink} size={24} strokeWidth={1.5} />
         </Pressable>
-        <Text style={styles.headerTitle}>Outreach</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>Outreach</Text>
         {canCreateOutreach ? (
           <Pressable
             onPress={() => router.push('/outreach/new')}
@@ -117,46 +124,38 @@ export default function OutreachDirectory() {
         )}
       </View>
 
-      <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search programs"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
-        />
-
-        <View style={styles.filterRow}>
-          {(['active', 'completed', 'all'] as CompletedFilter[]).map((f) => {
-            const selected = statusFilter === f;
-            return (
-              <Pressable
-                key={f}
-                onPress={() => setStatusFilter(f)}
-                style={[styles.filterChip, selected && styles.filterChipActive]}
-              >
-                <Text
-                  style={[styles.filterLabel, selected && styles.filterLabelActive]}
-                >
-                  {f === 'active' ? 'Active' : f === 'completed' ? 'Completed' : 'All'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      <DirectoryToolbar
+        searchLabel="Search programs"
+        value={searchInput}
+        onChangeText={setSearchInput}
+        filters={activeFilters}
+        expanded={draft !== null}
+        onOpenFilters={() => setDraft(statusFilter)}
+      />
+      <DirectoryFilterSheet
+        visible={draft !== null}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft(DEFAULT_STATUS)}
+        onApply={() => {
+          if (draft !== null) setStatusFilter(draft);
+          setDraft(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Program status">
+          {(Object.keys(PROGRAM_STATUS_LABEL) as CompletedFilter[]).map((status) => (
+            <DirectoryFilterOption
+              key={status}
+              label={PROGRAM_STATUS_LABEL[status]}
+              selected={draft === status}
+              onPress={() => setDraft(status)}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
 
       <FlatList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={rows}
         keyExtractor={(p) => p.id}
         contentContainerStyle={styles.container}
@@ -279,33 +278,6 @@ function makeStyles(c: ThemeColors) {
     paddingVertical: spacing.md,
   },
   headerTitle: { ...typography.cardTitle, color: c.ink },
-  controlsBlock: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  filterChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  filterChipActive: {
-    backgroundColor: c.primary,
-  },
-  filterLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  filterLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
-  },
   container: {
     padding: spacing.lg,
     paddingTop: 0,

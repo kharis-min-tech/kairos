@@ -25,7 +25,17 @@ import {
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
 import type { ServiceAttendanceRow } from '@kairos/types';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
 import { api } from '@/lib/api-client';
+
+const STATUS_OPTIONS = ['all', 'Present', 'Late', 'Virtual'] as const;
+type StatusFilter = (typeof STATUS_OPTIONS)[number];
+const EMPTY_ROWS: ServiceAttendanceRow[] = [];
 
 const STATUS_TONE: Record<string, 'success' | 'gold' | 'info' | 'neutral'> = {
   Present: 'success',
@@ -38,8 +48,8 @@ export default function AttendanceServiceDetail() {
   const c = useColors();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [statusFilter, setStatusFilter] =
-    useState<'all' | 'Present' | 'Late' | 'Virtual'>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [draftStatus, setDraftStatus] = useState<StatusFilter | null>(null);
 
   const service = useQuery({
     queryKey: ['attendance', 'service', id],
@@ -53,7 +63,7 @@ export default function AttendanceServiceDetail() {
     queryFn: async () => (await api.attendance.listAttendance(id!)).data ?? [],
   });
 
-  const rows = attendance.data ?? [];
+  const rows = attendance.data ?? EMPTY_ROWS;
   const filtered = useMemo(() => {
     if (statusFilter === 'all') return rows;
     return rows.filter((r) => r.attendanceStatus === statusFilter);
@@ -138,45 +148,49 @@ export default function AttendanceServiceDetail() {
               <SummaryTile label="Virtual" value={counts.Virtual ?? 0} tone={c.info} />
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={{ flexGrow: 0 }}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {(['all', 'Present', 'Late', 'Virtual'] as const).map((k) => {
-                const active = statusFilter === k;
-                return (
-                  <Pressable
-                    key={k}
-                    onPress={() => setStatusFilter(k)}
-                    style={[styles.chip, active && styles.chipActive]}
-                  >
-                    <Text
-                      style={[styles.chipLabel, active && styles.chipLabelActive]}
-                    >
-                      {k === 'all' ? 'All' : k}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+            <DirectoryToolbar
+              style={styles.attendanceToolbar}
+              filters={statusFilter === 'all' ? [] : [{ label: statusFilter, onRemove: () => setStatusFilter('all') }]}
+              expanded={draftStatus !== null}
+              onOpenFilters={() => setDraftStatus(statusFilter)}
+            />
 
             {filtered.length === 0 ? (
-              <Text style={styles.emptyText}>No attendance records.</Text>
+              <Text style={styles.emptyText}>
+                {statusFilter === 'all' ? 'No attendance records.' : 'No attendance records match this status.'}
+              </Text>
             ) : (
               filtered.map((r) => <AttendeeRow key={r.memberId} row={r} onPress={() => router.push(`/members/${r.memberId}` as never)} />)
             )}
           </>
         )}
       </ScrollView>
+      <DirectoryFilterSheet
+        visible={draftStatus !== null}
+        onClose={() => setDraftStatus(null)}
+        onReset={() => setDraftStatus('all')}
+        onApply={() => {
+          if (draftStatus !== null) setStatusFilter(draftStatus);
+          setDraftStatus(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Attendance status">
+          {STATUS_OPTIONS.map((option) => (
+            <DirectoryFilterOption
+              key={option}
+              label={option === 'all' ? 'All statuses' : option}
+              selected={draftStatus === option}
+              onPress={() => setDraftStatus(option)}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
     </SafeAreaView>
   );
 }
 
 function SummaryTile({ label, value, tone }: { label: string; value: number; tone: string }) {
   const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   return (
     <View style={styles.summaryTile}>
       <Text style={[styles.summaryValue, { color: tone }]}>{value}</Text>
@@ -193,7 +207,6 @@ function AttendeeRow({
   onPress: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   const tone = STATUS_TONE[row.attendanceStatus] ?? 'neutral';
   return (
     <Pressable onPress={onPress}>
@@ -276,21 +289,7 @@ function makeStyles(c: ThemeColors) {
   summaryValue: { fontSize: 18, fontWeight: '800' },
   summaryLabel: { ...typography.meta, color: c.inkMuted, fontWeight: '600' },
 
-  chipsRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    alignItems: 'center',
-  },
-  chip: {
-    paddingHorizontal: spacing.md,
-    height: 32,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  chipActive: { backgroundColor: c.primary },
-  chipLabel: { ...typography.meta, color: c.ink, fontWeight: '600' },
-  chipLabelActive: { color: '#ffffff' },
+  attendanceToolbar: { paddingHorizontal: 0, marginBottom: 0 },
 
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   rowName: { ...typography.body, color: c.ink, fontWeight: '600' },

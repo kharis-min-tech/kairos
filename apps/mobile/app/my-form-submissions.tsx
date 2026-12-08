@@ -16,8 +16,20 @@ import {
   type ThemeColors,
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
-import { FORM_SUBMISSION_STATUS_LABEL, isAwaitingAction } from '@kairos/types';
-import { DirectorySearch } from '@/components/directory-search';
+import {
+  FORM_DEFINITIONS,
+  FORM_SUBMISSION_STATUS_LABEL,
+  FORM_TYPES,
+  FormSubmissionStatus,
+  isAwaitingAction,
+  type FormType,
+} from '@kairos/types';
+import {
+  DirectoryFilterGroup,
+  DirectoryFilterOption,
+  DirectoryFilterSheet,
+} from '@/components/directory-filter-sheet';
+import { DirectoryToolbar } from '@/components/directory-toolbar';
 import { api } from '@/lib/api-client';
 import {
   submissionMatchesSearch,
@@ -26,11 +38,16 @@ import {
   useFormSubmissionsAccount,
 } from '@/lib/form-submissions';
 
+type Filters = { formType?: FormType; status?: FormSubmissionStatus };
+const STATUS_OPTIONS = Object.values(FormSubmissionStatus);
+
 export default function MyFormSubmissions() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
   const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<Filters>({});
+  const [draft, setDraft] = useState<Filters | null>(null);
   const { memberId } = useFormSubmissionsAccount();
   const submissions = useQuery({
     queryKey: ['me', 'form-submissions', memberId],
@@ -38,7 +55,31 @@ export default function MyFormSubmissions() {
     queryFn: async () => (await api.forms.mySubmissions()).data ?? [],
   });
 
-  const rows = (submissions.data ?? []).filter((row) => submissionMatchesSearch(row, search));
+  const allRows = submissions.data ?? [];
+  const { formType, status } = filters;
+  const rows = allRows.filter((row) =>
+    (!formType || row.formType === formType) &&
+    (!status || row.status === status) &&
+    submissionMatchesSearch(row, search),
+  );
+  const availableTypes = new Set(allRows.map((row) => row.formType));
+  const activeFilters = [
+    ...(formType ? [{
+      label: FORM_DEFINITIONS[formType].title,
+      onRemove: () => setFilters((current) => ({ ...current, formType: undefined })),
+    }] : []),
+    ...(status ? [{
+      label: FORM_SUBMISSION_STATUS_LABEL[status],
+      onRemove: () => setFilters((current) => ({ ...current, status: undefined })),
+    }] : []),
+  ];
+  const hasHistory = allRows.length > 0;
+  const narrowed = activeFilters.length > 0 || !!search.trim();
+
+  function clearSearchAndFilters() {
+    setSearch('');
+    setFilters({});
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -49,19 +90,21 @@ export default function MyFormSubmissions() {
         <Text style={styles.headerTitle}>My submissions</Text>
         <View style={styles.iconButton} />
       </View>
-      {submissions.data?.length ? (
-        <DirectorySearch
-          label="Search your submissions"
+      {hasHistory ? (
+        <DirectoryToolbar
+          searchLabel="Search your submissions"
           value={search}
           onChangeText={setSearch}
-          style={styles.search}
+          filters={activeFilters}
+          expanded={draft !== null}
+          onOpenFilters={() => setDraft(filters)}
         />
       ) : null}
 
       <FlatList
         data={rows}
         keyExtractor={(row) => row.id}
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[styles.container, hasHistory && styles.listContent]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         refreshing={submissions.isRefetching}
@@ -102,14 +145,56 @@ export default function MyFormSubmissions() {
           ) : (
             <Card padding="md" style={styles.message}>
               <EmptyState
-                title={search.trim() ? 'No matching submissions' : 'No submissions yet'}
-                message={search.trim() ? 'Try a different name or form title.' : 'Forms you submit will appear here.'}
+                title={hasHistory && narrowed ? 'No matching submissions' : 'No submissions yet'}
+                message={hasHistory && narrowed ? 'Try a different search or clear your filters.' : 'Forms you submit will appear here.'}
               />
-              {search.trim() ? <Button label="Clear search" variant="outline" onPress={() => setSearch('')} /> : null}
+              {hasHistory && narrowed ? (
+                <Button label="Clear search and filters" variant="outline" onPress={clearSearchAndFilters} />
+              ) : null}
             </Card>
           )
         }
       />
+      <DirectoryFilterSheet
+        visible={draft !== null}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft({})}
+        onApply={() => {
+          if (draft !== null) setFilters(draft);
+          setDraft(null);
+        }}
+      >
+        <DirectoryFilterGroup label="Status">
+          <DirectoryFilterOption
+            label="Any status"
+            selected={!draft?.status}
+            onPress={() => setDraft((current) => ({ ...current, status: undefined }))}
+          />
+          {STATUS_OPTIONS.map((option) => (
+            <DirectoryFilterOption
+              key={option}
+              label={FORM_SUBMISSION_STATUS_LABEL[option]}
+              selected={draft?.status === option}
+              onPress={() => setDraft((current) => ({ ...current, status: option }))}
+            />
+          ))}
+        </DirectoryFilterGroup>
+        <DirectoryFilterGroup label="Form type">
+          <DirectoryFilterOption
+            label="All forms"
+            selected={!draft?.formType}
+            onPress={() => setDraft((current) => ({ ...current, formType: undefined }))}
+          />
+          {FORM_TYPES.filter((type) => availableTypes.has(type)).map((type) => (
+            <DirectoryFilterOption
+              key={type}
+              label={FORM_DEFINITIONS[type].title}
+              selected={draft?.formType === type}
+              onPress={() => setDraft((current) => ({ ...current, formType: type }))}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
     </SafeAreaView>
   );
 }
@@ -127,7 +212,7 @@ function makeStyles(c: ThemeColors) {
     },
     iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     headerTitle: { ...typography.cardTitle, color: c.ink, flex: 1, textAlign: 'center' },
-    search: { marginTop: spacing.sm, marginHorizontal: spacing.lg },
+    listContent: { paddingTop: spacing.xs },
     container: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.sm },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     rowContent: { flex: 1, gap: 2 },

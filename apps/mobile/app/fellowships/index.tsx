@@ -7,19 +7,15 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  ScrollView,
-  Modal,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, Plus, Calendar, Map as MapIcon, X } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Plus, Calendar, Map as MapIcon } from 'lucide-react-native';
 import {
   EmptyState,
   Card,
   Button,
-  radii,
   spacing,
   typography,
   useThemedStyles,
@@ -32,7 +28,7 @@ import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
 import { DirectoryToolbar } from '@/components/directory-toolbar';
-import { useReduceMotion } from '@/components/motion/use-reduce-motion';
+import { DirectoryFilterGroup, DirectoryFilterOption, DirectoryFilterSheet } from '@/components/directory-filter-sheet';
 import { directoryBranch, matchesDirectorySearch, useDirectoryPages, useDirectorySearch } from '@/lib/directory-search';
 
 const PAGE_SIZE = 25;
@@ -58,7 +54,6 @@ export default function FellowshipsDirectory() {
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [draft, setDraft] = useState<FellowshipFilters | null>(null);
   const { branchScope, type: typeFilter } = filters;
-  const reduced = useReduceMotion();
   const search = useDirectorySearch(searchInput);
 
   const canChangeBranchScope = !!homeBranchId && caps.systemRole === 'admin';
@@ -131,69 +126,41 @@ export default function FellowshipsDirectory() {
         onOpenFilters={() => setDraft(filters)}
       />
 
-      <Modal
+      <DirectoryFilterSheet
         visible={draft !== null}
-        animationType={reduced === false ? 'slide' : 'none'}
-        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-        allowSwipeDismissal
-        onRequestClose={() => setDraft(null)}
+        onClose={() => setDraft(null)}
+        onReset={() => setDraft(DEFAULT_FILTERS)}
+        onApply={() => {
+          if (draft) setFilters(draft);
+          setDraft(null);
+        }}
       >
-        <SafeAreaView style={styles.safe}>
-          <View style={styles.sheetHeader}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close filters"
-              style={styles.closeButton}
-              onPress={() => setDraft(null)}
-            >
-              <X color={c.ink} size={21} />
-            </Pressable>
-            <Text accessibilityRole="header" style={styles.sheetTitle}>Filters</Text>
-            <Button variant="ghost" label="Reset filters" onPress={() => setDraft(DEFAULT_FILTERS)} />
-          </View>
-          <ScrollView contentContainerStyle={styles.sheetContent}>
-            {canChangeBranchScope ? (
-              <View accessibilityRole="radiogroup" style={styles.options}>
-                <Text style={styles.optionHeading}>Branch</Text>
-                <FilterOption
-                  label="My branch"
-                  selected={draft?.branchScope === 'home'}
-                  onPress={() => setDraft({ ...(draft ?? filters), branchScope: 'home' })}
-                />
-                <FilterOption
-                  label="All available branches"
-                  selected={draft?.branchScope === 'all'}
-                  onPress={() => setDraft({ ...(draft ?? filters), branchScope: 'all' })}
-                />
-              </View>
-            ) : null}
-            <View accessibilityRole="radiogroup" style={styles.options}>
-              <Text style={styles.optionHeading}>Fellowship type</Text>
-              <FilterOption label="Any type" selected={!draft?.type} onPress={() => setDraft({ ...(draft ?? filters), type: null })} />
-              {Object.values(FellowshipTypeEnum).map((type) => (
-                <FilterOption
-                  key={type}
-                  label={type}
-                  selected={draft?.type === type}
-                  onPress={() => setDraft({ ...(draft ?? filters), type })}
-                />
-              ))}
-            </View>
-          </ScrollView>
-          <View style={styles.sheetFooter}>
-            <Pressable
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.applyButton, pressed && styles.applyPressed]}
-              onPress={() => {
-                if (draft) setFilters(draft);
-                setDraft(null);
-              }}
-            >
-              <Text style={styles.applyLabel}>Apply filters</Text>
-            </Pressable>
-          </View>
-        </SafeAreaView>
-      </Modal>
+        {canChangeBranchScope ? (
+          <DirectoryFilterGroup label="Branch">
+            <DirectoryFilterOption
+              label="My branch"
+              selected={draft?.branchScope === 'home'}
+              onPress={() => setDraft({ ...(draft ?? filters), branchScope: 'home' })}
+            />
+            <DirectoryFilterOption
+              label="All available branches"
+              selected={draft?.branchScope === 'all'}
+              onPress={() => setDraft({ ...(draft ?? filters), branchScope: 'all' })}
+            />
+          </DirectoryFilterGroup>
+        ) : null}
+        <DirectoryFilterGroup label="Fellowship type">
+          <DirectoryFilterOption label="Any type" selected={!draft?.type} onPress={() => setDraft({ ...(draft ?? filters), type: null })} />
+          {Object.values(FellowshipTypeEnum).map((type) => (
+            <DirectoryFilterOption
+              key={type}
+              label={type}
+              selected={draft?.type === type}
+              onPress={() => setDraft({ ...(draft ?? filters), type })}
+            />
+          ))}
+        </DirectoryFilterGroup>
+      </DirectoryFilterSheet>
 
       <FlatList
         data={filtered}
@@ -289,28 +256,6 @@ export default function FellowshipsDirectory() {
   );
 }
 
-function FilterOption({
-  selected, onPress, label,
-}: {
-  selected: boolean;
-  onPress: () => void;
-  label: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.option, pressed && styles.pressed]}
-    >
-      <Text style={styles.optionLabel}>{label}</Text>
-      {selected ? <Check color={c.primary} size={20} strokeWidth={2} /> : null}
-    </Pressable>
-  );
-}
-
 // Preload branches — used by the create form (co-located here so the query
 // warms up before navigation). Also exported so the create page can reuse it.
 export function useBranchOptions() {
@@ -333,40 +278,6 @@ function makeStyles(c: ThemeColors) {
     },
     headerTitle: { ...typography.cardTitle, color: c.ink },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    pressed: { backgroundColor: c.subtle },
-    sheetHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-    },
-    sheetTitle: { ...typography.cardTitle, color: c.ink },
-    closeButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-    sheetFooter: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
-    applyButton: {
-      minHeight: 48,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.primary,
-      borderRadius: radii.md,
-    },
-    applyPressed: { opacity: 0.82 },
-    applyLabel: { ...typography.body, fontWeight: '600', color: c.onPrimary },
-    sheetContent: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
-    options: { gap: StyleSheet.hairlineWidth },
-    optionHeading: { ...typography.meta, color: c.inkMuted, marginBottom: spacing.sm },
-    option: {
-      minHeight: 48,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      backgroundColor: c.card,
-      borderRadius: radii.sm,
-    },
-    optionLabel: { ...typography.body, color: c.ink, flex: 1 },
     container: {
       padding: spacing.lg,
       paddingTop: 0,

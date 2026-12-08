@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { captureSoul, updateSoulStatus, listSouls, reassignSoul, getSoul } from './souls-service';
 import type { Database } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
@@ -299,6 +300,42 @@ describe('Souls Service', () => {
 
       expect(result.data).toHaveLength(2);
       expect(result.meta.total).toBe(2);
+    });
+
+    it('includes overdue status in rows and uses it for both filtered rows and the total', async () => {
+      const orderBy = vi.fn().mockResolvedValue([{ id: 'overdue-soul', isOverdue: true }]);
+      const offset = vi.fn().mockReturnValue({ orderBy });
+      const whereRows = vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset }) });
+      const whereCount = vi.fn().mockResolvedValue([{ count: 31 }]);
+      mockDb.select = vi.fn((fields) => {
+        const where = 'count' in fields ? whereCount : whereRows;
+        return { from: () => ({ leftJoin: () => ({ leftJoin: () => ({ where }) }) }) };
+      });
+
+      const result = await listSouls(mockDb, memberAuth, {
+        page: 2,
+        limit: 25,
+        overdueOnly: true,
+      });
+
+      const dialect = new PgDialect();
+      const predicate = whereRows.mock.calls[0]![0];
+      const field = mockDb.select.mock.calls[0][0].isOverdue;
+      expect(field).toBeDefined();
+      expect(whereCount).toHaveBeenCalledWith(predicate);
+      const overdue = dialect.sqlToQuery(field);
+      const filter = dialect.sqlToQuery(predicate);
+      expect(overdue.sql).toContain('not exists');
+      expect(overdue.sql).toContain('"follow_ups"."follow_up_date"');
+      expect(overdue.params).toEqual(expect.arrayContaining(['New', 'Following Up', 'Interested']));
+      expect(overdue.sql).toContain("interval '72 hours'");
+      expect(overdue.sql).toContain("interval '120 hours'");
+      const parameterMarker = /\$\d+/g;
+      expect(filter.sql.replace(parameterMarker, '?')).toContain(overdue.sql.replace(parameterMarker, '?'));
+      expect(filter.params).toContain(memberAuth.memberId);
+      expect(offset).toHaveBeenCalledWith(25);
+      expect(result.data[0]?.isOverdue).toBe(true);
+      expect(result.meta).toMatchObject({ total: 31, totalPages: 2 });
     });
 
     it('should filter by assignment for Member users', async () => {

@@ -43,16 +43,17 @@ import {
 import { isAwaitingAction } from '@kairos/types';
 import type { DepartmentJoinRequestWithMember } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { DirectorySingleFilter } from '@/components/directory-single-filter';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 
 type Stage = 'open' | 'terminal' | 'all';
 
-const STAGE_LABELS: Record<Stage, string> = {
-  open: 'Active',
-  terminal: 'Closed',
-  all: 'All',
-};
+const STAGES = [
+  { value: 'open', label: 'Active' },
+  { value: 'terminal', label: 'Closed' },
+  { value: 'all', label: 'All' },
+] as const satisfies readonly { value: Stage; label: string }[];
 
 /*
  * Labels only. Each of these was carrying a Badge variant too, five colours
@@ -165,22 +166,13 @@ export default function DepartmentRecruitment() {
         <View style={{ width: 24 }} />
       </View>
 
-      <View style={styles.tabs}>
-        {(['open', 'terminal', 'all'] as Stage[]).map((s) => {
-          const active = s === stage;
-          return (
-            <Pressable
-              key={s}
-              onPress={() => setStage(s)}
-              style={[styles.tab, active && styles.tabActive]}
-            >
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
-                {STAGE_LABELS[s]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <DirectorySingleFilter
+        label="Request stage"
+        options={STAGES}
+        value={stage}
+        defaultValue={'open'}
+        onChange={setStage}
+      />
 
       <ScrollView
         contentContainerStyle={styles.container}
@@ -1004,26 +996,6 @@ function makeStyles(c: ThemeColors) {
       paddingVertical: spacing.md,
     },
     headerTitle: { ...typography.cardTitle, color: c.ink, flex: 1, textAlign: 'center' },
-    tabs: {
-      flexDirection: 'row',
-      paddingHorizontal: spacing.lg,
-      gap: spacing.xs,
-      paddingBottom: spacing.sm,
-    },
-    tab: {
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-      borderRadius: radii.pill,
-      backgroundColor: c.card,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    tabActive: {
-      backgroundColor: 'rgba(93,63,211,0.1)',
-      borderColor: c.primary,
-    },
-    tabLabel: { ...typography.body, color: c.inkMuted, fontWeight: '600' },
-    tabLabelActive: { color: c.primary, fontWeight: '700' },
     container: {
       padding: spacing.lg,
       paddingBottom: spacing.xxl,
