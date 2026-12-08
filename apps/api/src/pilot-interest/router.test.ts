@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { PILOT_BRANCHES, PILOT_REQUIREMENTS } from '@kairos/types';
+import { PILOT_BRANCHES } from '@kairos/types';
 
 vi.mock('../lib/grants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/grants')>();
@@ -91,7 +91,22 @@ describe('GET /api/public/pilot-interest/requirements', () => {
     const body = (await res.json()) as {
       data: { requirements: unknown[]; version: string };
     };
-    expect(body.data.requirements).toHaveLength(PILOT_REQUIREMENTS.length);
+    // Against the literal list, not against PILOT_REQUIREMENTS.length.
+    // Comparing the response to the very constant it is built from asks only
+    // whether the route is wired up. It cannot ask whether the commitments
+    // are the ones we think they are: an edit that merged two entries into
+    // one would still satisfy it, and so would an edit that dropped one.
+    // These keys are the contract a branch leader is shown before giving us
+    // their name, so changing the list should be a deliberate act with a
+    // version bump beside it.
+    expect(body.data.requirements.map((r) => (r as { key: string }).key)).toEqual([
+      'engagement',
+      'onboardingLiaison',
+      'keyRoles',
+      'training',
+      'activeUsage',
+      'weeklyCheckIns',
+    ]);
     expect(body.data.version).toBeTruthy();
   });
 });

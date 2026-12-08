@@ -56,7 +56,7 @@ function Hero({ step }: { step: 'requirements' | 'form' }) {
 /**
  * What the pilot asks of a branch, to be read before the form.
  *
- * Deliberately not a set of checkboxes. Ticking five boxes turns reading into
+ * Deliberately not a set of checkboxes. Ticking six boxes turns reading into
  * a task to be got through, and a tick is worth nothing anyway: nobody is
  * held to it, and storing six booleans would have implied we were. What a
  * branch leader needs is to know what they are putting their branch up for
@@ -76,7 +76,7 @@ function Requirements({ onContinue }: { onContinue: () => void }) {
         </p>
 
         {/*
-          No cards. Five bordered boxes stacked in a column read as five
+          No cards. Six bordered boxes stacked in a column read as six
           separate objects to be dealt with, when this is one list to be read
           straight through. A hairline between items does the same separating
           work without drawing a frame around every sentence.
@@ -85,7 +85,7 @@ function Requirements({ onContinue }: { onContinue: () => void }) {
           {PILOT_REQUIREMENTS.map((r, i) => (
             <li key={r.key} className="flex gap-5 py-6">
               {/*
-                A number, not a checkbox. It reads as "one of five things to
+                A number, not a checkbox. It reads as "one of six things to
                 read" rather than as a control the reader has to operate.
               */}
               <span
