@@ -15,11 +15,11 @@ import { BRAND_NAME } from './brand';
  * wording cannot drift between the page and the record the way duplicated
  * copy always does.
  *
- * They are read, not ticked. Five checkboxes would turn reading into a task
+ * They are read, not ticked. Six checkboxes would turn reading into a task
  * to be got through, and a stored tick would imply a promise nobody holds
  * anyone to. Changing the wording means bumping the version, nothing else.
  */
-export const PILOT_REQUIREMENTS_VERSION = '2026-11.2';
+export const PILOT_REQUIREMENTS_VERSION = '2026-12.1';
 
 export interface PilotRequirement {
   /** Stable id for the commitment. Not stored; the version is. */
@@ -28,7 +28,8 @@ export interface PilotRequirement {
     | 'onboardingLiaison'
     | 'keyRoles'
     | 'training'
-    | 'activeUsage';
+    | 'activeUsage'
+    | 'weeklyCheckIns';
   title: string;
   detail: string;
 }
@@ -63,6 +64,12 @@ export const PILOT_REQUIREMENTS: readonly PilotRequirement[] = [
     title: 'You actually use it, and you tell us how it goes',
     detail:
       'Daily use through the pilot, and feedback said plainly when something does not work. Your branch will hit problems before anyone else does, and we fix what you report before the next branch starts.',
+  },
+  {
+    key: 'weeklyCheckIns',
+    title: 'A weekly check-in once your branch is live',
+    detail:
+      "A standing call every week with your onboarding liaison, and whichever leaders that week's problems belong to, for as long as the pilot runs. Onboarding finishing is not the pilot finishing: the weekly call is where the smaller problems get raised, before they settle into workarounds nobody thinks to tell us about.",
   },
 ] as const;
 
