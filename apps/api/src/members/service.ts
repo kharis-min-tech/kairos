@@ -4,13 +4,17 @@ import type { Database } from '@kairos/database';
 import { members, memberRoles, memberGuardians, roles, branches, fellowshipMembers, memberHealthRecords, newBelieverEnrollments, departmentMembers } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
 import type { SwitchActiveBranchResponse, MemberHealthRecord } from '@kairos/types';
-import { isMinorMember, MINOR_AGE_THRESHOLD, CHURCH_SCOPE_ID, RoleScopeKind, RoleCapabilities } from '@kairos/types';
-import type { Capability, Grant } from '@kairos/types';
+import { isMinorMember, MINOR_AGE_THRESHOLD, CHURCH_SCOPE_ID, RoleScopeKind } from '@kairos/types';
+import type { Grant } from '@kairos/types';
 import { getActiveBranchId, generateTokenPair, revokeSessions } from '../auth/service';
 import type { AuthSecrets } from '../lib/auth-secrets';
 import { enforceScopeAllows } from '../lib/scope';
 import { memberIdsInGroupsLedBy } from '../lib/leader-scope';
-import { authHasCapability, DB_ROLE_NAME_TO_FUNCTIONAL } from '../lib/grants';
+import {
+  authHasCapability,
+  branchIdsWithCapability,
+  DB_ROLE_NAME_TO_FUNCTIONAL,
+} from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import { resolveBranchAuthority } from '../notifications/recipients';
 import { recordAuditEvent, type RequestContext } from '../audit/service';
@@ -285,19 +289,11 @@ export async function listRoles(db: Database) {
 function branchIdsWithDirectoryReach(
   auth: AuthContext & { grants?: readonly Grant[] },
 ): string[] | 'all' {
-  if (auth.systemRole === 'admin') return 'all';
-
-  const ids = new Set<string>();
-  for (const g of auth.grants ?? []) {
-    const caps: readonly Capability[] = RoleCapabilities[g.role] ?? [];
-    if (!caps.includes('branch:read')) continue;
-    if (g.scope.kind === 'church') return 'all';
-    if (g.scope.kind === 'branch') ids.add(g.scope.id);
-    // A fellowship/department grant carrying branch:read would reach its
-    // parent branch; none does today, but handle it rather than drop it.
-    else if (g.branchId) ids.add(g.branchId);
-  }
-  return [...ids];
+  // One implementation, in lib/grants.ts beside `authHasCapability`. This was
+  // written here first, for the directory; the souls filter then needed the
+  // same answer and the same trap had caught it, so the arithmetic moved to
+  // the shared helper and this kept the name the directory reads by.
+  return branchIdsWithCapability(auth, 'branch:read');
 }
 
 export async function listMembers(

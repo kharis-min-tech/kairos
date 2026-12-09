@@ -1,7 +1,15 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { captureSoul, updateSoulStatus, listSouls, reassignSoul, getSoul } from './souls-service';
+import {
+  buildSoulsScopeFilter,
+  captureSoul,
+  updateSoulStatus,
+  listSouls,
+  reassignSoul,
+  getSoul,
+} from './souls-service';
 import type { Database } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
+import { FunctionalRole } from '@kairos/types';
 import { TEST_IDS } from '../test-helpers';
 import { ValidationError, ForbiddenError } from '@kairos/utils';
 
@@ -674,5 +682,81 @@ describe('Souls Service', () => {
       const result = await getSoul(mockDb, 'soul-1', pastorAuth);
       expect(result.id).toBe('soul-1');
     });
+  });
+});
+
+// ── buildSoulsScopeFilter: which branch does it actually read? ──
+
+describe('buildSoulsScopeFilter — the branch granted, not the branch lived in', () => {
+  const HOME = '11111111-1111-1111-1111-111111111111';
+  const GRANTED = '22222222-2222-2222-2222-222222222222';
+
+  /**
+   * Collect every bound value out of a drizzle SQL tree.
+   *
+   * Asserting on the generated SQL text would pin the shape of the query,
+   * which is not what matters here and would break on any harmless rewrite.
+   * The branch ids it binds are what matters, and they are the whole bug.
+   */
+  function boundValues(node: unknown, out: unknown[] = []): unknown[] {
+    if (node === null || node === undefined) return out;
+    if (Array.isArray(node)) {
+      for (const n of node) boundValues(n, out);
+      return out;
+    }
+    if (typeof node === 'object') {
+      const o = node as Record<string, unknown>;
+      if ('value' in o && !('queryChunks' in o)) out.push(o['value']);
+      if (Array.isArray(o['queryChunks'])) boundValues(o['queryChunks'], out);
+      if (Array.isArray(o['value'])) boundValues(o['value'], out);
+      return out;
+    }
+    return out;
+  }
+
+  const bdaOverGranted = {
+    role: FunctionalRole.BranchDataAdmin,
+    scope: { kind: 'branch' as const, id: GRANTED },
+    branchId: GRANTED,
+  };
+
+  it('binds the granted branch and never the caller home branch', async () => {
+    // Measured against the running API before this fix: a Branch Data Admin
+    // granted over Freetown, home branch London Central, saw London
+    // Central's 3 souls and none of Freetown's. The filter passed a
+    // scope-less `authHasCapability(auth, 'branch:read')` and then narrowed
+    // by `auth.branchId`, so it read a branch the caller held no grant for.
+    const filter = await buildSoulsScopeFilter({} as never, {
+      systemRole: 'member',
+      memberId: 'M-1',
+      branchId: HOME,
+      grants: [bdaOverGranted],
+    } as never);
+
+    const bound = boundValues(filter);
+    expect(bound).toContain(GRANTED);
+    expect(bound).not.toContain(HOME);
+  });
+
+  it('still returns no filter for a platform admin', async () => {
+    const filter = await buildSoulsScopeFilter({} as never, {
+      systemRole: 'admin',
+      memberId: 'M-1',
+      branchId: HOME,
+      grants: [],
+    } as never);
+    expect(filter).toBeUndefined();
+  });
+
+  it('narrows to the caller own souls when they are granted no branch', async () => {
+    const filter = await buildSoulsScopeFilter({} as never, {
+      systemRole: 'member',
+      memberId: 'M-1',
+      branchId: HOME,
+      grants: [],
+    } as never);
+    const bound = boundValues(filter);
+    expect(bound).toContain('M-1');
+    expect(bound).not.toContain(HOME);
   });
 });
