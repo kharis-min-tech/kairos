@@ -52,13 +52,16 @@ const OPEN_STATUSES = [
 
 // ── Helpers ────────────────────────────────────────────────
 
-function enforceBranchScope(auth: AuthContext, branchId?: string | null) {
-  if (authHasCapability(auth, 'branch:read')) return;
-  if (branchId && branchId !== auth.branchId) {
-    throw new ForbiddenError(
-      'This department belongs to a different branch. You can only join departments in your own branch.',
-    );
-  }
+function enforceBranchScope(auth: AuthContext, branchId: string) {
+  if (branchId === auth.branchId) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
+  throw new ForbiddenError(
+    'This department belongs to a different branch. You can only join departments in your own branch.',
+  );
 }
 
 function isLead(
@@ -165,9 +168,13 @@ function projectRosterRow<T extends { memberId: string } & Record<string, unknow
  */
 function enforceLeaderOrAbove(
   auth: AuthContext,
-  bd: { id: string; leadMemberId: string | null; deputyMemberId: string | null },
+  bd: { id: string; branchId: string; leadMemberId: string | null; deputyMemberId: string | null },
 ) {
-  if (authHasCapability(auth, 'branch:read')) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId })) return;
   if (isLead(auth, bd)) {
     enforceScopeAllows(auth, 'department', bd.id);
     return;

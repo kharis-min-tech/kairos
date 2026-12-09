@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3c: stub the leader-grant sync so service tests don't need to
@@ -787,5 +788,71 @@ describe('getFellowshipStats', () => {
     );
     const stats = await getFellowshipStats(mockDb, adminAuth, fellowshipId);
     expect(stats.members.total).toBe(5);
+  });
+});
+
+// ── Branch scoping: a grant is effective only where it was granted ─────────
+//
+// `getFellowship` is this module's load-and-authorize helper; eight service
+// functions call it before `enforceLeaderOrAbove`. The two guards change on
+// different targets: `enforceBranchScope` starts refusing a FOREIGN branch,
+// `enforceLeaderOrAbove` starts refusing the caller's OWN branch when the
+// grant they hold is over somewhere else.
+
+const HOME_BRANCH = '220e8400-0000-0000-0000-0000000000a1';
+const GRANTED_BRANCH = '220e8400-0000-0000-0000-0000000000a2';
+const FOREIGN_BRANCH = '220e8400-0000-0000-0000-0000000000a3';
+const NOT_THE_CALLER = '000-somebody-else';
+
+const grantElsewhereAuth = grantedElsewhere({
+  home: HOME_BRANCH,
+  granted: GRANTED_BRANCH,
+});
+
+function fellowshipIn(branch: string, overrides: Record<string, unknown> = {}) {
+  return {
+    ...sampleFellowship,
+    branchId: branch,
+    leaderId: NOT_THE_CALLER,
+    coLeaderId: null,
+    ...overrides,
+  };
+}
+
+describe('fellowships: a grant is effective only where it was granted', () => {
+  it('getFellowship refuses a fellowship in a branch the caller holds no grant over', async () => {
+    setupSelect([fellowshipIn(FOREIGN_BRANCH)]);
+    await expect(getFellowship(mockDb, grantElsewhereAuth, fellowshipId)).rejects.toThrow(
+      'You can only access fellowships in your branch',
+    );
+  });
+
+  it('getFellowship allows the branch the grant names', async () => {
+    setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+    await expect(getFellowship(mockDb, grantElsewhereAuth, fellowshipId)).resolves.toMatchObject({
+      branchId: GRANTED_BRANCH,
+    });
+  });
+
+  it("listJoinRequests refuses a fellowship in the caller's OWN branch when the grant is elsewhere", async () => {
+    setupSelect([fellowshipIn(HOME_BRANCH)]);
+    await expect(
+      listJoinRequests(mockDb, grantElsewhereAuth, fellowshipId),
+    ).rejects.toThrow('Only fellowship leaders or above');
+  });
+
+  it("listJoinRequests still allows the fellowship's own leader", async () => {
+    const leaderInHome = testAuth({
+      memberId: '000-leader-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('fellowship', fellowshipId, HOME_BRANCH)],
+    });
+    setupSelectSequence(
+      [fellowshipIn(HOME_BRANCH, { leaderId: leaderInHome.memberId })],
+      [],
+    );
+    await expect(
+      listJoinRequests(mockDb, leaderInHome, fellowshipId),
+    ).resolves.toBeDefined();
   });
 });

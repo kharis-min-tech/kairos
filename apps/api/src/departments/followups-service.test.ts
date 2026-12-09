@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { AuthContext } from '@kairos/types';
+import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 
 function createChain(result: unknown = []) {
   const chain: Record<string, unknown> = {};
@@ -261,5 +263,105 @@ describe('listOverdueFollowups', () => {
     await expect(
       listOverdueFollowups(mockDb, memberAuth, branchDeptId),
     ).rejects.toThrow('Only department leads or above');
+  });
+});
+
+// ── Branch scoping: a grant is effective only where it was granted ─────────
+//
+// `authHasCapability(auth, cap)` called with two arguments is true when the
+// caller holds `cap` over ANY branch, so every guard in this module passed
+// for every branch in the church. Measured: a Branch Data Admin granted over
+// Freetown, home branch London Central, read London Central's rows and could
+// not read Freetown's.
+//
+// HOME is the caller's home branch, GRANTED the one branch they hold a grant
+// over, FOREIGN a third branch held by nobody. FOREIGN is what makes the
+// `enforceBranchScope` rows mean anything: with only HOME and GRANTED every
+// row is green before and after the fix, because both already passed.
+//
+// The table IS this module's surface. An export added without a row here
+// shows up in review.
+const HOME_BRANCH = '220e8400-0000-0000-0000-0000000000a1';
+const GRANTED_BRANCH = '220e8400-0000-0000-0000-0000000000a2';
+const FOREIGN_BRANCH = '220e8400-0000-0000-0000-0000000000a3';
+const NOT_THE_CALLER = '000-somebody-else';
+
+const grantElsewhereAuth = grantedElsewhere({
+  home: HOME_BRANCH,
+  granted: GRANTED_BRANCH,
+});
+
+const BRANCH_REFUSAL = 'You can only access departments in your branch';
+const LEAD_REFUSAL = 'Only department leads or above can perform this action';
+
+/** The department row as it loads from a given branch, led by someone else. */
+function bdIn(branch: string) {
+  return { ...sampleBd, branchId: branch, leadMemberId: NOT_THE_CALLER, deputyMemberId: null };
+}
+
+type ScopeEntry = [string, 'branch' | 'lead', (auth: AuthContext) => Promise<unknown>];
+
+const SCOPE_ENTRY_POINTS: ScopeEntry[] = [
+  ['createFollowup', 'lead', (a) =>
+    createFollowup(mockDb, a, branchDeptId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+    })],
+  ['updateFollowup', 'lead', (a) =>
+    updateFollowup(mockDb, a, branchDeptId, followupId, { notes: 'edited' })],
+  ['deleteFollowup', 'lead', (a) => deleteFollowup(mockDb, a, branchDeptId, followupId)],
+  ['listFollowupsForMember', 'lead', (a) =>
+    listFollowupsForMember(mockDb, a, branchDeptId, memberAId)],
+  ['listFollowupsForDepartment', 'branch', (a) =>
+    listFollowupsForDepartment(mockDb, a, branchDeptId, {})],
+  ['listOverdueFollowups', 'branch', (a) => listOverdueFollowups(mockDb, a, branchDeptId)],
+];
+
+describe('department follow-ups: cross-branch scoping', () => {
+  it.each(SCOPE_ENTRY_POINTS)(
+    '%s refuses a department in a branch the caller holds no grant over (%s guard)',
+    async (_name, guard, call) => {
+      setupSelectSequence([bdIn(FOREIGN_BRANCH)], []);
+      setupInsert([{ id: followupId }]);
+      setupUpdate([{ id: followupId }]);
+      setupDelete([]);
+      await expect(call(grantElsewhereAuth)).rejects.toThrow(
+        guard === 'branch' ? BRANCH_REFUSAL : LEAD_REFUSAL,
+      );
+    },
+  );
+
+  it("refuses a write on a department in the caller's OWN branch when the grant is elsewhere", async () => {
+    // A Chatham grant confers nothing over Bristol. `enforceLeaderOrAbove`
+    // used to let this through purely because the caller holds `branch:read`
+    // somewhere.
+    setupSelectSequence([bdIn(HOME_BRANCH)], []);
+    setupInsert([{ id: followupId }]);
+    await expect(
+      createFollowup(mockDb, grantElsewhereAuth, branchDeptId, memberAId, {
+        contactMethod: 'Phone Call',
+        contactStatus: 'Successful',
+      }),
+    ).rejects.toThrow(LEAD_REFUSAL);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it("allows the branch the grant names, and still allows the department's own lead", async () => {
+    // Regression guards, not red-first cases: both passed before the fix.
+    // They are here so a later narrowing cannot take the grant with it.
+    setupSelectSequence([bdIn(GRANTED_BRANCH)], []);
+    await expect(
+      listFollowupsForDepartment(mockDb, grantElsewhereAuth, branchDeptId, {}),
+    ).resolves.toBeDefined();
+
+    const leadInHome = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('department', branchDeptId, HOME_BRANCH)],
+    });
+    setupSelectSequence([{ ...bdIn(HOME_BRANCH), leadMemberId: leadInHome.memberId }], []);
+    await expect(
+      listFollowupsForMember(mockDb, leadInHome, branchDeptId, memberAId),
+    ).resolves.toBeDefined();
   });
 });

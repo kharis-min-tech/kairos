@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3d: stub the lead/deputy-grant sync. Sync behavior covered in
@@ -1173,5 +1174,75 @@ describe('scope-aware leader writes', () => {
       memberId: memberAuth.memberId,
     });
     expect(result).toBeDefined();
+  });
+});
+
+// ── Branch scoping: a grant is effective only where it was granted ─────────
+//
+// `getBranchDepartment` is this module's load-and-authorize helper: a dozen
+// service functions call it before a write, so scoping its `enforceBranchScope`
+// closes all of them at once. `enforceLeaderOrAbove` is the second gate and
+// changes on a different target — it used to pass for a caller holding
+// `branch:read` over ANY branch, including over a department in the caller's
+// own home branch that they hold no grant for.
+//
+// HOME is the caller's home branch, GRANTED the one branch they hold a grant
+// over, FOREIGN a third branch held by nobody.
+
+const HOME_BRANCH = '220e8400-0000-0000-0000-0000000000a1';
+const GRANTED_BRANCH = '220e8400-0000-0000-0000-0000000000a2';
+const FOREIGN_BRANCH = '220e8400-0000-0000-0000-0000000000a3';
+const NOT_THE_CALLER = '000-somebody-else';
+
+const grantElsewhereAuth = grantedElsewhere({
+  home: HOME_BRANCH,
+  granted: GRANTED_BRANCH,
+});
+
+function deptIn(branch: string, overrides: Record<string, unknown> = {}) {
+  return {
+    ...sampleBranchDept,
+    branchId: branch,
+    leadMemberId: NOT_THE_CALLER,
+    deputyMemberId: null,
+    ...overrides,
+  };
+}
+
+describe('departments: a grant is effective only where it was granted', () => {
+  it('getBranchDepartment refuses a department in a branch the caller holds no grant over', async () => {
+    setupSelect([deptIn(FOREIGN_BRANCH)]);
+    await expect(
+      getBranchDepartment(mockDb, grantElsewhereAuth, branchDeptId),
+    ).rejects.toThrow('This department belongs to a different branch');
+  });
+
+  it('getBranchDepartment allows the branch the grant names', async () => {
+    setupSelect([deptIn(GRANTED_BRANCH)]);
+    await expect(
+      getBranchDepartment(mockDb, grantElsewhereAuth, branchDeptId),
+    ).resolves.toMatchObject({ branchId: GRANTED_BRANCH });
+  });
+
+  it("updateBranchDepartment refuses a department in the caller's OWN branch when the grant is elsewhere", async () => {
+    setupSelect([deptIn(HOME_BRANCH)]);
+    setupUpdate([deptIn(HOME_BRANCH)]);
+    await expect(
+      updateBranchDepartment(mockDb, grantElsewhereAuth, branchDeptId, { description: 'x' }),
+    ).rejects.toThrow('Only department leads or above');
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it("updateBranchDepartment still allows the department's own lead", async () => {
+    const leadInHome = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('department', branchDeptId, HOME_BRANCH)],
+    });
+    setupSelect([deptIn(HOME_BRANCH, { leadMemberId: leadInHome.memberId })]);
+    setupUpdate([deptIn(HOME_BRANCH, { leadMemberId: leadInHome.memberId })]);
+    await expect(
+      updateBranchDepartment(mockDb, leadInHome, branchDeptId, { description: 'x' }),
+    ).resolves.toBeDefined();
   });
 });

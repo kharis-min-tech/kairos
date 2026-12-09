@@ -1,9 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { signTestToken, TEST_IDS } from '../test-helpers';
 
-// RBAC Phase 1: authMiddleware now calls resolveGrants on every request.
-// Router tests use partial-mock DBs, so we stub the resolver to return [].
-// Service-level capability behavior is covered by grants.test.ts.
+// `authMiddleware` calls `resolveGrants` on every request, and these suites
+// run on partial-mock DBs, so the resolver is stubbed to return no grants.
+//
+// That is a default, NOT a limitation: a test that needs a grant overrides it
+// with `vi.mocked(resolveGrants).mockResolvedValue([branchGrant(someBranch)])`
+// (the builders live in ../test-helpers). The comment this replaces read as
+// "routers can't exercise capabilities here", which is why none of them did.
+//
+// TODO: one router-level cross-branch case per module — an explicit
+// `?branchId=<a branch the caller holds no grant over>` must come back 403,
+// not 401, so the api-client does not mistake it for an expired token and
+// bounce the user to /login. The service-level cases are in service.test.ts.
 vi.mock('../lib/grants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/grants')>();
   return {

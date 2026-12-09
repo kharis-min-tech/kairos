@@ -36,17 +36,24 @@ async function loadFellowship(db: Database, fellowshipId: string) {
 }
 
 function enforceBranchScope(auth: AuthContext, fellowship: { branchId: string }) {
-  if (authHasCapability(auth, 'branch:read')) return;
-  if (fellowship.branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only access fellowships in your branch');
-  }
+  if (fellowship.branchId === auth.branchId) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId })) return;
+  throw new ForbiddenError('You can only access fellowships in your branch');
 }
 
 function enforceLeaderOrAbove(
   auth: AuthContext,
-  fellowship: { id: string; leaderId: string | null; coLeaderId: string | null },
+  fellowship: { id: string; branchId: string; leaderId: string | null; coLeaderId: string | null },
 ) {
-  if (authHasCapability(auth, 'branch:read')) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId })) return;
   const isFellowshipLead =
     authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
     (fellowship.leaderId === auth.memberId || fellowship.coLeaderId === auth.memberId);

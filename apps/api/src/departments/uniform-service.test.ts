@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { AuthContext } from '@kairos/types';
+import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 
 function createChain(result: unknown = []) {
   const chain: Record<string, unknown> = {};
@@ -271,5 +273,92 @@ describe('listUpcomingAssignments', () => {
     await expect(
       listUpcomingAssignments(mockDb, otherBranchAuth, branchDeptId),
     ).rejects.toThrow('You can only access departments in your branch');
+  });
+});
+
+// ── Branch scoping: a grant is effective only where it was granted ─────────
+//
+// `authHasCapability(auth, cap)` called with two arguments is true when the
+// caller holds `cap` over ANY branch, so every guard in this module passed
+// for every branch in the church. Measured: a Branch Data Admin granted over
+// Freetown, home branch London Central, read London Central's rows and could
+// not read Freetown's.
+//
+// HOME is the caller's home branch, GRANTED the one branch they hold a grant
+// over, FOREIGN a third branch held by nobody. FOREIGN is what makes the
+// `enforceBranchScope` rows mean anything: with only HOME and GRANTED every
+// row is green before and after the fix, because both already passed.
+//
+// The table IS this module's surface. An export added without a row here
+// shows up in review.
+const HOME_BRANCH = '220e8400-0000-0000-0000-0000000000a1';
+const GRANTED_BRANCH = '220e8400-0000-0000-0000-0000000000a2';
+const FOREIGN_BRANCH = '220e8400-0000-0000-0000-0000000000a3';
+const NOT_THE_CALLER = '000-somebody-else';
+
+const grantElsewhereAuth = grantedElsewhere({
+  home: HOME_BRANCH,
+  granted: GRANTED_BRANCH,
+});
+
+const BRANCH_REFUSAL = 'You can only access departments in your branch';
+const LEAD_REFUSAL = 'Only department leads or above can perform this action';
+
+function bdIn(branch: string) {
+  return { ...sampleBd, branchId: branch, leadMemberId: NOT_THE_CALLER, deputyMemberId: null };
+}
+
+type ScopeEntry = [string, 'branch' | 'lead', (auth: AuthContext) => Promise<unknown>];
+
+const SCOPE_ENTRY_POINTS: ScopeEntry[] = [
+  ['listOutfits', 'branch', (a) => listOutfits(mockDb, a, branchDeptId)],
+  ['createOutfit', 'lead', (a) =>
+    createOutfit(mockDb, a, branchDeptId, { name: 'Whites', imageUrl: 'https://x/y.jpg' })],
+  ['updateOutfit', 'lead', (a) => updateOutfit(mockDb, a, branchDeptId, outfitId, { name: 'X' })],
+  ['deactivateOutfit', 'lead', (a) => deactivateOutfit(mockDb, a, branchDeptId, outfitId)],
+  ['listSchedule', 'branch', (a) => listSchedule(mockDb, a, branchDeptId, {})],
+  ['assignSchedule', 'lead', (a) =>
+    assignSchedule(mockDb, a, branchDeptId, { outfitId, serviceDate: '2026-01-04' })],
+  ['removeAssignment', 'lead', (a) => removeAssignment(mockDb, a, branchDeptId, assignmentId)],
+  ['listUpcomingAssignments', 'branch', (a) => listUpcomingAssignments(mockDb, a, branchDeptId)],
+];
+
+describe('department uniforms: cross-branch scoping', () => {
+  it.each(SCOPE_ENTRY_POINTS)(
+    '%s refuses a department in a branch the caller holds no grant over (%s guard)',
+    async (_name, guard, call) => {
+      setupSelectSequence([bdIn(FOREIGN_BRANCH)], []);
+      setupUpdate([{ id: outfitId }]);
+      setupDelete([]);
+      await expect(call(grantElsewhereAuth)).rejects.toThrow(
+        guard === 'branch' ? BRANCH_REFUSAL : LEAD_REFUSAL,
+      );
+    },
+  );
+
+  it("refuses a write on a department in the caller's OWN branch when the grant is elsewhere", async () => {
+    setupSelectSequence([bdIn(HOME_BRANCH)], []);
+    setupUpdate([{ id: outfitId }]);
+    await expect(
+      createOutfit(mockDb, grantElsewhereAuth, branchDeptId, {
+        name: 'Whites',
+        imageUrl: 'https://x/y.jpg',
+      }),
+    ).rejects.toThrow(LEAD_REFUSAL);
+  });
+
+  it("allows the branch the grant names, and still allows the department's own lead", async () => {
+    setupSelectSequence([bdIn(GRANTED_BRANCH)], []);
+    await expect(listOutfits(mockDb, grantElsewhereAuth, branchDeptId)).resolves.toBeDefined();
+
+    const leadInHome = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('department', branchDeptId, HOME_BRANCH)],
+    });
+    setupSelectSequence([{ ...bdIn(HOME_BRANCH), leadMemberId: leadInHome.memberId }], []);
+    await expect(
+      updateOutfit(mockDb, leadInHome, branchDeptId, outfitId, { name: 'X' }),
+    ).rejects.not.toThrow(LEAD_REFUSAL);
   });
 });
