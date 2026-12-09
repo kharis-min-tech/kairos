@@ -177,13 +177,19 @@ export default function MyDepartment() {
                     size="sm"
                   />
                 </View>
-                <Text style={styles.membershipMeta}>
-                  Joined {new Date(myMembership.joinDate).toLocaleDateString(undefined, {
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                  })}
-                </Text>
+                {/* A roster row is narrowed for peers, so `joinDate` is typed
+                    optional. Your OWN row always comes back whole, which is why
+                    this renders in practice — but the type is honest about rows
+                    in general, so guard rather than assert. */}
+                {myMembership.joinDate ? (
+                  <Text style={styles.membershipMeta}>
+                    Joined {new Date(myMembership.joinDate).toLocaleDateString(undefined, {
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </Text>
+                ) : null}
                 {myMembership.probationEndDate ? (
                   <View style={styles.probationRow}>
                     <Calendar color={c.gold} size={14} strokeWidth={1.5} />

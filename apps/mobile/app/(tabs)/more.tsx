@@ -18,6 +18,7 @@ import {
   CalendarClock,
   UserPlus,
   Handshake,
+  HeartHandshake,
   CheckSquare,
   Repeat,
   BarChart3,
@@ -58,24 +59,48 @@ export default function More() {
   const clearSession = useAuthStore((s) => s.clearSession);
   const caps = useCapabilities();
 
-  // Section-level gates. Leader tools surface for any grant that reads a
-  // sub-scope; admin-only surface for system admins + branch admins; reports
-  // surface for anyone with branch:read (system admin, branch admins, pastors).
-  // Plain members with no grants get a shorter More screen — no clickable
-  // dead-ends where the API 403s.
-  const hasAnyLeadership =
-    caps.systemRole === 'admin' ||
-    caps.grants.length > 0;
-  const canSeeAdminSection =
-    caps.systemRole === 'admin' ||
-    (user?.homeBranchId ? caps.has('branch:write', { kind: 'branch', id: user.homeBranchId }) : false);
+  // Section-level gates.
+  //
+  // `hasAnyLeadership` means "holds any grant at all", which is not the
+  // question any single destination asks. It drove four rows — Approvals,
+  // Follow-ups, Rota and Fellowship attendance — so a Membership Admin, a New
+  // Believers mentor and a Safeguarding Lead were each offered all four and
+  // reached an empty screen in every one. It now gates nothing on its own;
+  // each row below asks for what its own destination requires.
+  const branchScope = user?.homeBranchId
+    ? { kind: 'branch' as const, id: user.homeBranchId }
+    : null;
+  const canWriteBranch = !!branchScope && caps.has('branch:write', branchScope);
+  const canSeeAdminSection = caps.systemRole === 'admin' || canWriteBranch;
   // Mirrors the gate inside apps/mobile/app/members/index.tsx, which mirrors
   // the capabilities GET /api/members accepts. All three must agree: a row
   // that leads straight to a redirect is worse than no row.
   const canSeeDirectory = DIRECTORY_CAPABILITIES.some((cap) => caps.has(cap));
   const canSeeReports =
+    caps.systemRole === 'admin' || (!!branchScope && caps.has('branch:read', branchScope));
+  // Whoever can approve something. Mirrors what `listMyApprovals` actually
+  // resolves per grant: branch-wide signups need `signup:approve`, and the
+  // join-request queues need a fellowship or department grant. Holders of
+  // membership, gift-aid, safeguarding or new-believers grants can approve
+  // nothing, and used to be shown a permanent "All caught up".
+  const canApproveSomething =
     caps.systemRole === 'admin' ||
-    (user?.homeBranchId ? caps.has('branch:read', { kind: 'branch', id: user.homeBranchId }) : false);
+    caps.has('signup:approve') ||
+    caps.grants.some((g) => g.scope.kind === 'fellowship' || g.scope.kind === 'department');
+  // Taking a register is a fellowship-leader act, or a branch admin acting over
+  // one. Matches /rollcall, /rollcall/[id] and the API, which all require
+  // `fellowship:write`.
+  const canTakeRegister =
+    caps.systemRole === 'admin' || caps.grantsOf('FellowshipLeader').length > 0 || canWriteBranch;
+  // Lifted verbatim from app/concerns.tsx's own `canAccess`. This row was
+  // gated on `branch:write`, which matches NEITHER capability — so a Branch
+  // Data Admin saw it and was redirected, while the Safeguarding Lead and
+  // Safeguarding Head, the two roles the screen exists for, never saw the row
+  // at all. They hold `safeguarding:read` and not `branch:write`, by design:
+  // safeguarding is deliberately independent of branch leadership.
+  const canSeeConcerns =
+    !!branchScope &&
+    (caps.has('welfare:read', branchScope) || caps.has('safeguarding:read', branchScope));
   // New Believers team = mentors, teachers, or branch admins. Plain members
   // only see their own journey (already surfaced under "For you"), not the
   // full pipeline or the sessions scheduling surface.
@@ -127,11 +152,15 @@ export default function More() {
             the previous grouping — only the grouping moved. */}
 
         <Section label="For you">
-          <NavRow
-            icon={Bell}
-            label="Notifications"
-            onPress={() => router.push('/notifications')}
-          />
+          {/* "Notifications" is hidden until it has something to show.
+              Nothing is wired into `/notifications` yet, so the row led to an
+              empty screen — a dead end of exactly the kind this nav was just
+              audited for, and one we put there ourselves.
+
+              The screen and its route stay; only the way in is withheld.
+              "Notification preferences" under Settings is a different thing
+              and works, so it remains. Restore this row in the same change
+              that gives it something to list. */}
           <NavRow
             icon={Calendar}
             label="My attendance"
@@ -158,6 +187,15 @@ export default function More() {
             label="My form submissions"
             onPress={() => router.push('/my-form-submissions')}
           />
+          {/* Donor-facing and gated on nothing but being signed in, like the
+              rest of this cluster. The Gift Aid ADMIN surface (register,
+              matching, HMRC export) stays on web — it is desk work with a CSV
+              export at the end of it. */}
+          <NavRow
+            icon={HeartHandshake}
+            label="Gift Aid"
+            onPress={() => router.push('/gift-aid' as never)}
+          />
         </Section>
 
         <Section label="People">
@@ -167,27 +205,25 @@ export default function More() {
             show={canSeeDirectory}
             onPress={() => router.push('/members')}
           />
-          {hasAnyLeadership ? (
-            <NavRow
-              icon={CheckSquare}
-              label="Approvals"
-              onPress={() => router.push('/approvals')}
-            />
-          ) : null}
-          {hasAnyLeadership ? (
-            <NavRow
-              icon={Handshake}
-              label="Follow-ups"
-              onPress={() => router.push('/follow-ups')}
-            />
-          ) : null}
-          {canSeeAdminSection ? (
-            <NavRow
-              icon={ShieldAlert}
-              label="Concerns"
-              onPress={() => router.push('/concerns' as never)}
-            />
-          ) : null}
+          <NavRow
+            icon={CheckSquare}
+            label="Approvals"
+            show={canApproveSomething}
+            onPress={() => router.push('/approvals')}
+          />
+          {/* Personal inbox for everyone; the branch-wide queues inside are
+              gated on branch:write by the screen itself. */}
+          <NavRow
+            icon={Handshake}
+            label="Follow-ups"
+            onPress={() => router.push('/follow-ups')}
+          />
+          <NavRow
+            icon={ShieldAlert}
+            label="Concerns"
+            show={canSeeConcerns}
+            onPress={() => router.push('/concerns' as never)}
+          />
           {/* Membership classes are church-wide, so this is open to every
               member: they browse cohorts, join the interest pool and track
               their own progress. Enrolment is not self-service — an admin
@@ -198,20 +234,21 @@ export default function More() {
             label="Membership classes"
             onPress={() => router.push('/membership' as never)}
           />
-          {canSeeNewBelieversTeam ? (
-            <NavRow
-              icon={Sparkles}
-              label="New Believers pipeline"
-              onPress={() => router.push('/new-believers')}
-            />
-          ) : null}
-          {canSeeNewBelieversTeam ? (
-            <NavRow
-              icon={CalendarClock}
-              label="New Believers sessions"
-              onPress={() => router.push('/new-believers/sessions' as never)}
-            />
-          ) : null}
+          <NavRow
+            icon={Sparkles}
+            label="New Believers pipeline"
+            show={canSeeNewBelieversTeam}
+            onPress={() => router.push('/new-believers')}
+          />
+          {/* Scheduling sessions is a branch-admin act — the screen's own
+              gate is branch:write. Mentors and teachers get the pipeline row
+              above, not this one. */}
+          <NavRow
+            icon={CalendarClock}
+            label="New Believers sessions"
+            show={canSeeAdminSection}
+            onPress={() => router.push('/new-believers/sessions' as never)}
+          />
           <NavRow icon={Handshake} label="Souls" onPress={() => router.push('/souls')} />
           <NavRow
             icon={UserPlus}
@@ -244,39 +281,41 @@ export default function More() {
             label="Departments"
             onPress={() => router.push('/departments')}
           />
-          {hasAnyLeadership ? (
-            <NavRow icon={Repeat} label="Rota" onPress={() => router.push('/rota')} />
-          ) : null}
+          {/* `/rota` is api.me.rota() — the caller's OWN serving duties. It was
+              gated on holding a grant, so a rostered department member could
+              not see their own duty while a Gift Aid Admin, who serves on
+              nothing, could. */}
+          <NavRow icon={Repeat} label="Rota" onPress={() => router.push('/rota')} />
         </Section>
 
         <Section label="Services">
-          {canSeeReports ? (
-            <NavRow
-              icon={BarChart3}
-              label="Services"
-              onPress={() => router.push('/attendance' as never)}
-            />
-          ) : null}
-          {canSeeAdminSection ? (
-            <NavRow
-              icon={ClipboardList}
-              label="Check-in desk"
-              onPress={() => router.push('/admin/checkin')}
-            />
-          ) : null}
-          {hasAnyLeadership ? (
-            <NavRow
-              icon={ClipboardList}
-              label="Fellowship attendance"
-              onPress={() => router.push('/rollcall')}
-            />
-          ) : null}
+          <NavRow
+            icon={BarChart3}
+            label="Services"
+            show={canSeeReports}
+            onPress={() => router.push('/attendance' as never)}
+          />
+          <NavRow
+            icon={ClipboardList}
+            label="Check-in desk"
+            show={canSeeAdminSection}
+            onPress={() => router.push('/admin/checkin')}
+          />
+          <NavRow
+            icon={ClipboardList}
+            label="Fellowship attendance"
+            show={canTakeRegister}
+            onPress={() => router.push('/rollcall')}
+          />
         </Section>
 
         <Section label="Insights">
-          {canSeeReports ? (
-            <NavRow icon={PieChart} label="Reports" onPress={() => router.push('/reports')} />
-          ) : null}
+          <NavRow
+            icon={PieChart}
+            label="Reports"
+            show={canSeeReports}
+            onPress={() => router.push('/reports')}
+          />
           <NavRow
             icon={PieChart}
             label="Souls dashboard"
@@ -285,16 +324,18 @@ export default function More() {
         </Section>
 
         <Section label="Organisation">
-          {canSeeAdminSection ? (
-            <NavRow
-              icon={Building2}
-              label="Branch settings"
-              onPress={() => router.push('/branches')}
-            />
-          ) : null}
-          {caps.systemRole === 'admin' ? (
-            <NavRow icon={Map} label="Regions" onPress={() => router.push('/regions')} />
-          ) : null}
+          <NavRow
+            icon={Building2}
+            label="Branch settings"
+            show={canSeeAdminSection}
+            onPress={() => router.push('/branches')}
+          />
+          <NavRow
+            icon={Map}
+            label="Regions"
+            show={caps.systemRole === 'admin'}
+            onPress={() => router.push('/regions')}
+          />
         </Section>
 
         <Section label="Settings">
@@ -373,7 +414,26 @@ function Section({
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const [open, setOpen] = useState(defaultOpen);
-  const visible = React.Children.toArray(children);
+
+  // Count the rows that will actually RENDER, not the elements passed in.
+  //
+  // `React.Children.toArray` drops `null`, which is why the original
+  // `{cond ? <NavRow/> : null}` form let a fully gated-out cluster disappear.
+  // The declarative `show={cond}` form is better in every other way — a gate
+  // on the row cannot be forgotten the way one wrapped around it can — but it
+  // changes this: `<NavRow show={false} />` is still a child element, and
+  // NavRow only returns null once it renders, deeper down. So the length check
+  // saw rows that were never going to appear.
+  //
+  // Caught on an emulator, as a plain member: "Services 3" and
+  // "Organisation 2" headers that expanded to nothing. Neither the capability
+  // logic nor the row-level tests were wrong — only this count, which no test
+  // was looking at.
+  const visible = React.Children.toArray(children).filter(
+    (child) =>
+      !React.isValidElement(child) ||
+      (child.props as { show?: boolean }).show !== false,
+  );
   if (visible.length === 0) return null;
   return (
     <View style={styles.group}>
@@ -420,7 +480,16 @@ function NavRow({
   const c = useColors();
   if (!show) return null;
   return (
-    <Pressable onPress={onPress} style={styles.row}>
+    <Pressable
+      onPress={onPress}
+      style={styles.row}
+      accessibilityRole="button"
+      // Rows are addressed by testID in the persona tests, not by their text:
+      // "Services" is both a cluster heading and a row inside it, so a text
+      // query cannot tell the heading from the row and a plain member read as
+      // though they could see the leadership row.
+      testID={`nav-row-${label}`}
+    >
       <View style={styles.rowIcon}>
         <Icon color={c.inkFaded} size={18} strokeWidth={1.5} />
       </View>

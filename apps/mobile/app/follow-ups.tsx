@@ -10,7 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   ChevronLeft,
@@ -155,7 +155,27 @@ export default function FollowUps() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>('todo');
+  // Honour the `?queue=` the home screen has been sending all along.
+  //
+  // `openTask` pushes `/follow-ups?queue=due` and
+  // `/follow-ups?queue=first-timers`, and this screen never read the
+  // parameter — it always opened on 'todo'. A dead parameter is worse than
+  // none: somebody wrote the intent, the call sites look correct, and the
+  // behaviour silently ignores them.
+  //
+  // `due` is the personal to-do queue; the other two are branch queues that
+  // only render for branch:write, so a requested tab the caller cannot see
+  // falls back rather than opening a tab that is not there.
+  const params = useLocalSearchParams<{ queue?: string }>();
+  const requestedTab: Tab | null =
+    params.queue === 'due'
+      ? 'todo'
+      : params.queue === 'first-timers'
+        ? 'first-timers'
+        : params.queue === 'no-group'
+          ? 'no-group'
+          : null;
+  const [tab, setTab] = useState<Tab>(requestedTab ?? 'todo');
   const [filter, setFilter] = useState<FilterKind>('all');
 
   const inbox = useQuery({

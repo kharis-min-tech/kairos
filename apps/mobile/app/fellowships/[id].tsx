@@ -496,8 +496,11 @@ export default function FellowshipDetail() {
                   <Users color={c.primary} size={14} strokeWidth={1.5} />
                 </View>
                 <Text style={styles.sectionTitle}>Members</Text>
+                {/* True size from the detail endpoint, not the roster length —
+                    the roster is empty both when a fellowship has nobody in it
+                    and when the caller may not see who is in it. */}
                 <Badge
-                  label={String(members.data?.length ?? 0)}
+                  label={String(f.memberCount ?? members.data?.length ?? 0)}
                   variant="neutral"
                   size="sm"
                 />
@@ -512,7 +515,13 @@ export default function FellowshipDetail() {
                   </Pressable>
                 ) : null}
               </View>
-              {members.isLoading ? (
+              {f.rosterAccess === 'none' ? (
+                <Text style={styles.emptyLine}>
+                  {f.memberCount === 1
+                    ? 'One member belongs to this fellowship. The list is visible once you join.'
+                    : `${f.memberCount ?? 0} members belong to this fellowship. The list is visible once you join.`}
+                </Text>
+              ) : members.isLoading ? (
                 <ActivityIndicator color={c.primary} style={{ marginTop: spacing.sm }} />
               ) : (members.data ?? []).length === 0 ? (
                 <Text style={styles.emptyLine}>No members recorded yet.</Text>
