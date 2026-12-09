@@ -91,7 +91,7 @@ describe('resetMemberMfa', () => {
    * legitimate. Stripping a second factor is exactly what an attacker who had
    * taken over an admin account would do before taking over a leader's.
    */
-  it('tells the member, naming who did it', async () => {
+  it('tells the member, without naming who did it', async () => {
     selectSequence(target, actor);
 
     await resetMemberMfa(mockDb, admin, 'm-1');
@@ -100,16 +100,37 @@ describe('resetMemberMfa', () => {
     const [, call] = dispatchNotification.mock.calls[0]!;
     expect(call.eventType).toBe(NotificationEventType.SecurityMfaReset);
     expect(call.recipientMemberIds).toEqual(['m-1']);
-    expect(call.payload.resetByName).toBe('Grace Hopper');
   });
 
-  it('still names the actor as somebody when their row cannot be read', async () => {
-    selectSequence(target, []);
+  /**
+   * This test used to assert the opposite — that the mail named "Grace
+   * Hopper" — and the one below it asserted a null fallback when the actor's
+   * row could not be read.
+   *
+   * Removing someone's second factor, granting a role and revoking one are
+   * administration. Naming the person who did it turns an administrative
+   * decision into a personal one and hands the recipient a colleague to take
+   * it up with. The escalation route in the mail is "contact your branch
+   * administrator" — a role, which reaches somebody who can read the audit
+   * log. A name is not needed to follow it.
+   *
+   * The actor is NOT lost: the audit row written by `resetMemberMfa` carries
+   * `auth.memberId`, and the test below covers it. This governs only what the
+   * affected member is told.
+   *
+   * Asserted as an absent key rather than a null, because the field is gone
+   * from the payload type entirely — a null would mean somebody had kept the
+   * field and chosen not to fill it, which is a weaker guarantee.
+   */
+  it('does not carry the actor to the member at all', async () => {
+    selectSequence(target, actor);
 
     await resetMemberMfa(mockDb, admin, 'm-1');
 
     const [, call] = dispatchNotification.mock.calls[0]!;
-    expect(call.payload.resetByName).toBeNull();
+    expect(call.payload).not.toHaveProperty('resetByName');
+    expect(JSON.stringify(call.payload)).not.toContain('Grace');
+    expect(JSON.stringify(call.payload)).not.toContain('Hopper');
   });
 
   /**
