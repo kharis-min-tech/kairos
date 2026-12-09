@@ -26,10 +26,29 @@ export async function resolveLeaderScopeMemberIds(
   auth: AuthContext,
   branchId: string,
 ): Promise<string[] | null> {
-  if (authHasCapability(auth, 'branch:read')) return null;
+  // Scoped to the branch being reported on. Scope-less, this returned `null`
+  // — meaning "no narrowing, show the whole branch" — to anyone holding
+  // `branch:read` over ANY branch, including for a branch they hold nothing
+  // over.
+  //
+  // Observable ONLY for a dual-grant caller, which is why a test written the
+  // obvious way passes before and after: a single-grant Branch Data Admin
+  // falls through to the next check, holds no group capability, and gets
+  // `null` from there instead. The caller this changes is a department lead
+  // in branch X who also holds Branch Data Admin over branch Y, asking for a
+  // report on X: they used to get X branch-wide, and now get their own
+  // groups within X.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return null;
   // Plain members (no leadership cap) don't get auto-narrowed — they read
   // their branch's summary as-is. Only callers holding fellowship/department
   // read need narrowing because they'd otherwise see branch-wide data.
+  //
+  // NOTE, deliberately left alone: this unconditional `null` is the deeper
+  // question. It hands a branch-wide report to a caller with no branch grant
+  // at all, which is either correct (a branch's attendance summary is not
+  // secret from the branch) or the real defect here. That is a church-process
+  // call, not a code one, and narrowing it would change what every ordinary
+  // member sees on /reports. Flagged, not changed.
   if (!authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
     return null;
   }

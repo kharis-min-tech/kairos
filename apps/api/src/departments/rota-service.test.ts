@@ -701,3 +701,26 @@ describe('department rotas: cross-branch scoping', () => {
     ).resolves.toBeDefined();
   });
 });
+
+// ── Group B: getRotaStats scoped to the department's own branch ────────────
+//
+// `enforceBranchScope` above it already refuses a department in a branch the
+// caller cannot read, so what scoping this adds is the caller's OWN branch: a
+// grant over somewhere else used to open the rota stats of a department at
+// home that they lead nothing in.
+
+describe('getRotaStats: a grant held elsewhere is not branch authority at home', () => {
+  it('refuses a department in the caller\'s own branch', async () => {
+    setupSelectSequence([bdIn(HOME_BRANCH)], []);
+    await expect(
+      getRotaStats(mockDb, grantElsewhereAuth, branchDeptId, {}),
+    ).rejects.toThrow('Only the department lead/deputy or branch admin can view this');
+  });
+
+  it('allows a department in the branch the grant names', async () => {
+    setupSelectSequence([bdIn(GRANTED_BRANCH)], []);
+    await expect(
+      getRotaStats(mockDb, grantElsewhereAuth, branchDeptId, {}),
+    ).resolves.toBeDefined();
+  });
+});

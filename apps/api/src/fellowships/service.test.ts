@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
-import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
+import { boundValues, grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3c: stub the leader-grant sync so service tests don't need to
@@ -123,6 +123,7 @@ import {
   getMeetingAttendance,
   getAttendanceSummary,
   getFellowshipStats,
+  resolveFellowshipRosterAccess,
   createJoinRequest,
   listJoinRequests,
   listMyJoinRequests,
@@ -958,5 +959,98 @@ describe('fellowships: a branch-tier write is checked against the branch it targ
       updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, { branchId: FOREIGN_BRANCH }),
     ).rejects.toThrow('You can only move a fellowship into a branch you administer');
     expect(mockDb.update).not.toHaveBeenCalled();
+  });
+});
+
+// ── Group B: read widening ─────────────────────────────────────────────────
+//
+// `listFellowships` asked "may I read any branch?" and then answered a
+// different question: it dropped the branch filter entirely, so one branch's
+// Data Admin saw every fellowship in the church, and honoured `?branchId=` for
+// a branch they held nothing over. The question a list has to ask is "WHICH
+// branches may I see", and the answer is a set.
+//
+// The set is `branchIdsVisibleFor`, not `branchIdsWithCapability`: this is a
+// directory members browse to find somewhere to join, so a grant has to ADD
+// branches without taking the caller's own away.
+
+/** The condition the Nth `db.select(...)` of a call was handed. */
+function whereArgOfSelect(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
+
+describe('listFellowships: binds a branch set, not every branch', () => {
+  it('binds the granted branch AND the caller\'s own, and nothing else', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(FOREIGN_BRANCH);
+  });
+
+  it('refuses an explicit branchId the caller holds no grant over', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listFellowships(mockDb, grantElsewhereAuth, {
+        page: 1,
+        limit: 20,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).rejects.toThrow('You can only access fellowships in your branch');
+  });
+
+  it('honours an explicit branchId inside the set', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, grantElsewhereAuth, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('still binds no branch at all for a platform admin', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, adminAuth, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).not.toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+});
+
+describe('fellowship reads scoped to the fellowship\'s own branch', () => {
+  it('resolveFellowshipRosterAccess gives a grant held elsewhere no roster', async () => {
+    // Names, phone numbers and membership status. Scope-less, a grant over one
+    // branch opened every roster in the church.
+    setupSelect([]);
+    await expect(
+      resolveFellowshipRosterAccess(mockDb, grantElsewhereAuth, {
+        id: fellowshipId,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).resolves.toBe('none');
+  });
+
+  it('resolveFellowshipRosterAccess gives the granted branch the full roster', async () => {
+    await expect(
+      resolveFellowshipRosterAccess(mockDb, grantElsewhereAuth, {
+        id: fellowshipId,
+        branchId: GRANTED_BRANCH,
+      }),
+    ).resolves.toBe('full');
+  });
+
+  it('getFellowshipStats refuses a fellowship in the caller\'s own branch', async () => {
+    setupSelect([fellowshipIn(HOME_BRANCH)]);
+    await expect(
+      getFellowshipStats(mockDb, grantElsewhereAuth, fellowshipId),
+    ).rejects.toThrow('Only the fellowship lead/co-lead or branch admin can view this');
   });
 });

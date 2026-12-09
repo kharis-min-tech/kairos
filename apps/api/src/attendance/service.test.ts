@@ -134,6 +134,7 @@ import {
   listAttendance,
   getMissingMembers,
   getAttendanceByBranch,
+  getAttendanceTrends,
   getAttendanceSummary,
   canRecordAttendance,
   getCohortDiff,
@@ -1364,5 +1365,43 @@ describe('the unverified self-check-in path', () => {
     await expect(
       selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, secret),
     ).rejects.toMatchObject({ statusCode: 403 });
+  });
+});
+
+// ── Group B, downstream: an empty leader scope must short-circuit ──────────
+//
+// `resolveLeaderScopeMemberIds` answers in two shapes — `null` for "no
+// narrowing" and `[]` for "the scope resolved and contains nobody". Reading
+// `[]` as "no filter" would turn "this leader leads nobody" into "this leader
+// sees the whole branch", which is the same class of mistake as the
+// scope-less capability check. Nine call sites compose that value; this proves
+// the shape survives at one of them rather than asserting it nine times.
+
+describe('getAttendanceTrends: a leader who leads nobody gets nothing, not everything', () => {
+  it('returns an empty trend without running the branch-wide query', async () => {
+    const leaderLeadingNothing = {
+      memberId: '000-leads-nothing',
+      email: 'l@x',
+      systemRole: 'member' as const,
+      branchId,
+      branchSystemAdminBranchIds: [],
+      branchDataAdminBranchIds: [],
+      grants: [
+        {
+          role: FunctionalRole.FellowshipLeader,
+          scope: { kind: 'fellowship' as const, id: '880e8400-0000-0000-0000-00000000ffff' },
+          branchId,
+        },
+      ],
+    };
+    // No led fellowships, no led departments -> the scope resolves to [].
+    setupSelectSequence([], []);
+    const result = await getAttendanceTrends(mockDb, leaderLeadingNothing, {
+      branchId,
+      weeks: 4,
+    });
+    expect(result).toEqual([]);
+    // Two selects for the leadership lookup and no third for the trend itself.
+    expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(2);
   });
 });

@@ -1,4 +1,4 @@
-import { eq, and, or, count, sql, exists, gte, desc } from 'drizzle-orm';
+import { eq, and, or, count, sql, exists, gte, desc, inArray } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
 import {
@@ -25,7 +25,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncFellowshipLeaderGrants } from '../lib/role-sync';
-import { authHasAnyCapability } from '../lib/grants';
+import { authHasAnyCapability, branchIdsVisibleFor } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -106,9 +106,23 @@ export async function listFellowships(
 ) {
   const conditions = [eq(fellowships.isActive, true)];
 
-  if (authHasCapability(auth, 'branch:read')) {
+  // Which branches may I see, not may I see this one — so the answer is a
+  // set. Scope-less, `authHasCapability(auth, 'branch:read')` showed every
+  // fellowship in the church to anyone who administered one branch, and
+  // honoured `?branchId=` for a branch they held nothing over.
+  //
+  // `branchIdsVisibleFor` rather than `branchIdsWithCapability`: this is a
+  // directory members browse to find a fellowship to join, so a grant has to
+  // add branches without taking the caller's own away.
+  const visible = branchIdsVisibleFor(auth, 'branch:read');
+  if (visible === 'all' || visible.length > 1) {
     if (query.branchId) {
+      if (visible !== 'all' && !visible.includes(query.branchId)) {
+        throw new ForbiddenError('You can only access fellowships in your branch');
+      }
       conditions.push(eq(fellowships.branchId, query.branchId));
+    } else if (visible !== 'all') {
+      conditions.push(inArray(fellowships.branchId, visible));
     }
   } else if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
     // Leaders see only fellowships they lead or co-lead, scoped to their branch.
@@ -432,10 +446,13 @@ export type RosterAccess = 'full' | 'peer' | 'none';
 export async function resolveFellowshipRosterAccess(
   db: Database,
   auth: AuthContext,
-  fellowship: { id: string },
+  fellowship: { id: string; branchId: string },
 ): Promise<RosterAccess> {
+  // `branch:read` scoped to THIS fellowship's branch. Scope-less, a grant
+  // over one branch opened every roster in the church — names, phone
+  // numbers, membership status.
   if (
-    authHasCapability(auth, 'branch:read') ||
+    authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId }) ||
     authHasCapability(auth, 'fellowship:read', { kind: 'fellowship', id: fellowship.id })
   ) {
     return 'full';
@@ -773,7 +790,7 @@ export async function getFellowshipStats(
   const isLeadOrCo =
     fellowship.leaderId === auth.memberId || fellowship.coLeaderId === auth.memberId;
   if (
-    !authHasCapability(auth, 'branch:read') &&
+    !authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId }) &&
     !isLeadOrCo
   ) {
     throw new ForbiddenError('Only the fellowship lead/co-lead or branch admin can view this');
