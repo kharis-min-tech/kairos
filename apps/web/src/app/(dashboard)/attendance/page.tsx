@@ -4,7 +4,12 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Plus, CalendarDays } from 'lucide-react';
 import { Button, Card, CardContent, CustomSelect } from '@kairos/ui';
-import { DateSelect } from '@/components/date-select';
+import {
+  DateFilterCalendar,
+  useDateFilter,
+  localDay,
+  monthWindow,
+} from '@/components/date-filter-calendar';
 import { useServices, useCanRecordAttendance } from '@/hooks/use-attendance';
 import { formatShortDate } from '@kairos/core';
 import { ServiceType } from '@kairos/types';
@@ -21,19 +26,34 @@ export default function AttendanceServicesPage() {
   const { data: canRecordResult } = useCanRecordAttendance();
   const canRecord = !!canRecordResult?.canRecord;
   const [type, setType] = useState<string>('');
-  const [dateFrom, setDateFrom] = useState<string>('');
-  const [dateTo, setDateTo] = useState<string>('');
+  /**
+   * The calendar IS the date filter here, so it also decides what is
+   * fetched. The two From/To fields it replaced did the same job twice: you
+   * set a window in them and then picked a day out of it, which is one
+   * control too many for "show me last Sunday".
+   */
+  const [month, setMonth] = useState(() => new Date());
+  const window = monthWindow(month);
 
   const params: ServiceListParams = {
     page: 1,
-    limit: 50,
+    limit: 100,
     type: (type || undefined) as ServiceType | undefined,
-    dateFrom: dateFrom || undefined,
-    dateTo: dateTo || undefined,
+    // Local days to instants: the register is kept in the church's day, not
+    // in UTC, and `new Date('2026-10-01')` would be an hour out in summer.
+    dateFrom: new Date(`${window.from}T00:00:00`).toISOString(),
+    dateTo: new Date(`${window.to}T23:59:59`).toISOString(),
   };
 
   const { data, isLoading, isError, error } = useServices(params);
   const services = data?.data ?? [];
+
+  // Narrows what the From/To fields already fetched. The two work together:
+  // the fields set the window, the calendar picks a day out of it.
+  const dateFilter = useDateFilter(services, (svc) => localDay(svc.serviceDate), {
+    month,
+    setMonth,
+  });
 
   return (
     <div className="space-y-6">
@@ -56,28 +76,22 @@ export default function AttendanceServicesPage() {
         )}
       </div>
 
+      <DateFilterCalendar
+        state={dateFilter}
+        label="Filter services by date"
+        noun="services"
+      />
+
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-40">
           <label className="mb-1 block text-xs font-medium text-muted-foreground">Type</label>
           <CustomSelect value={type} onValueChange={setType} options={TYPE_OPTIONS} />
         </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">From</label>
-          <DateSelect variant="pill" value={dateFrom} onChange={setDateFrom} placeholder="Any" />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">To</label>
-          <DateSelect variant="pill" value={dateTo} onChange={setDateTo} placeholder="Any" />
-        </div>
-        {(type || dateFrom || dateTo) && (
+        {type && (
           <button
             type="button"
-            onClick={() => {
-              setType('');
-              setDateFrom('');
-              setDateTo('');
-            }}
+            onClick={() => setType('')}
             className="text-sm text-muted-foreground hover:text-foreground"
           >
             Clear
@@ -96,7 +110,7 @@ export default function AttendanceServicesPage() {
         <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
           {error instanceof Error ? error.message : 'Could not load services.'}
         </div>
-      ) : services.length === 0 ? (
+      ) : dateFilter.filtered.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
             <CalendarDays className="h-10 w-10 text-muted-foreground" />
@@ -117,7 +131,7 @@ export default function AttendanceServicesPage() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {services.map((s) => (
+          {dateFilter.filtered.map((s) => (
             <Link key={s.id} href={`/attendance/${s.id}`} className="block">
               <Card className="transition-colors hover:bg-foreground/[0.02]">
                 <CardContent className="flex items-center justify-between gap-4 py-4">

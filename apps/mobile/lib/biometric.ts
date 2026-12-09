@@ -1,4 +1,19 @@
 import * as LocalAuthentication from 'expo-local-authentication';
+// `expo-secure-store` DIRECTLY, and deliberately not `@/lib/secure-store`.
+//
+// That shim exists so the app can be opened in a browser, and its web branch
+// stores in `localStorage`. This file seals REFRESH TOKENS behind
+// `requireAuthentication` and `WHEN_PASSCODE_SET_THIS_DEVICE_ONLY` — two
+// guarantees `localStorage` cannot make and would not report failing to
+// make. Moving this import to the shim would silently downgrade the most
+// sensitive thing the app stores.
+//
+// On web these calls fail with a missing-native-module error, which is the
+// correct outcome: biometric sign-in does not exist in a browser, and the
+// shim now throws on `requireAuthentication` rather than accept it, so a
+// future "just point it at the shim" lands as a loud failure instead of a
+// quiet one. If biometrics ever needs a web story it starts with an httpOnly
+// cookie on the API, not with this import.
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 

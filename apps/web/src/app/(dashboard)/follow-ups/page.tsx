@@ -8,6 +8,11 @@ import type { FollowupQueueRow } from '@kairos/types';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useFirstTimerQueue, useNoGroupQueue, useDueFollowups } from '@/hooks/use-followups';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@kairos/ui';
+import {
+  DateFilterCalendar,
+  useDateFilter,
+  localDay,
+} from '@/components/date-filter-calendar';
 
 /**
  * The follow-up surface for people who belong to no group.
@@ -50,6 +55,26 @@ export default function FollowUpsPage() {
   const noGroup = useNoGroupQueue();
   const due = useDueFollowups();
 
+  /**
+   * One filter over all three queues, not one calendar each.
+   *
+   * Each queue dates its rows differently — a first-timer by when they
+   * appeared, a due follow-up by when the next contact is owed — so the
+   * calendar reads whichever queue is open and dots the days in THAT queue.
+   * Switching tab re-dots the same control rather than swapping it for
+   * another, which is what makes it a filter rather than a fourth view.
+   */
+  const firstTimersFilter = useDateFilter(firstTimers.data ?? [], (r) => localDay(r.since));
+  const noGroupFilter = useDateFilter(noGroup.data ?? [], (r) => localDay(r.since));
+  const dueFilter = useDateFilter(due.data ?? [], (r) => localDay(r.nextFollowUpDate));
+
+  const active =
+    queue === 'first-timers'
+      ? { state: firstTimersFilter, noun: 'first-timers' }
+      : queue === 'no-group'
+        ? { state: noGroupFilter, noun: 'people' }
+        : { state: dueFilter, noun: 'follow-ups' };
+
   if (!canSeeQueues) return null;
 
   return (
@@ -61,6 +86,13 @@ export default function FollowUpsPage() {
           follow-ups live on each fellowship and department page.
         </p>
       </div>
+
+      <DateFilterCalendar
+        key={queue}
+        state={active.state as never}
+        label="Filter follow-ups by date"
+        noun={active.noun}
+      />
 
       <Tabs
         value={queue}
@@ -79,7 +111,7 @@ export default function FollowUpsPage() {
 
         <TabsContent value="first-timers">
           <QueueList
-            rows={firstTimers.data ?? []}
+            rows={firstTimersFilter.filtered}
             isLoading={firstTimers.isLoading}
             emptyText="No first-timers waiting on a first visit."
             showInviter
@@ -88,7 +120,7 @@ export default function FollowUpsPage() {
 
         <TabsContent value="no-group">
           <QueueList
-            rows={noGroup.data ?? []}
+            rows={noGroupFilter.filtered}
             isLoading={noGroup.isLoading}
             emptyText="Everyone in this branch belongs to a fellowship or department."
           />
@@ -97,12 +129,12 @@ export default function FollowUpsPage() {
         <TabsContent value="due">
           {due.isLoading ? (
             <Skeleton />
-          ) : (due.data ?? []).length === 0 ? (
+          ) : dueFilter.filtered.length === 0 ? (
             <Empty text="Nothing due." />
           ) : (
             <div className="rounded-lg border border-primary/20 bg-card shadow-ambient">
               <div className="divide-y divide-border">
-                {(due.data ?? []).map((row) => (
+                {dueFilter.filtered.map((row) => (
                   <Link
                     key={row.id}
                     href={`/members/${row.memberId}`}

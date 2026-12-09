@@ -61,7 +61,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hasMembershipAdmin = false;
   cohorts = [cohort];
-  mine = { enrollment: null, readiness: null, interest: null, confirmedAt: null };
+  mine = { enrollment: null, endedEnrollment: null, readiness: null, interest: null, confirmedAt: null };
 });
 
 describe('MembershipPage', () => {
@@ -170,6 +170,102 @@ describe('MembershipPage', () => {
     expect(screen.getByText(/You are a confirmed Member/)).toBeInTheDocument();
     // Already a Member, so nothing to join.
     expect(screen.queryByRole('button', { name: /join the list/i })).not.toBeInTheDocument();
+  });
+
+  // ── An enrolment that has ended ─────────────────────────
+  //
+  // The bug these cover: `me` used to return the member's latest enrolment
+  // of ANY status in `enrollment`, and this component reads that field as
+  // "the class you are in". A member her admin had removed kept seeing
+  // "Your progress in <cohort> — In progress" with the unmet requirements
+  // listed underneath. An ended enrolment now arrives as `endedEnrollment`,
+  // which is a different field carrying no readiness.
+
+  it('does NOT show a progress card once the member has been removed', () => {
+    mine = {
+      enrollment: null,
+      endedEnrollment: {
+        cohortId: 'c1',
+        cohortName: 'Autumn 2026',
+        status: 'withdrawn',
+        withdrawnReason: 'stopped_attending',
+        endedAt: '2026-12-07',
+      },
+      readiness: null,
+      interest: null,
+      confirmedAt: null,
+    };
+    render(<MembershipPage />);
+
+    expect(screen.queryByText(/In progress/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your progress in/)).not.toBeInTheDocument();
+  });
+
+  it('says the member is no longer in the class rather than going silent', () => {
+    mine = {
+      enrollment: null,
+      endedEnrollment: {
+        cohortId: 'c1',
+        cohortName: 'Autumn 2026',
+        status: 'withdrawn',
+        withdrawnReason: 'stopped_attending',
+        endedAt: '2026-12-07',
+      },
+      readiness: null,
+      interest: null,
+      confirmedAt: null,
+    };
+    render(<MembershipPage />);
+
+    // Named, so she knows which class and can tell it is not a glitch.
+    expect(screen.getByText(/You are no longer in Autumn 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Speak to a membership admin/)).toBeInTheDocument();
+  });
+
+  it('tells a deferred member they were moved, and does not ask them to rejoin', () => {
+    mine = {
+      enrollment: null,
+      endedEnrollment: {
+        cohortId: 'c1',
+        cohortName: 'Autumn 2026',
+        status: 'deferred',
+        withdrawnReason: 'deferred_to_next',
+        endedAt: '2026-12-07',
+      },
+      readiness: null,
+      interest: null,
+      confirmedAt: null,
+    };
+    render(<MembershipPage />);
+
+    expect(screen.getByText(/moved to a later class/i)).toBeInTheDocument();
+    // An admin is already placing them; a join button would be the wrong act.
+    expect(screen.queryByRole('button', { name: /join the list/i })).not.toBeInTheDocument();
+  });
+
+  it('prefers a live place on the list over an enrolment that ended earlier', () => {
+    mine = {
+      enrollment: null,
+      endedEnrollment: {
+        cohortId: 'c1',
+        cohortName: 'Autumn 2026',
+        status: 'withdrawn',
+        withdrawnReason: 'stopped_attending',
+        endedAt: '2026-11-01',
+      },
+      readiness: null,
+      interest: {
+        status: 'waiting',
+        expressedAt: '2026-11-20',
+        expiresAt: '2027-05-19',
+      },
+      confirmedAt: null,
+    };
+    render(<MembershipPage />);
+
+    // Waiting for the next intake is the more current fact about her.
+    expect(screen.getByText(/You are on the list for the next class/)).toBeInTheDocument();
+    expect(screen.queryByText(/You are no longer in/)).not.toBeInTheDocument();
   });
 
   it('renders an empty state to a membership admin when there are no cohorts', () => {

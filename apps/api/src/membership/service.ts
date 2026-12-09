@@ -15,14 +15,18 @@ import {
 } from '@kairos/database';
 import type {
   AuthContext,
+  MembershipEndedEnrollmentStatus,
   MembershipGraduationReadiness,
   MembershipSessionNumber,
+  MembershipWithdrawnReason,
 } from '@kairos/types';
 import {
   CHURCH_SCOPE,
+  LIVE_ENROLLMENT_STATUS,
   MEMBERSHIP_INTEREST_WINDOW_DAYS,
   NotificationEventType,
   evaluateGraduationReadiness,
+  isLiveEnrollment,
 } from '@kairos/types';
 import { NotFoundError, ForbiddenError, ConflictError, ValidationError } from '@kairos/utils';
 import { logger } from '@kairos/utils';
@@ -264,7 +268,7 @@ export async function archiveCohort(db: Database, auth: AuthContext, cohortId: s
     .where(
       and(
         eq(membershipEnrollments.cohortId, cohortId),
-        eq(membershipEnrollments.status, 'enrolled'),
+        eq(membershipEnrollments.status, LIVE_ENROLLMENT_STATUS),
       ),
     );
   if (openCount > 0) {
@@ -383,7 +387,7 @@ export async function expressInterest(
     .where(
       and(
         eq(membershipEnrollments.memberId, auth.memberId),
-        eq(membershipEnrollments.status, 'enrolled'),
+        eq(membershipEnrollments.status, LIVE_ENROLLMENT_STATUS),
       ),
     )
     .limit(1);
@@ -869,7 +873,7 @@ export async function admitMembers(
     .where(
       and(
         inArray(membershipEnrollments.memberId, admissibleIds),
-        eq(membershipEnrollments.status, 'enrolled'),
+        eq(membershipEnrollments.status, LIVE_ENROLLMENT_STATUS),
         sql`${membershipEnrollments.cohortId} <> ${cohortId}`,
       ),
     );
@@ -1371,12 +1375,49 @@ export async function getMyMembership(db: Database, auth: AuthContext) {
   const confirmedAt = member?.completedAt ?? null;
 
   if (!enrollment) {
-    return { enrollment: null, readiness: null, interest: interest ?? null, confirmedAt };
+    return {
+      enrollment: null,
+      endedEnrollment: null,
+      readiness: null,
+      interest: interest ?? null,
+      confirmedAt,
+    };
+  }
+
+  // The query above deliberately takes the latest enrolment of ANY status,
+  // because an ending is worth reporting and a member removed from a cohort
+  // should be told rather than quietly shown the sign-up path again. What it
+  // must never do is hand an ended enrolment back in the `enrollment` field:
+  // every client treats that field as "the class you are in", and a
+  // withdrawn row arriving there is what rendered as "In progress" to
+  // somebody an admin had already removed. Sorted into its own field, with
+  // no readiness attached, there is nothing left to render by mistake.
+  if (!isLiveEnrollment(enrollment)) {
+    const [cohort] = await db
+      .select({ name: membershipCohorts.name })
+      .from(membershipCohorts)
+      .where(eq(membershipCohorts.id, enrollment.cohortId))
+      .limit(1);
+
+    return {
+      enrollment: null,
+      endedEnrollment: {
+        cohortId: enrollment.cohortId,
+        cohortName: cohort?.name ?? 'the membership class',
+        status: enrollment.status as MembershipEndedEnrollmentStatus,
+        withdrawnReason: enrollment.withdrawnReason as MembershipWithdrawnReason | null,
+        endedAt: enrollment.updatedAt.toISOString(),
+      },
+      readiness: null,
+      interest: interest ?? null,
+      confirmedAt,
+    };
   }
 
   const detail = await getEnrollmentDetail(db, auth, enrollment.id);
   return {
     enrollment: detail,
+    endedEnrollment: null,
     readiness: detail.readiness,
     interest: interest ?? null,
     confirmedAt,
@@ -1457,7 +1498,7 @@ export async function getBranchMembershipView(db: Database, auth: AuthContext) {
     .orderBy(asc(membershipInterest.expressedAt));
 
   const enrolledWhere = and(
-    eq(membershipEnrollments.status, 'enrolled'),
+    eq(membershipEnrollments.status, LIVE_ENROLLMENT_STATUS),
     narrow(membershipEnrollments),
   );
 

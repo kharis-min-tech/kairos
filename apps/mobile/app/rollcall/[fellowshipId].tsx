@@ -13,6 +13,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  DateFilterCalendar,
+  useDateFilter,
+  localDay,
+} from '@/components/date-filter-calendar';
+import {
   ChevronLeft,
   ChevronRight,
   Calendar,
@@ -93,11 +98,15 @@ export default function RollcallFellowship() {
   });
 
   const rows = (meetings.data ?? []) as FellowshipMeeting[];
+  // Narrows before the upcoming/past split, so neither group quietly
+  // ignores the filter.
+  const dateFilter = useDateFilter(rows, (m) => localDay(m.meetingDate));
+  const visible = dateFilter.filtered;
   const now = new Date();
-  const upcoming = rows
+  const upcoming = visible
     .filter((m) => new Date(m.meetingDate) >= new Date(now.getFullYear(), now.getMonth(), now.getDate()))
     .sort((a, b) => new Date(a.meetingDate).getTime() - new Date(b.meetingDate).getTime());
-  const past = rows
+  const past = visible
     .filter((m) => new Date(m.meetingDate) < new Date(now.getFullYear(), now.getMonth(), now.getDate()))
     .sort((a, b) => new Date(b.meetingDate).getTime() - new Date(a.meetingDate).getTime());
 
@@ -159,6 +168,12 @@ export default function RollcallFellowship() {
           loading={creating}
           iconLeft={<Plus color="#ffffff" size={16} strokeWidth={2} />}
           onPress={handleQuickCreate}
+        />
+
+        <DateFilterCalendar
+          state={dateFilter}
+          label="Filter meetings by date"
+          noun="meetings"
         />
 
         {meetings.isLoading ? (

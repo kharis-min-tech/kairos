@@ -11,6 +11,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import {
+  DateFilterCalendar,
+  useDateFilter,
+  localDay,
+} from '@/components/date-filter-calendar';
 import { ChevronLeft, ChevronRight, Plus, Calendar } from 'lucide-react-native';
 import {
   EmptyState,
@@ -50,23 +55,27 @@ export default function AttendanceServicesList() {
   });
 
   const rows = services.data ?? [];
+  // The filter narrows before the upcoming/past split, so both groups show
+  // only the chosen span rather than one of them quietly ignoring it.
+  const dateFilter = useDateFilter(rows, (s) => localDay(s.serviceDate));
+  const visible = dateFilter.filtered;
   const upcoming = useMemo(
     () =>
-      rows
+      visible
         .filter((s) => isFuture(s.serviceDate))
         .sort(
           (a, b) => new Date(a.serviceDate).getTime() - new Date(b.serviceDate).getTime(),
         ),
-    [rows],
+    [visible],
   );
   const past = useMemo(
     () =>
-      rows
+      visible
         .filter((s) => !isFuture(s.serviceDate))
         .sort(
           (a, b) => new Date(b.serviceDate).getTime() - new Date(a.serviceDate).getTime(),
         ),
-    [rows],
+    [visible],
   );
 
   return (
@@ -110,6 +119,11 @@ export default function AttendanceServicesList() {
           </Card>
         ) : (
           <>
+            <DateFilterCalendar
+              state={dateFilter}
+              label="Filter services by date"
+              noun="services"
+            />
             {upcoming.length > 0 ? (
               <View style={styles.group}>
                 <Text style={styles.groupHeader}>Upcoming</Text>

@@ -178,6 +178,7 @@ import type {
   MembershipSession,
   MembershipEnrollment,
   MembershipEnrollmentWithMember,
+  MembershipEndedEnrollment,
   MembershipEnrollmentDetail,
   MembershipGraduationReadiness,
   MembershipBranchViewResponse,
@@ -1380,11 +1381,20 @@ export function createApiClient(
        * `interest` is their most recent pool entry of ANY status, so the
        * screen can say "your place lapsed" rather than silently offering the
        * sign-up button again as though nothing had happened.
+       *
+       * An enrolment is reported the same way and for the same reason, but
+       * across TWO fields rather than one. `enrollment` is the live one and
+       * is null unless the caller is actually in the cohort; an ended one
+       * arrives as `endedEnrollment`, carrying no readiness. One nullable
+       * field holding any status is what produced the bug where a withdrawn
+       * member kept seeing "In progress": `if (mine.enrollment)` is what
+       * every client writes, so that field has to mean what it looks like.
        */
       me: () =>
         client.get<
           ApiResponse<{
             enrollment: MembershipEnrollmentDetail | null;
+            endedEnrollment: MembershipEndedEnrollment | null;
             readiness: MembershipGraduationReadiness | null;
             interest: MembershipInterest | null;
             confirmedAt: string | null;

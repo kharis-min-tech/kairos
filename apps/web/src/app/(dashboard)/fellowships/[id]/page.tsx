@@ -28,6 +28,11 @@ import { useAuthStore } from '@/lib/auth-store';
 import { MemberAvatar } from '@/components/member-avatar';
 import { FellowshipFollowupsTab } from './_components/followups-tab';
 import { CombinedAttendanceSummary } from './_components/combined-attendance-summary';
+import {
+  DateFilterCalendar,
+  useDateFilter,
+  localDay,
+} from '@/components/date-filter-calendar';
 import { formatDate, formatShortDate } from '@kairos/core';
 import { useConfirm } from '@/components/confirm-dialog';
 import { NbStageChip } from '@/components/nb-stage-chip';
@@ -78,6 +83,8 @@ export default function FellowshipDetailPage() {
   const { data: fellowship, isLoading, error } = useFellowship(id);
   const { data: members } = useFellowshipMembers(id);
   const { data: meetings } = useFellowshipMeetings(id);
+  // The register runs down the page by date; the calendar picks one out.
+  const meetingFilter = useDateFilter(meetings ?? [], (m) => localDay(m.meetingDate));
   const { data: attendanceSummary } = useAttendanceSummary(id);
   const removeMember = useRemoveFellowshipMember();
   const addMember = useAddFellowshipMember();
@@ -557,7 +564,12 @@ export default function FellowshipDetailPage() {
             </Card>
           ) : (
             <div className="space-y-3">
-              {meetings.map((meeting) => (
+              <DateFilterCalendar
+                state={meetingFilter}
+                label="Filter meetings by date"
+                noun="meetings"
+              />
+              {meetingFilter.filtered.map((meeting) => (
                 <Card key={meeting.id}>
                   <CardHeader className="pb-2">
                     <div className="flex items-start justify-between">

@@ -341,6 +341,44 @@ function MyMembership({
     );
   }
 
+  // An enrolment that has ended, and nothing queued behind it. Matches the
+  // web card: `enrollment` is the cohort you are IN, and an ended one lands
+  // in its own field precisely so `if (mine.enrollment)` above cannot show a
+  // withdrawn member "In progress" the way it used to.
+  if (mine.endedEnrollment) {
+    const past = mine.endedEnrollment;
+    const deferred = past.status === 'deferred';
+    const graduated = past.status === 'graduated';
+    const selfWithdrawn = past.withdrawnReason === 'withdrew';
+
+    return (
+      <Card style={styles.card}>
+        <View style={styles.metaRow}>
+          <ListChecks color={c.inkMuted} size={18} strokeWidth={1.6} />
+          <Text style={styles.confirmedTitle}>
+            {graduated
+              ? `You completed ${past.cohortName}`
+              : deferred
+                ? 'You have been moved to a later class'
+                : `You are no longer in ${past.cohortName}`}
+          </Text>
+        </View>
+        <Text style={styles.metaText}>
+          {graduated
+            ? `Finished on ${formatShortDate(past.endedAt)}.`
+            : deferred
+              ? `Your place in ${past.cohortName} was moved on ${formatShortDate(past.endedAt)}. A membership admin will put you in the next intake.`
+              : selfWithdrawn
+                ? `You took yourself out on ${formatShortDate(past.endedAt)}. Join the list again whenever you are ready.`
+                : `Your place ended on ${formatShortDate(past.endedAt)}. Speak to a membership admin if that is not right.`}
+        </Text>
+        {deferred ? null : (
+          <Button label="Join the list" variant="secondary" onPress={onJoin} disabled={joining} />
+        )}
+      </Card>
+    );
+  }
+
   const ended = interest?.status === 'lapsed' || interest?.status === 'withdrawn';
 
   return (
