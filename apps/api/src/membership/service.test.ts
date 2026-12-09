@@ -63,6 +63,7 @@ import {
   recordFinalTest,
   graduateMembers,
   withdrawEnrollment,
+  getMyMembership,
 } from './service';
 
 // ── Fixtures ──────────────────────────────────────────────
@@ -691,6 +692,106 @@ describe('withdrawal', () => {
     await expect(
       withdrawEnrollment(mockDb, memberAuth, enrollmentId, { reason: 'withdrew' }),
     ).rejects.toThrow(/cannot be withdrawn/i);
+  });
+});
+
+// ── What the member themselves is shown ───────────────────
+//
+// These exist because of a bug that ran from September to December 2026.
+// `getMyMembership` selected the caller's most recent enrolment of ANY
+// status and returned it in `enrollment`; both clients render that field as
+// the class you are in. A member an admin had removed from a cohort went on
+// seeing "Your progress in Flames of Revival — In progress", with the five
+// unmet requirements listed underneath, on every visit to the page. The
+// admin's own screens were correct throughout, so nothing looked wrong from
+// the inside and only the member could see it.
+//
+// `withdrawEnrollment` had four tests at the time. All four asserted on the
+// row it wrote, which was always correct. None asked what the member saw
+// next, because that question spans two functions and belonged to neither
+// test. It belongs here.
+
+describe("the caller's own view", () => {
+  /** enrolment, interest, member — the three reads before the branch. */
+  const meSequence = (enrol: unknown, interest: unknown[] = []) =>
+    setupSelectSequence([enrol], interest, [{ completedAt: null }], [{ name: 'Autumn 2026' }]);
+
+  it('does NOT report a withdrawn enrolment as the class the member is in', async () => {
+    meSequence({
+      ...enrollment,
+      status: 'withdrawn',
+      withdrawnReason: 'stopped_attending',
+      updatedAt: new Date('2026-12-01T09:00:00Z'),
+    });
+
+    const res = await getMyMembership(mockDb, memberAuth);
+
+    // The regression, stated the way the member experiences it.
+    expect(res.enrollment).toBeNull();
+    expect(res.readiness).toBeNull();
+  });
+
+  it('reports the withdrawn enrolment separately, so the ending can be said out loud', async () => {
+    meSequence({
+      ...enrollment,
+      status: 'withdrawn',
+      withdrawnReason: 'stopped_attending',
+      updatedAt: new Date('2026-12-01T09:00:00Z'),
+    });
+
+    const res = await getMyMembership(mockDb, memberAuth);
+
+    expect(res.endedEnrollment).toMatchObject({
+      cohortId,
+      cohortName: 'Autumn 2026',
+      status: 'withdrawn',
+      withdrawnReason: 'stopped_attending',
+    });
+    // No readiness on an ended enrolment: outstanding requirements rendered
+    // under a class you are no longer in read as homework you still owe.
+    expect(res).not.toHaveProperty('endedEnrollment.readiness');
+  });
+
+  it('treats a deferred enrolment the same way — it is not a class you are in either', async () => {
+    meSequence({
+      ...enrollment,
+      status: 'deferred',
+      withdrawnReason: 'deferred_to_next',
+      updatedAt: new Date('2026-12-01T09:00:00Z'),
+    });
+
+    const res = await getMyMembership(mockDb, memberAuth);
+
+    expect(res.enrollment).toBeNull();
+    expect(res.endedEnrollment).toMatchObject({ status: 'deferred' });
+  });
+
+  it('still reports a live enrolment as live', async () => {
+    setupSelectSequence(
+      [enrollment],                                   // the enrolment
+      [],                                             // no pool entry
+      [{ completedAt: null }],                        // not yet confirmed
+      [enrollment],                                   // requireEnrollment
+      [{ cohortName: 'Autumn 2026' }],                // the joined row
+      [enrollment],                                   // requireEnrollment again
+      [cohort],                                       // requireCohort
+      [{ value: 4 }],                                 // session count
+      [],                                             // session records
+    );
+
+    const res = await getMyMembership(mockDb, memberAuth);
+
+    expect(res.endedEnrollment).toBeNull();
+    expect(res.enrollment).toMatchObject({ id: enrollmentId, status: 'enrolled' });
+  });
+
+  it('reports neither when the member has never enrolled', async () => {
+    setupSelectSequence([], [], [{ completedAt: null }]);
+
+    const res = await getMyMembership(mockDb, memberAuth);
+
+    expect(res.enrollment).toBeNull();
+    expect(res.endedEnrollment).toBeNull();
   });
 });
 

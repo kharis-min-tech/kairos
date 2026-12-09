@@ -157,14 +157,26 @@ export default function MembershipPage() {
 }
 
 /**
- * The caller's own state, in one card. Five cases, in priority order:
- * confirmed Member, enrolled in a cohort, waiting in the pool, a pool entry
- * that ended (lapsed or withdrawn), or nothing yet.
+ * The caller's own state, in one card. Six cases, in priority order:
+ * confirmed Member, enrolled in a cohort, waiting in the pool, an enrolment
+ * that ended, a pool entry that ended (lapsed or withdrawn), or nothing yet.
  *
- * The fourth case is why `me` returns the most recent entry of ANY status
- * rather than only a live one. Showing the join button again as though
- * nothing had happened is exactly the silent-drop the two-stage model exists
- * to avoid.
+ * Cases four and five are why `me` reports entries of ANY status rather than
+ * only live ones. Showing the join button again as though nothing had
+ * happened is exactly the silent-drop the two-stage model exists to avoid.
+ *
+ * But "report it" and "report it in the SAME FIELD" are different things,
+ * and that distinction is the whole of a bug that ran for three months. An
+ * ended enrolment used to arrive in `enrollment`, where this component's
+ * `if (mine.enrollment)` could not tell it from a live one and rendered it
+ * as "In progress", outstanding requirements and all, to a member an admin
+ * had already removed. It now arrives as `endedEnrollment` and `enrollment`
+ * means only the cohort you are actually in. Keep it that way: the ordering
+ * below is a product decision, but that split is load-bearing.
+ *
+ * A live pool entry outranks an ended enrolment on purpose. Somebody removed
+ * from a cohort who has since rejoined the list should be told the current
+ * thing — they are waiting for the next intake — not the older one.
  */
 function MyMembershipCard({ mine }: { mine: ReturnType<typeof useMyMembership>['data'] }) {
   const express = useExpressInterest();
@@ -247,6 +259,66 @@ function MyMembershipCard({ mine }: { mine: ReturnType<typeof useMyMembership>['
           >
             {withdraw.isPending ? 'Removing…' : 'Take me off'}
           </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // An enrolment that has ended, and nothing queued behind it. Said plainly:
+  // a member who was removed and is told nothing concludes the system lost
+  // her, and the next thing she does is ask an admin who already did the
+  // right thing.
+  if (mine.endedEnrollment) {
+    const past = mine.endedEnrollment;
+    const deferred = past.status === 'deferred';
+    const graduated = past.status === 'graduated';
+    const selfWithdrawn = past.withdrawnReason === 'withdrew';
+
+    return (
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+          <div className="flex items-center gap-3">
+            <ListChecks className="size-5 shrink-0 text-muted-foreground" />
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {graduated
+                  ? `You completed ${past.cohortName}`
+                  : deferred
+                    ? 'You have been moved to a later class'
+                    : `You are no longer in ${past.cohortName}`}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {graduated
+                  ? `Finished on ${formatShortDate(past.endedAt)}.`
+                  : deferred
+                    ? `Your place in ${past.cohortName} was moved on ${formatShortDate(past.endedAt)}. A membership admin will put you in the next intake.`
+                    : selfWithdrawn
+                      ? `You took yourself out on ${formatShortDate(past.endedAt)}. Join the list again whenever you are ready.`
+                      : `Your place ended on ${formatShortDate(past.endedAt)}. Speak to a membership admin if that is not right.`}
+              </p>
+            </div>
+          </div>
+          {deferred ? null : (
+            <Button size="sm" variant="outline" onClick={() => setInterestOpen(true)}>
+              Join the list
+            </Button>
+          )}
+          {interestOpen && (
+            <InterestDialog
+              isSubmitting={express.isPending}
+              onCancel={() => setInterestOpen(false)}
+              onSubmit={(data) =>
+                express.mutate(data, {
+                  onSuccess: () => {
+                    setInterestOpen(false);
+                    toast.success('You are on the list for the next class.');
+                  },
+                  onError: (e: unknown) =>
+                    toast.error(e instanceof Error ? e.message : 'Could not join the list.'),
+                })
+              }
+            />
+          )}
         </CardContent>
       </Card>
     );

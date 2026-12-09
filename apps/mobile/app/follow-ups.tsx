@@ -13,6 +13,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
+  DateFilterCalendar,
+  useDateFilter,
+  localDay,
+} from '@/components/date-filter-calendar';
+import {
   ChevronLeft,
   ChevronRight,
   Handshake,
@@ -205,11 +210,39 @@ export default function FollowUps() {
     enabled: tab === 'activity',
   });
 
+  /**
+   * One filter over both queues, re-dotted as the tab changes — the same
+   * shape the web page uses. Each queue dates its rows by when the person
+   * first appeared, which is what a leader is triaging by.
+   */
+  const queueRows = (tab === 'first-timers' ? firstTimers.data : noGroup.data) ?? [];
+  const queueFilter = useDateFilter(queueRows, (r) => localDay(r.since));
+
   const rows = useMemo(() => {
     const all = inbox.data ?? [];
     if (filter === 'all') return all;
     return all.filter((i) => i.kind === filter);
   }, [inbox.data, filter]);
+
+  /**
+   * The inbox filters by the date each row already shows — the due date on a
+   * fellowship or department follow-up, the capture date on a soul, the last
+   * note on a mentee. Filtering by a date the row does not display would
+   * make the calendar look broken: you would pick a dotted day and get rows
+   * that say something else.
+   *
+   * Souls are kept out of the dots when they have no date at all rather than
+   * being filed under today, which would invent a commitment nobody made.
+   */
+  const inboxFilter = useDateFilter(rows, (i) =>
+    localDay(
+      i.kind === 'soul'
+        ? i.createdAt
+        : i.kind === 'fellowship_followup' || i.kind === 'department_followup'
+          ? i.nextFollowUpDate
+          : i.lastContactedAt,
+    ),
+  );
 
   function handlePress(item: MeFollowupItem) {
     // Land on the surface where the leader can record the next follow-up
@@ -265,8 +298,17 @@ export default function FollowUps() {
       </View>
 
       {tab === 'first-timers' || tab === 'no-group' ? (
+        <>
+        <View style={styles.filterWrap}>
+          <DateFilterCalendar
+            key={tab}
+            state={queueFilter}
+            label="Filter follow-ups by date"
+            noun={tab === 'first-timers' ? 'first-timers' : 'people'}
+          />
+        </View>
         <QueueList
-          rows={(tab === 'first-timers' ? firstTimers.data : noGroup.data) ?? []}
+          rows={queueFilter.filtered}
           loading={tab === 'first-timers' ? firstTimers.isLoading : noGroup.isLoading}
           showInviter={tab === 'first-timers'}
           emptyText={
@@ -275,6 +317,7 @@ export default function FollowUps() {
               : 'Everyone here belongs to a fellowship or department.'
           }
         />
+        </>
       ) : tab === 'todo' ? (
         <>
           <ScrollView
@@ -296,8 +339,16 @@ export default function FollowUps() {
             ))}
           </ScrollView>
 
+          <View style={styles.filterWrap}>
+            <DateFilterCalendar
+              state={inboxFilter}
+              label="Filter follow-ups by date"
+              noun="follow-ups"
+            />
+          </View>
+
           <FlatList
-            data={rows}
+            data={inboxFilter.filtered}
             keyExtractor={(i) => `${i.kind}:${i.id}`}
             contentContainerStyle={styles.listContent}
             refreshControl={
@@ -520,6 +571,12 @@ function makeStyles(c: ThemeColors) {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
     gap: 2,
+  },
+  // Matches the queue rows' own gutter, so the filter lines up with the
+  // list it filters rather than sitting proud of it.
+  filterWrap: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
   },
   subTitle: { ...typography.screenTitle, color: c.ink },
   subMeta: { ...typography.meta, color: c.inkMuted, lineHeight: 16 },
