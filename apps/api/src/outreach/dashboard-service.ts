@@ -1,4 +1,4 @@
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, lte, not, notInArray, or, sql } from 'drizzle-orm';
 import { toIsoOrNull } from '../lib/sql-dates';
 import type { SQL } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
@@ -37,6 +37,105 @@ function combineFilters(...filters: Array<SQL | undefined>): SQL | undefined {
 
 type RAGStatus = 'RED' | 'AMBER' | 'GREEN';
 
+/**
+ * The soul RAG rule, written once as data.
+ *
+ * Two readers need it: `calculateSoulRAGStatus`, which turns a row into a
+ * colour and a reason for display, and `soulRagCondition`, which turns a
+ * colour into a SQL predicate so the filter can run before LIMIT instead of
+ * after. They must agree, so neither restates the numbers.
+ */
+
+/**
+ * The most rows either dashboard list will return in one page. The router's
+ * Zod schema rejects anything larger and the services clamp to it, so there
+ * is one number rather than two that can drift.
+ */
+export const DASHBOARD_MAX_PAGE_LIMIT = 100;
+
+/** Settled: the pipeline is finished with them, so staleness means nothing. */
+const SETTLED_SOUL_STATUSES: readonly string[] = ['Converted', 'Not Interested', 'Lost Contact'];
+
+/**
+ * Days since the last contact at which a status turns AMBER, then RED.
+ * A status that is neither settled nor listed here is always GREEN.
+ */
+const SOUL_DAY_THRESHOLDS: Record<string, { amber: number; red: number }> = {
+  New: { amber: 2, red: 3 },
+  'Following Up': { amber: 2, red: 3 },
+  Interested: { amber: 3, red: 5 },
+};
+
+/** The contact statuses each follow-up colour claims. AMBER also catches anything unlisted. */
+const FOLLOW_UP_STATUS_COLOURS: Record<'RED' | 'AMBER' | 'GREEN', readonly string[]> = {
+  RED: ['Wrong Number', 'Declined'],
+  AMBER: ['No Answer', 'Busy'],
+  GREEN: ['Successful', 'Scheduled', 'Completed'],
+};
+
+/**
+ * The three correlated expressions the soul rule is computed from, named once
+ * so the SELECT list, the colour filter and the count query share them.
+ *
+ * Each is an index-backed lookup on `idx_follow_ups_soul_id`. If they ever
+ * show up in a slow-query log, the next step is a LEFT JOIN against
+ * `SELECT soul_id, MAX(follow_up_date) FROM follow_ups GROUP BY soul_id`,
+ * which computes the same three values in one pass.
+ */
+const SOUL_LAST_FOLLOW_UP_DATE = sql<Date | string | null>`(
+  SELECT MAX(follow_up_date)
+  FROM follow_ups
+  WHERE follow_ups.soul_id = ${souls.id}
+)`;
+
+const SOUL_DAYS_SINCE_FOLLOW_UP = sql<number>`(
+  SELECT EXTRACT(DAY FROM NOW() - MAX(follow_up_date))::integer
+  FROM follow_ups
+  WHERE follow_ups.soul_id = ${souls.id}
+)`;
+
+const SOUL_HAS_FOLLOW_UP = sql<boolean>`EXISTS (
+  SELECT 1 FROM follow_ups WHERE follow_ups.soul_id = ${souls.id}
+)`;
+
+/**
+ * `calculateSoulRAGStatus` as a SQL predicate.
+ *
+ * GREEN is deliberately `NOT (RED OR AMBER)`: the three colours then
+ * partition the rows by construction, so there is no third place to get a
+ * threshold wrong.
+ */
+export function soulRagCondition(colour: RAGStatus): SQL {
+  const unsettled = notInArray(souls.status, [...SETTLED_SOUL_STATUSES]);
+  const staleBy = (bound: 'amber' | 'red') =>
+    or(
+      ...Object.entries(SOUL_DAY_THRESHOLDS).map(([status, threshold]) =>
+        and(eq(souls.status, status), gte(SOUL_DAYS_SINCE_FOLLOW_UP, threshold[bound])),
+      ),
+    )!;
+
+  // Never contacted is RED for anyone still in the pipeline, whatever their status.
+  const red = and(unsettled, or(not(SOUL_HAS_FOLLOW_UP), staleBy('red')))!;
+  const amber = and(unsettled, SOUL_HAS_FOLLOW_UP, staleBy('amber'), not(staleBy('red')))!;
+
+  if (colour === 'RED') return red;
+  if (colour === 'AMBER') return amber;
+  return not(or(red, amber)!);
+}
+
+/** `calculateFollowUpRAGStatus` as a SQL predicate. */
+export function followUpRagCondition(colour: RAGStatus): SQL {
+  if (colour === 'AMBER') {
+    // AMBER is also the fallback for an unrecognised contact status, so it is
+    // everything the other two colours do not claim.
+    return notInArray(followUps.contactStatus, [
+      ...FOLLOW_UP_STATUS_COLOURS.RED,
+      ...FOLLOW_UP_STATUS_COLOURS.GREEN,
+    ]);
+  }
+  return inArray(followUps.contactStatus, [...FOLLOW_UP_STATUS_COLOURS[colour]]);
+}
+
 interface SoulWithRAG {
   id: string;
   firstName: string;
@@ -74,56 +173,37 @@ export function calculateSoulRAGStatus(
   daysSinceLastFollowUp: number | null,
   hasFollowUp: boolean,
 ): { ragStatus: RAGStatus; ragReason: string } {
-  // No follow-up needed statuses
-  const noFollowUpNeeded = ['Converted', 'Not Interested', 'Lost Contact'];
-  if (noFollowUpNeeded.includes(status)) {
+  if (SETTLED_SOUL_STATUSES.includes(status)) {
     return { ragStatus: 'GREEN', ragReason: 'No follow-up needed' };
   }
 
-  // No follow-up logged yet
   if (!hasFollowUp || daysSinceLastFollowUp === null) {
     return { ragStatus: 'RED', ragReason: 'No follow-up logged yet' };
   }
 
-  // New or Following Up status
-  if (status === 'New' || status === 'Following Up') {
-    if (daysSinceLastFollowUp >= 3) {
-      return { ragStatus: 'RED', ragReason: `${daysSinceLastFollowUp} days since last contact` };
-    }
-    if (daysSinceLastFollowUp === 2) {
-      return { ragStatus: 'AMBER', ragReason: '2 days since last contact' };
-    }
-    return { ragStatus: 'GREEN', ragReason: 'Recent contact' };
+  const threshold = SOUL_DAY_THRESHOLDS[status];
+  // A status nobody set a threshold for cannot go stale.
+  if (!threshold) {
+    return { ragStatus: 'GREEN', ragReason: 'On track' };
   }
 
-  // Interested status
-  if (status === 'Interested') {
-    if (daysSinceLastFollowUp >= 5) {
-      return { ragStatus: 'RED', ragReason: `${daysSinceLastFollowUp} days since last contact` };
-    }
-    if (daysSinceLastFollowUp >= 3) {
-      return { ragStatus: 'AMBER', ragReason: `${daysSinceLastFollowUp} days since last contact` };
-    }
-    return { ragStatus: 'GREEN', ragReason: 'Recent contact' };
+  const days = daysSinceLastFollowUp;
+  if (days >= threshold.red) {
+    return { ragStatus: 'RED', ragReason: `${days} days since last contact` };
   }
-
-  return { ragStatus: 'GREEN', ragReason: 'On track' };
+  if (days >= threshold.amber) {
+    return { ragStatus: 'AMBER', ragReason: `${days} days since last contact` };
+  }
+  return { ragStatus: 'GREEN', ragReason: 'Recent contact' };
 }
 
 export function calculateFollowUpRAGStatus(contactStatus: string): { ragStatus: RAGStatus; ragReason: string } {
-  const redStatuses = ['Wrong Number', 'Declined'];
-  const amberStatuses = ['No Answer', 'Busy'];
-  const greenStatuses = ['Successful', 'Scheduled', 'Completed'];
-
-  if (redStatuses.includes(contactStatus)) {
-    return { ragStatus: 'RED', ragReason: contactStatus };
+  for (const colour of ['RED', 'AMBER', 'GREEN'] as const) {
+    if (FOLLOW_UP_STATUS_COLOURS[colour].includes(contactStatus)) {
+      return { ragStatus: colour, ragReason: contactStatus };
+    }
   }
-  if (amberStatuses.includes(contactStatus)) {
-    return { ragStatus: 'AMBER', ragReason: contactStatus };
-  }
-  if (greenStatuses.includes(contactStatus)) {
-    return { ragStatus: 'GREEN', ragReason: contactStatus };
-  }
+  // Unlisted statuses are AMBER: we do not know whether the soul was reached.
   return { ragStatus: 'AMBER', ragReason: 'Unknown status' };
 }
 
@@ -212,7 +292,7 @@ export async function getSoulsWithRAGStatus(
   },
 ): Promise<{ data: SoulWithRAG[]; meta: { page: number; limit: number; total: number; totalPages: number } }> {
   const page = filters?.page || 1;
-  const limit = filters?.limit || 50;
+  const limit = Math.min(filters?.limit || 50, DASHBOARD_MAX_PAGE_LIMIT);
   const offset = (page - 1) * limit;
   const branchFilter = await buildSoulsScopeFilter(db, auth);
   const dateFilter =
@@ -220,9 +300,20 @@ export async function getSoulsWithRAGStatus(
       ? and(gte(souls.createdAt, filters.dateFrom), lte(souls.createdAt, filters.dateTo))
       : undefined;
   const programFilter = filters?.programId ? eq(souls.outreachId, filters.programId) : undefined;
-  const whereClause = combineFilters(branchFilter, dateFilter, programFilter);
+  const statusFilter = filters?.status ? eq(souls.status, filters.status) : undefined;
+  // Both filters used to run in JS over every soul in reach. `souls` grows per
+  // outreach event forever, so the query had no ceiling and neither did the
+  // memory it took to filter it.
+  const ragFilter = filters?.ragStatus ? soulRagCondition(filters.ragStatus) : undefined;
+  const whereClause = combineFilters(
+    branchFilter,
+    dateFilter,
+    programFilter,
+    statusFilter,
+    ragFilter,
+  );
 
-  const soulsData = await db
+  const pageQuery = db
     .select({
       id: souls.id,
       firstName: souls.firstName,
@@ -240,31 +331,33 @@ export async function getSoulsWithRAGStatus(
       outreachName: outreachPrograms.programName,
       branchId: outreachPrograms.branchId,
       assignedMemberBranchId: members.homeBranchId,
-      lastFollowUpDate: sql<Date | string | null>`(
-        SELECT MAX(follow_up_date) 
-        FROM follow_ups 
-        WHERE follow_ups.soul_id = ${souls.id}
-      )`,
-      daysSinceLastFollowUp: sql<number>`(
-        SELECT EXTRACT(DAY FROM NOW() - MAX(follow_up_date))::integer
-        FROM follow_ups 
-        WHERE follow_ups.soul_id = ${souls.id}
-      )`,
-      hasFollowUp: sql<boolean>`(
-        SELECT COUNT(*) > 0
-        FROM follow_ups 
-        WHERE follow_ups.soul_id = ${souls.id}
-      )`,
+      lastFollowUpDate: SOUL_LAST_FOLLOW_UP_DATE,
+      daysSinceLastFollowUp: SOUL_DAYS_SINCE_FOLLOW_UP,
+      hasFollowUp: SOUL_HAS_FOLLOW_UP,
       createdAt: souls.createdAt,
     })
     .from(souls)
     .leftJoin(outreachPrograms, eq(souls.outreachId, outreachPrograms.id))
     .leftJoin(members, eq(souls.assignedMemberId, members.id))
     .where(whereClause)
-    .orderBy(souls.createdAt);
+    .orderBy(souls.createdAt)
+    .limit(limit)
+    .offset(offset);
 
-  // Calculate RAG and filter
-  let filteredSouls = soulsData.map((soul) => {
+  // The same joins: `buildSoulsScopeFilter` reads both of them.
+  const countQuery = db
+    .select({ value: count() })
+    .from(souls)
+    .leftJoin(outreachPrograms, eq(souls.outreachId, outreachPrograms.id))
+    .leftJoin(members, eq(souls.assignedMemberId, members.id))
+    .where(whereClause);
+
+  const [soulsData, totalRows] = await Promise.all([pageQuery, countQuery]);
+  const total = totalRows[0]?.value ?? 0;
+
+  // The colour is recomputed here for its reason string. It agrees with the
+  // SQL filter above because both read SOUL_DAY_THRESHOLDS.
+  const data = soulsData.map((soul) => {
     const { ragStatus, ragReason } = calculateSoulRAGStatus(
       soul.status,
       soul.daysSinceLastFollowUp,
@@ -290,19 +383,8 @@ export async function getSoulsWithRAGStatus(
     };
   });
 
-  // Apply filters
-  if (filters?.ragStatus) {
-    filteredSouls = filteredSouls.filter((s) => s.ragStatus === filters.ragStatus);
-  }
-  if (filters?.status) {
-    filteredSouls = filteredSouls.filter((s) => s.status === filters.status);
-  }
-
-  const total = filteredSouls.length;
-  const paginatedData = filteredSouls.slice(offset, offset + limit);
-
   return {
-    data: paginatedData,
+    data,
     meta: {
       page,
       limit,
@@ -328,7 +410,7 @@ export async function getFollowUpsWithRAGStatus(
   },
 ): Promise<{ data: FollowUpWithRAG[]; meta: { page: number; limit: number; total: number; totalPages: number } }> {
   const page = filters?.page || 1;
-  const limit = filters?.limit || 50;
+  const limit = Math.min(filters?.limit || 50, DASHBOARD_MAX_PAGE_LIMIT);
   const offset = (page - 1) * limit;
   const branchFilter = await buildSoulsScopeFilter(db, auth);
   const dateFilter =
@@ -336,9 +418,13 @@ export async function getFollowUpsWithRAGStatus(
       ? and(gte(followUps.followUpDate, filters.dateFrom), lte(followUps.followUpDate, filters.dateTo))
       : undefined;
   const programFilter = filters?.programId ? eq(souls.outreachId, filters.programId) : undefined;
-  const whereClause = combineFilters(branchFilter, dateFilter, programFilter);
+  // The colour is a pure function of `contact_status`, so it is a plain IN
+  // list. This used to take the first 1000 rows and filter them in JS, which
+  // made `meta.total` a lie past 1000 and dropped rows past it entirely.
+  const ragFilter = filters?.ragStatus ? followUpRagCondition(filters.ragStatus) : undefined;
+  const whereClause = combineFilters(branchFilter, dateFilter, programFilter, ragFilter);
 
-  const followUpsData = await db
+  const pageQuery = db
     .select({
       id: followUps.id,
       soulId: followUps.soulId,
@@ -357,10 +443,21 @@ export async function getFollowUpsWithRAGStatus(
     .leftJoin(outreachPrograms, eq(souls.outreachId, outreachPrograms.id))
     .where(whereClause)
     .orderBy(sql`${followUps.followUpDate} DESC`)
-    .limit(1000);
+    .limit(limit)
+    .offset(offset);
 
-  // Calculate RAG and filter
-  let filteredFollowUps = followUpsData.map((fu) => {
+  const countQuery = db
+    .select({ value: count() })
+    .from(followUps)
+    .innerJoin(souls, eq(followUps.soulId, souls.id))
+    .leftJoin(members, eq(followUps.memberId, members.id))
+    .leftJoin(outreachPrograms, eq(souls.outreachId, outreachPrograms.id))
+    .where(whereClause);
+
+  const [followUpsData, totalRows] = await Promise.all([pageQuery, countQuery]);
+  const total = totalRows[0]?.value ?? 0;
+
+  const data = followUpsData.map((fu) => {
     const { ragStatus, ragReason } = calculateFollowUpRAGStatus(fu.contactStatus);
 
     return {
@@ -376,16 +473,8 @@ export async function getFollowUpsWithRAGStatus(
     };
   });
 
-  // Apply filters
-  if (filters?.ragStatus) {
-    filteredFollowUps = filteredFollowUps.filter((f) => f.ragStatus === filters.ragStatus);
-  }
-
-  const total = filteredFollowUps.length;
-  const paginatedData = filteredFollowUps.slice(offset, offset + limit);
-
   return {
-    data: paginatedData,
+    data,
     meta: {
       page,
       limit,
