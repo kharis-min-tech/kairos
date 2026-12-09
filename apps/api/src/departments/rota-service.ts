@@ -56,7 +56,11 @@ function enforceLeaderOrAbove(
   auth: AuthContext,
   bd: { id: string; branchId: string; leadMemberId: string | null; deputyMemberId: string | null },
 ) {
-  if (authHasCapability(auth, 'branch:read')) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId })) return;
   const isLead =
     authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
     (bd.leadMemberId === auth.memberId || bd.deputyMemberId === auth.memberId);
@@ -68,10 +72,13 @@ function enforceLeaderOrAbove(
 }
 
 function enforceBranchScope(auth: AuthContext, bd: { branchId: string }) {
-  if (authHasCapability(auth, 'branch:read')) return;
-  if (bd.branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only access departments in your branch');
-  }
+  if (bd.branchId === auth.branchId) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId })) return;
+  throw new ForbiddenError('You can only access departments in your branch');
 }
 
 async function loadTemplate(db: Database, templateId: string) {

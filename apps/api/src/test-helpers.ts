@@ -1,5 +1,6 @@
 import { SignJWT } from 'jose';
-import type { AuthContext } from '@kairos/types';
+import { CHURCH_SCOPE, FunctionalRole } from '@kairos/types';
+import type { AuthContext, Grant } from '@kairos/types';
 
 const JWT_SECRET = 'dev-secret-change-me';
 
@@ -46,3 +47,104 @@ export const TEST_IDS = {
   roleId: '990e8400-e29b-41d4-a716-446655440000',
   leadershipId: 'aa0e8400-e29b-41d4-a716-446655440000',
 };
+
+// ── RBAC grant fixtures ────────────────────────────────────
+//
+// `authHasCapability(auth, cap)` called with two arguments is true when the
+// caller holds `cap` over ANY branch. Dozens of service guards read like
+// "branch admins see their branch" and meant "anyone who administers any
+// branch sees their OWN home branch" — a branch they may hold no grant for.
+// It was measured: a Branch Data Admin granted over Freetown, home branch
+// London Central, read London Central's souls and could not read Freetown's.
+//
+// Proving a guard is scoped needs a caller whose HOME branch and GRANTED
+// branch are different places, and usually a THIRD branch held by nobody —
+// without the third, an `enforceBranchScope` test is green before and after
+// the fix, because home and granted both pass either way.
+//
+// The builders are shared; the branch ids are NOT. Each suite names its own
+// home/granted/foreign trio, because a shared id invites a test to assert
+// against the fixture's idea of a branch rather than its own.
+
+/**
+ * A branch-scoped grant.
+ *
+ * `grant.branchId` is derived from the scope id rather than taken as a second
+ * argument, deliberately: a grant whose `scope.id` and `branchId` disagree is
+ * exactly the shape this fixture exists to make impossible to write by
+ * accident. For a fellowship or department grant, where the parent branch is
+ * genuinely a separate fact, use `groupGrant`.
+ */
+export function branchGrant(
+  branchId: string,
+  role: FunctionalRole = FunctionalRole.BranchDataAdmin,
+): Grant {
+  return { role, scope: { kind: 'branch', id: branchId }, branchId };
+}
+
+/** Branch Data Admin over one branch — the role the measured leak was found on. */
+export function bdaOver(branchId: string): Grant {
+  return branchGrant(branchId, FunctionalRole.BranchDataAdmin);
+}
+
+/**
+ * A fellowship- or department-scoped grant. Here `branchId` is the parent
+ * branch and is a separate fact from the scope id, which is why it is a
+ * separate argument.
+ */
+export function groupGrant(
+  kind: 'fellowship' | 'department',
+  id: string,
+  branchId: string,
+  role: FunctionalRole = kind === 'fellowship'
+    ? FunctionalRole.FellowshipLeader
+    : FunctionalRole.DepartmentLeader,
+): Grant {
+  return { role, scope: { kind, id }, branchId };
+}
+
+/**
+ * A church-scoped grant. `branchId` is the grantee's home branch, a query
+ * handle only — the grant's reach is the whole church.
+ */
+export function churchGrant(role: FunctionalRole, homeBranchId: string): Grant {
+  return { role, scope: CHURCH_SCOPE, branchId: homeBranchId };
+}
+
+/** An ordinary member auth context with no grants, for overriding. */
+export function testAuth(
+  overrides: Partial<AuthContext> & { grants?: readonly Grant[] } = {},
+): AuthContext & { grants: readonly Grant[] } {
+  return {
+    memberId: TEST_IDS.memberId,
+    email: 'member@kairos.local',
+    systemRole: 'member',
+    activeRole: 'member',
+    branchId: TEST_IDS.branchId,
+    branchSystemAdminBranchIds: [],
+    branchDataAdminBranchIds: [],
+    grants: [],
+    ...overrides,
+  } as AuthContext & { grants: readonly Grant[] };
+}
+
+/**
+ * The caller the sweep exists for: home branch in one place, grant over
+ * another. Everything they reach should belong to `granted`, and nothing to
+ * `home`.
+ *
+ * `alsoHolding` is for the dual-grant cases — a department lead in `home` who
+ * also holds Branch Data Admin over `granted`, say, where the two tiers
+ * answer differently and a single-grant test cannot tell the guards apart.
+ */
+export function grantedElsewhere({
+  home,
+  granted,
+  alsoHolding = [],
+}: {
+  home: string;
+  granted: string;
+  alsoHolding?: readonly Grant[];
+}): AuthContext & { grants: readonly Grant[] } {
+  return testAuth({ branchId: home, grants: [bdaOver(granted), ...alsoHolding] });
+}

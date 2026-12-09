@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { AuthContext } from '@kairos/types';
+import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 function createChain(result: unknown = []) {
@@ -113,17 +115,23 @@ beforeEach(() => {
 import {
   listTemplates,
   createTemplate,
+  updateTemplate,
+  deactivateTemplate,
   listSlots,
   createSlot,
+  updateSlot,
+  deleteSlot,
   listPool,
   addPoolMember,
   removePoolMember,
   generateRota,
   listInstances,
   getInstance,
+  regenerateInstance,
   updateInstanceStatus,
   updateAssignment,
   createSwapRequest,
+  listSwapRequests,
   reviewSwapRequest,
   listMyUpcomingRota,
   getRotaStats,
@@ -589,3 +597,107 @@ describe('getRotaStats', () => {
 
 // admin can do anything - silence "unused" lint
 void adminAuth;
+
+// ── Branch scoping: a grant is effective only where it was granted ─────────
+//
+// `authHasCapability(auth, cap)` called with two arguments is true when the
+// caller holds `cap` over ANY branch, so every guard in this module passed
+// for every branch in the church. Measured: a Branch Data Admin granted over
+// Freetown, home branch London Central, read London Central's rows and could
+// not read Freetown's.
+//
+// HOME is the caller's home branch, GRANTED the one branch they hold a grant
+// over, FOREIGN a third branch held by nobody. FOREIGN is what makes the
+// `enforceBranchScope` rows mean anything: with only HOME and GRANTED every
+// row is green before and after the fix, because both already passed.
+//
+// The table IS this module's surface. An export added without a row here
+// shows up in review.
+// The one deliberate omission is `listMyUpcomingRota`, which takes no
+// department and reads only `auth.memberId` — personal scope, correctly
+// unguarded.
+const HOME_BRANCH = '220e8400-0000-0000-0000-0000000000a1';
+const GRANTED_BRANCH = '220e8400-0000-0000-0000-0000000000a2';
+const FOREIGN_BRANCH = '220e8400-0000-0000-0000-0000000000a3';
+const NOT_THE_CALLER = '000-somebody-else';
+
+const grantElsewhereAuth = grantedElsewhere({
+  home: HOME_BRANCH,
+  granted: GRANTED_BRANCH,
+});
+
+const BRANCH_REFUSAL = 'You can only access departments in your branch';
+const LEAD_REFUSAL = 'Only department leads or above can perform this action';
+
+function bdIn(branch: string) {
+  return { ...sampleBd, branchId: branch, leadMemberId: NOT_THE_CALLER, deputyMemberId: null };
+}
+
+type ScopeEntry = [string, 'branch' | 'lead', (auth: AuthContext) => Promise<unknown>];
+
+const SCOPE_ENTRY_POINTS: ScopeEntry[] = [
+  ['listTemplates', 'branch', (a) => listTemplates(mockDb, a, branchDeptId)],
+  ['createTemplate', 'lead', (a) => createTemplate(mockDb, a, branchDeptId, { name: 'T', weekday: 0 })],
+  ['updateTemplate', 'lead', (a) => updateTemplate(mockDb, a, branchDeptId, templateId, { name: 'T2' })],
+  ['deactivateTemplate', 'lead', (a) => deactivateTemplate(mockDb, a, branchDeptId, templateId)],
+  ['listSlots', 'branch', (a) => listSlots(mockDb, a, branchDeptId, templateId)],
+  ['createSlot', 'lead', (a) => createSlot(mockDb, a, branchDeptId, templateId, { roleName: 'Alto' })],
+  ['updateSlot', 'lead', (a) => updateSlot(mockDb, a, branchDeptId, templateId, slotId, { roleName: 'Alto' })],
+  ['deleteSlot', 'lead', (a) => deleteSlot(mockDb, a, branchDeptId, templateId, slotId)],
+  ['listPool', 'branch', (a) => listPool(mockDb, a, branchDeptId, templateId)],
+  ['addPoolMember', 'lead', (a) => addPoolMember(mockDb, a, branchDeptId, templateId, { memberId: memberId1 })],
+  ['removePoolMember', 'lead', (a) => removePoolMember(mockDb, a, branchDeptId, templateId, poolMemberId)],
+  ['generateRota', 'lead', (a) => generateRota(mockDb, a, branchDeptId, templateId, { weeks: 1, startDate: '2026-01-04' })],
+  ['listInstances', 'branch', (a) => listInstances(mockDb, a, branchDeptId, {})],
+  ['getInstance', 'branch', (a) => getInstance(mockDb, a, branchDeptId, instanceId)],
+  ['regenerateInstance', 'lead', (a) => regenerateInstance(mockDb, a, branchDeptId, instanceId)],
+  ['updateInstanceStatus', 'lead', (a) => updateInstanceStatus(mockDb, a, branchDeptId, instanceId, { status: 'Published' })],
+  ['updateAssignment', 'lead', (a) => updateAssignment(mockDb, a, branchDeptId, instanceId, assignmentId, { status: 'Confirmed' })],
+  ['createSwapRequest', 'branch', (a) => createSwapRequest(mockDb, a, branchDeptId, instanceId, assignmentId, {})],
+  ['listSwapRequests', 'branch', (a) => listSwapRequests(mockDb, a, branchDeptId, {})],
+  ['reviewSwapRequest', 'lead', (a) => reviewSwapRequest(mockDb, a, branchDeptId, swapRequestId, { decision: 'approved' })],
+  ['getRotaStats', 'branch', (a) => getRotaStats(mockDb, a, branchDeptId, {})],
+];
+
+describe('department rotas: cross-branch scoping', () => {
+  it.each(SCOPE_ENTRY_POINTS)(
+    '%s refuses a department in a branch the caller holds no grant over (%s guard)',
+    async (_name, guard, call) => {
+      setupSelectSequence([bdIn(FOREIGN_BRANCH)], []);
+      setupInsertSequence([{ id: 'x' }]);
+      setupUpdateSequence([{ id: 'x' }]);
+      await expect(call(grantElsewhereAuth)).rejects.toThrow(
+        guard === 'branch' ? BRANCH_REFUSAL : LEAD_REFUSAL,
+      );
+    },
+  );
+
+  it("refuses a write on a department in the caller's OWN branch when the grant is elsewhere", async () => {
+    setupSelectSequence([bdIn(HOME_BRANCH)], []);
+    setupInsertSequence([{ id: 'x' }]);
+    await expect(
+      createTemplate(mockDb, grantElsewhereAuth, branchDeptId, { name: 'T', weekday: 0 }),
+    ).rejects.toThrow(LEAD_REFUSAL);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it("allows the branch the grant names, and still allows the department's own lead", async () => {
+    setupSelectSequence([bdIn(GRANTED_BRANCH)], []);
+    await expect(listTemplates(mockDb, grantElsewhereAuth, branchDeptId)).resolves.toBeDefined();
+
+    const leadInHome = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('department', branchDeptId, HOME_BRANCH)],
+    });
+    setupSelectSequence(
+      [{ ...bdIn(HOME_BRANCH), leadMemberId: leadInHome.memberId }],
+      [{ ...sampleTemplate, branchDepartmentId: branchDeptId }],
+      [],
+    );
+    setupUpdateSequence([{ ...sampleTemplate }]);
+    await expect(
+      updateTemplate(mockDb, leadInHome, branchDeptId, templateId, { name: 'T2' }),
+    ).resolves.toBeDefined();
+  });
+});

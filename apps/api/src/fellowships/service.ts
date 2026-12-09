@@ -38,26 +38,38 @@ function joinRequestPortalUrl(fellowshipId: string): string {
   return `${base}/fellowships/${fellowshipId}`;
 }
 
-function enforceBranchScope(auth: AuthContext, branchId?: string) {
-  if (authHasCapability(auth, 'branch:read')) return;
-  if (branchId && branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only access fellowships in your branch');
-  }
+function enforceBranchScope(auth: AuthContext, branchId: string) {
+  if (branchId === auth.branchId) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
+  throw new ForbiddenError('You can only access fellowships in your branch');
 }
 
 /**
- * Gate writes that require fellowship leadership. System admins and pastors
- * always pass. A `leader` whose memberId matches the fellowship lead or
- * co-lead passes, UNLESS the request carries a fellowship scope tied to a
- * different fellowship — in that case Phase 4's per-request narrowing
- * (`enforceScopeAllows`) rejects so a scope-bound leader can't act on a
- * fellowship outside their picked scope (even if they technically lead it).
+ * Gate writes that require fellowship leadership.
+ *
+ * Three ways through, in order: a platform admin (`systemRole === 'admin'`,
+ * short-circuited inside the matcher); a caller holding `branch:read` over
+ * THIS fellowship's branch; or the fellowship's own lead / co-lead.
+ *
+ * There is no longer a "pastors always pass" tier — `systemRole` is
+ * `'admin' | 'member'` and pastoral authority arrives as a grant like any
+ * other. `enforceScopeAllows` on the lead path is dormant: nothing mints
+ * `auth.scope` since the role switcher was removed, so it is a no-op kept
+ * alive by tests that construct a scope by hand.
  */
 function enforceLeaderOrAbove(
   auth: AuthContext,
-  fellowship: { id: string; leaderId: string | null; coLeaderId: string | null },
+  fellowship: { id: string; branchId: string; leaderId: string | null; coLeaderId: string | null },
 ) {
-  if (authHasCapability(auth, 'branch:read')) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId })) return;
   if (
     authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
     (fellowship.leaderId === auth.memberId || fellowship.coLeaderId === auth.memberId)

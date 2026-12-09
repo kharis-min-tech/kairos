@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { AuthContext } from '@kairos/types';
+import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 
 function createChain(result: unknown = []) {
   const chain: Record<string, unknown> = {};
@@ -283,5 +285,108 @@ describe('listOverdueFellowshipFollowups', () => {
     await expect(
       listOverdueFellowshipFollowups(mockDb, memberAuth, fellowshipId),
     ).rejects.toThrow('Only fellowship leaders or above');
+  });
+});
+
+// ── Branch scoping: a grant is effective only where it was granted ─────────
+//
+// `authHasCapability(auth, cap)` called with two arguments is true when the
+// caller holds `cap` over ANY branch, so every guard in this module passed
+// for every branch in the church. Measured: a Branch Data Admin granted over
+// Freetown, home branch London Central, read London Central's rows and could
+// not read Freetown's.
+//
+// HOME is the caller's home branch, GRANTED the one branch they hold a grant
+// over, FOREIGN a third branch held by nobody. FOREIGN is what makes the
+// `enforceBranchScope` rows mean anything: with only HOME and GRANTED every
+// row is green before and after the fix, because both already passed.
+//
+// The table IS this module's surface. An export added without a row here
+// shows up in review.
+// Every export here routes through `enforceFellowshipAccess`, which runs
+// `enforceBranchScope` then `enforceLeaderOrAbove`, so the FOREIGN rows all
+// stop at the branch guard. The lead guard's own change — refusing a
+// fellowship in the caller's HOME branch when the grant is elsewhere — gets
+// its own case below.
+const HOME_BRANCH = '220e8400-0000-0000-0000-0000000000a1';
+const GRANTED_BRANCH = '220e8400-0000-0000-0000-0000000000a2';
+const FOREIGN_BRANCH = '220e8400-0000-0000-0000-0000000000a3';
+const NOT_THE_CALLER = '000-somebody-else';
+
+const grantElsewhereAuth = grantedElsewhere({
+  home: HOME_BRANCH,
+  granted: GRANTED_BRANCH,
+});
+
+const BRANCH_REFUSAL = 'You can only access fellowships in your branch';
+const LEAD_REFUSAL = 'Only fellowship leaders or above can perform this action';
+
+function fellowshipIn(branch: string) {
+  return { ...sampleFellowship, branchId: branch, leaderId: NOT_THE_CALLER, coLeaderId: null };
+}
+
+type ScopeEntry = [string, (auth: AuthContext) => Promise<unknown>];
+
+const SCOPE_ENTRY_POINTS: ScopeEntry[] = [
+  ['createFellowshipFollowup', (a) =>
+    createFellowshipFollowup(mockDb, a, fellowshipId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+    })],
+  ['updateFellowshipFollowup', (a) =>
+    updateFellowshipFollowup(mockDb, a, fellowshipId, followupId, { notes: 'edited' })],
+  ['deleteFellowshipFollowup', (a) =>
+    deleteFellowshipFollowup(mockDb, a, fellowshipId, followupId)],
+  ['listFellowshipFollowupsForMember', (a) =>
+    listFellowshipFollowupsForMember(mockDb, a, fellowshipId, memberAId)],
+  ['listFellowshipFollowups', (a) => listFellowshipFollowups(mockDb, a, fellowshipId, {})],
+  ['listOverdueFellowshipFollowups', (a) =>
+    listOverdueFellowshipFollowups(mockDb, a, fellowshipId)],
+];
+
+describe('fellowship follow-ups: cross-branch scoping', () => {
+  it.each(SCOPE_ENTRY_POINTS)(
+    '%s refuses a fellowship in a branch the caller holds no grant over',
+    async (_name, call) => {
+      setupSelectSequence([fellowshipIn(FOREIGN_BRANCH)], []);
+      setupInsert([{ id: followupId }]);
+      setupUpdate([{ id: followupId }]);
+      setupDelete([]);
+      await expect(call(grantElsewhereAuth)).rejects.toThrow(BRANCH_REFUSAL);
+    },
+  );
+
+  it("refuses a write on a fellowship in the caller's OWN branch when the grant is elsewhere", async () => {
+    // Past the branch guard (home branch always reads), stopped by the lead
+    // guard — which used to pass on the strength of a grant held elsewhere.
+    setupSelectSequence([fellowshipIn(HOME_BRANCH)], []);
+    setupInsert([{ id: followupId }]);
+    await expect(
+      createFellowshipFollowup(mockDb, grantElsewhereAuth, fellowshipId, memberAId, {
+        contactMethod: 'Phone Call',
+        contactStatus: 'Successful',
+      }),
+    ).rejects.toThrow(LEAD_REFUSAL);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it("allows the branch the grant names, and still allows the fellowship's own leader", async () => {
+    setupSelectSequence([fellowshipIn(GRANTED_BRANCH)], []);
+    await expect(
+      listFellowshipFollowups(mockDb, grantElsewhereAuth, fellowshipId, {}),
+    ).resolves.toBeDefined();
+
+    const leaderInHome = testAuth({
+      memberId: '000-leader-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('fellowship', fellowshipId, HOME_BRANCH)],
+    });
+    setupSelectSequence(
+      [{ ...fellowshipIn(HOME_BRANCH), leaderId: leaderInHome.memberId }],
+      [],
+    );
+    await expect(
+      listFellowshipFollowups(mockDb, leaderInHome, fellowshipId, {}),
+    ).resolves.toBeDefined();
   });
 });
