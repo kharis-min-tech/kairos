@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import {
@@ -59,35 +59,56 @@ describe('useDateFilter', () => {
     expect(screen.getAllByText(/^row /)).toHaveLength(2);
   });
 
-  it('narrows to two days chosen apart, and nothing between them', async () => {
-    // The 11th and the 18th, not the 11th through the 18th.
+  it('completes the range on the second click, taking the days between', async () => {
+    // Click the 4th, click the 11th: that stretch of October. All three
+    // rows fall inside it, and the control is inclusive at both ends.
     render(<Harness />);
     await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
     await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 11 October 2026/ }));
     expect(screen.getAllByText(/^row /)).toHaveLength(3);
-
-    // Drop the 4th; only the 11th's row survives.
-    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
-    expect(screen.getAllByText(/^row /)).toHaveLength(1);
-  });
-
-  it('keeps both ends of a dragged range', () => {
-    render(<Harness />);
-    fireEvent.pointerDown(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
-    fireEvent.pointerEnter(screen.getByRole('gridcell', { name: /Sunday, 11 October 2026/ }));
-    fireEvent.pointerUp(window);
-    // Inclusive at both ends: all three rows fall in 4–11 October.
-    expect(screen.getAllByText(/^row /)).toHaveLength(3);
     expect(screen.getByRole('button', { name: /4 – 11 October 2026/ })).toBeInTheDocument();
   });
 
-  it('trims the repeated month from a range inside one month', () => {
+  it('starts a fresh range from a click on a finished one', async () => {
+    // The third click. Extending would mean the filter could only ever
+    // grow, with no way to move to a different week.
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 11 October 2026/ }));
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 11 October 2026/ }));
+    expect(screen.getAllByText(/^row /)).toHaveLength(1);
+  });
+
+  it('clears when the pending start is clicked again', async () => {
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
+    expect(screen.getAllByText(/^row /)).toHaveLength(2);
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
+    expect(screen.getAllByText(/^row /)).toHaveLength(3);
+  });
+
+  it('trims the repeated month from a range inside one month', async () => {
     // "4 October 2026 – 11 October 2026" makes the reader do the comparing.
     render(<Harness />);
-    fireEvent.pointerDown(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
-    fireEvent.pointerEnter(screen.getByRole('gridcell', { name: /Sunday, 11 October 2026/ }));
-    fireEvent.pointerUp(window);
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 11 October 2026/ }));
     expect(screen.getByText(/3 services between/)).toBeInTheDocument();
+  });
+
+  it('tells the reader that a lone date is a start, not the whole filter', async () => {
+    // Without this the one-day filter reads as the entire interaction and
+    // the range is never discovered.
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 4 October 2026/ }));
+    expect(screen.getByText(/Click another date to end the range/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 11 October 2026/ }));
+    expect(screen.queryByText(/Click another date to end the range/)).not.toBeInTheDocument();
+  });
+
+  it('asks for a start and an end before anything is chosen', () => {
+    render(<Harness />);
+    expect(screen.getByText(/Click a start date, then an end date/)).toBeInTheDocument();
   });
 
   it('counts a day by its local date, not its UTC one', () => {
