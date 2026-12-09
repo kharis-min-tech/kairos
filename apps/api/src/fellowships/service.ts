@@ -189,6 +189,39 @@ export async function getFellowship(db: Database, auth: AuthContext, id: string)
   return fellowship;
 }
 
+/**
+ * `getFellowship` plus the two facts the detail SCREEN needs: how many members
+ * there are, and whether this caller may see who they are.
+ *
+ * Separate from `getFellowship` on purpose. That function is the module's
+ * load-and-authorize helper — a dozen service functions call it before a write
+ * — so the two extra queries belong on the route boundary that needs them,
+ * not on every caller that only wanted the row and a branch check.
+ *
+ * The roster endpoint returns `[]` both when a fellowship is empty and when the
+ * caller may not see it. Shipping the verdict beside the count is what lets the
+ * client say "4 members, visible once you join" instead of reporting a
+ * permission decision as a fact about the fellowship.
+ */
+export async function getFellowshipDetail(db: Database, auth: AuthContext, id: string) {
+  const fellowship = await getFellowship(db, auth, id);
+
+  const [[tally], rosterAccess] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(fellowshipMembers)
+      .where(
+        and(
+          eq(fellowshipMembers.fellowshipId, fellowship.id),
+          eq(fellowshipMembers.isActive, true),
+        ),
+      ),
+    resolveFellowshipRosterAccess(db, auth, fellowship),
+  ]);
+
+  return { ...fellowship, memberCount: tally!.value, rosterAccess };
+}
+
 export async function createFellowship(
   db: Database,
   auth: AuthContext,
@@ -340,28 +373,89 @@ export async function deactivateFellowship(db: Database, auth: AuthContext, id: 
 
 // ── Fellowship Members ─────────────────────────────────────
 
+/**
+ * How much of a fellowship's roster this caller may see. The department
+ * module's twin carries the full rationale; the short version is that the
+ * roster and the detail endpoint must reach the SAME verdict, because the
+ * detail response now tells the client whether a list is worth asking for.
+ *
+ *   full  → branch-tier read, or `fellowship:read` on this fellowship
+ *   peer  → an active member of the fellowship, and nothing more
+ *   none  → everyone else
+ */
+export type RosterAccess = 'full' | 'peer' | 'none';
+
+export async function resolveFellowshipRosterAccess(
+  db: Database,
+  auth: AuthContext,
+  fellowship: { id: string },
+): Promise<RosterAccess> {
+  if (
+    authHasCapability(auth, 'branch:read') ||
+    authHasCapability(auth, 'fellowship:read', { kind: 'fellowship', id: fellowship.id })
+  ) {
+    return 'full';
+  }
+
+  const [activeMembership] = await db
+    .select({ id: fellowshipMembers.id })
+    .from(fellowshipMembers)
+    .where(
+      and(
+        eq(fellowshipMembers.fellowshipId, fellowship.id),
+        eq(fellowshipMembers.memberId, auth.memberId),
+        eq(fellowshipMembers.isActive, true),
+      ),
+    );
+  return activeMembership ? 'peer' : 'none';
+}
+
+/**
+ * The only fields a peer member receives: who is in the fellowship, and
+ * nothing about them. An allowlist for the same reason the department twin and
+ * `DIRECTORY_CORE_FIELDS` are — a column added later is withheld by default.
+ *
+ * The previous projection nulled `nbStage` alone and shipped the rest, so
+ * `notes` went out to every peer. On a fellowship membership that field is
+ * written only by a holder of `fellowship:write`, which makes it leadership
+ * commentary about a member.
+ */
+const ROSTER_CORE_FIELDS = [
+  'id',
+  'fellowshipId',
+  'memberId',
+  'memberFirstName',
+  'memberLastName',
+  'memberPhotoUrl',
+  'isActive',
+] as const;
+
+type RosterCoreKey = (typeof ROSTER_CORE_FIELDS)[number];
+
+function projectRosterRow<T extends { memberId: string } & Record<string, unknown>>(
+  row: T,
+  full: boolean,
+  selfMemberId: string,
+): Partial<T> & Pick<T, Extract<keyof T, RosterCoreKey>> {
+  // Your own row always comes back whole. You are a peer to everyone else on
+  // the roster and entitled to your own record — the "My department" and "My
+  // fellowship" screens read the caller's own row off this list to show their
+  // join date and probation status, and narrowing it would hide a member's
+  // own membership from them.
+  if (full || row.memberId === selfMemberId) return row;
+  const core = {} as Record<string, unknown>;
+  for (const field of ROSTER_CORE_FIELDS) {
+    if (field in row) core[field] = row[field];
+  }
+  return core as Partial<T> & Pick<T, Extract<keyof T, RosterCoreKey>>;
+}
+
 export async function listFellowshipMembers(db: Database, auth: AuthContext, fellowshipId: string) {
   const fellowship = await getFellowship(db, auth, fellowshipId);
 
-  // Non-admin/pastor/leader members can only see the roster if they are active members themselves.
-  // RBAC Phase 4b: branch-tier admins or this fellowship's leader pass.
-  const isPrivileged =
-    authHasCapability(auth, 'branch:read') ||
-    authHasCapability(auth, 'fellowship:read', { kind: 'fellowship', id: fellowship.id });
-
-  if (!isPrivileged) {
-    const [activeMembership] = await db
-      .select({ id: fellowshipMembers.id })
-      .from(fellowshipMembers)
-      .where(
-        and(
-          eq(fellowshipMembers.fellowshipId, fellowshipId),
-          eq(fellowshipMembers.memberId, auth.memberId),
-          eq(fellowshipMembers.isActive, true),
-        ),
-      );
-    if (!activeMembership) return [];
-  }
+  const access = await resolveFellowshipRosterAccess(db, auth, fellowship);
+  if (access === 'none') return [];
+  const isPrivileged = access === 'full';
 
   const rows = await db
     .select({
@@ -392,9 +486,8 @@ export async function listFellowshipMembers(db: Database, auth: AuthContext, fel
       and(eq(fellowshipMembers.fellowshipId, fellowship.id), eq(fellowshipMembers.isActive, true)),
     );
 
-  // Peer members (non-privileged) don't get to see each other's NB stage.
-  if (isPrivileged) return rows;
-  return rows.map((r) => ({ ...r, nbStage: null }));
+  // A peer sees who is in the fellowship and nothing else.
+  return rows.map((r) => projectRosterRow(r, isPrivileged, auth.memberId));
 }
 
 export async function addFellowshipMember(

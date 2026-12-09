@@ -51,7 +51,7 @@ import {
   createGlobalDepartment,
   updateGlobalDepartment,
   listBranchDepartments,
-  getBranchDepartment,
+  getBranchDepartmentDetail,
   createBranchDepartment,
   updateBranchDepartment,
   deactivateBranchDepartment,
@@ -169,7 +169,7 @@ departmentsRouter.get('/', zValidator('query', listBranchDepartmentsQuerySchema)
 
 departmentsRouter.get('/:id', async (c) => {
   const auth = getAuth(c);
-  const dept = await getBranchDepartment(db, auth, c.req.param('id')!);
+  const dept = await getBranchDepartmentDetail(db, auth, c.req.param('id')!);
   return c.json(successResponse(dept));
 });
 
