@@ -1478,22 +1478,59 @@ describe('getMember — minor redaction', () => {
 });
 
 describe('listMembers — minor redaction', () => {
-  it('redacts in-list minors for a fellowship leader (full row, nulled fields)', async () => {
-    // A fellowship leader gets full rows but holds no `branch:read`, so the
-    // minor's sensitive fields come back NULL inside an otherwise full row.
-    // selects: members they guard → none; rows; count.
+  /**
+   * A fellowship leader now gets the CORE row for someone outside their
+   * groups, where they used to get the whole record.
+   *
+   * This test used to assert the opposite — "a fellowship leader gets full
+   * rows" — and that was the finding: holding `fellowship:read` handed over
+   * email, phone, address, date of birth and emergency contacts for every
+   * adult in the branch, two hundred of whom are not in their fellowship.
+   *
+   * selects, in order: members they guard → rows → count → fellowships they
+   * lead → departments they lead. Both leadership lookups come back empty, so
+   * the two member-of-group queries never run.
+   */
+  it('gives a fellowship leader the core row for someone outside their groups', async () => {
     const adult = { ...minorMember, id: 'adult-1', dateOfBirth: '1980-01-01' };
-    setupSelectSequence([], [minorMember, adult], [{ count: 2 }]);
+    setupSelectSequence([], [minorMember, adult], [{ count: 2 }], [], []);
     const result = await listMembers(mockDb, fellowshipLeaderAuth, { page: 1, limit: 20 });
-    const minorRow = result.data.find((m) => m.id === 'minor-1')!;
-    const adultRow = result.data.find((m) => m.id === 'adult-1')!;
-    expect(minorRow.isMinor).toBe(true);
-    expect(minorRow.redacted).toBe(true);
-    expect(minorRow.email).toBeNull();
-    expect(minorRow.phone).toBeNull();
-    expect(adultRow.isMinor).toBe(false);
-    expect(adultRow.redacted).toBe(false);
-    expect(adultRow.email).toBe('kid@test.com');
+
+    const adultRow = result.data.find((m) => m.id === 'adult-1')! as Record<string, unknown>;
+    expect(adultRow['firstName']).toBe('Tiny');
+    expect(Object.keys(adultRow)).not.toContain('email');
+    expect(Object.keys(adultRow)).not.toContain('phone');
+    expect(Object.keys(adultRow)).not.toContain('address');
+  });
+
+  /**
+   * Minor protection is NOT loosened by group leadership.
+   *
+   * Leading a youth fellowship does not make a child's date of birth and
+   * emergency contacts yours to read — that stays with safeguarding, the
+   * guardian, and the branch admins who can edit the record. So a minor in
+   * your own group comes back marked `redacted` with those fields null, the
+   * same answer every other non-safeguarding reader gets.
+   */
+  it('does not unredact a minor just because they are in a led group', async () => {
+    // guarded → rows → count → led fellowships (one) → led departments (none)
+    // → members of that fellowship (the minor). The department-members query
+    // is skipped entirely because there are no led departments.
+    setupSelectSequence(
+      [],
+      [minorMember],
+      [{ count: 1 }],
+      [{ id: 'f-1' }],
+      [],
+      [{ memberId: 'minor-1' }],
+    );
+    const result = await listMembers(mockDb, fellowshipLeaderAuth, { page: 1, limit: 20 });
+    const row = result.data[0]! as Record<string, unknown>;
+
+    expect(row['isMinor']).toBe(true);
+    expect(row['redacted']).toBe(true);
+    expect(row['email']).toBeNull();
+    expect(row['phone']).toBeNull();
   });
 
   it('does not redact for a guardian viewing their own child in the list', async () => {
@@ -1507,17 +1544,30 @@ describe('listMembers — minor redaction', () => {
     expect(minorRow.email).toBe('kid@test.com');
   });
 
-  it('a guardian with NO grant sees their child unredacted but still core-only', async () => {
-    // The projection and the redaction are independent: `redacted` is false
-    // because they are the guardian, and the contact fields are absent because
-    // they hold no directory capability. Their child's full record is one tap
-    // away on the detail endpoint, which the guardian path also admits.
-    setupSelectSequence([{ memberId: 'minor-1' }], [minorMember], [{ count: 1 }]);
+  /**
+   * A guardian now sees their own child's full row in the LIST, not just on
+   * the detail page.
+   *
+   * This asserted core-only before, and the comment it carried gave the game
+   * away: "their child's full record is one tap away on the detail endpoint,
+   * which the guardian path also admits." The list and the detail page
+   * disagreed about the same person for no reason anyone had chosen — the
+   * old code took two independent decisions (is this row redacted / is this
+   * caller a full-row caller) and a guardian passed the first and failed the
+   * second.
+   *
+   * Now that depth is one per-row question, both answer the same way. No new
+   * data reaches the guardian; it reaches them in one fewer tap.
+   */
+  it("gives a guardian their own child's full row in the list", async () => {
+    // guarded → the child; rows; count; led fellowships → none; led departments → none.
+    setupSelectSequence([{ memberId: 'minor-1' }], [minorMember], [{ count: 1 }], [], []);
     const result = await listMembers(mockDb, guardianAuth, { page: 1, limit: 20 });
     const row = result.data[0]! as Record<string, unknown>;
+
     expect(row['redacted']).toBe(false);
-    expect(Object.keys(row)).not.toContain('email');
     expect(row['firstName']).toBe('Tiny');
+    expect(row['email']).toBe('kid@test.com');
   });
 
   it('admin sees all list rows unredacted without a capability prefetch', async () => {
@@ -1614,6 +1664,82 @@ describe('listMembers — minor redaction', () => {
     };
     walk((mockDb.select as ReturnType<typeof vi.fn>).mock.results[1]!.value.where.mock.calls[0]![0]);
     expect(strings).toContain(branchId);
+  });
+
+  /**
+   * The directory's row scope used to be decided by an UNSCOPED
+   * `authHasCapability(auth, 'branch:read')`, which is true for a holder on
+   * ANY branch. A Branch Admin of one branch therefore fell past the branch
+   * filter into an arm that added no condition at all unless the request
+   * carried `?branchId=` — so they read the whole church's roll, every row
+   * with email, phone and date of birth, because `branch:read` is also what
+   * earns the unredacted fields.
+   *
+   * Confirmed against the dev seed before the fix: a Branch Data Admin of
+   * Accra received 41 rows spanning all five branches.
+   */
+  it('narrows a branch admin to the branches their grants actually reach', async () => {
+    setupSelectSequence([], [], [{ count: 0 }]);
+    await listMembers(mockDb, branchAdminOtherBranchAuth, { page: 1, limit: 20 });
+
+    const strings: string[] = [];
+    const seen = new Set<unknown>();
+    const walk = (v: unknown) => {
+      if (typeof v === 'string') strings.push(v);
+      else if (v && typeof v === 'object' && !seen.has(v)) {
+        seen.add(v);
+        Object.values(v as Record<string, unknown>).forEach(walk);
+      }
+    };
+    walk((mockDb.select as ReturnType<typeof vi.fn>).mock.results[1]!.value.where.mock.calls[0]![0]);
+
+    // Their own branch is in the filter; the branch they hold nothing over
+    // is not — and before the fix NEITHER was, because no condition was added.
+    expect(strings).toContain(otherBranchId);
+    expect(strings).not.toContain(branchId);
+  });
+
+  it('refuses to widen when ?branchId= names a branch the caller cannot read', async () => {
+    setupSelectSequence([], [], [{ count: 0 }]);
+    await listMembers(mockDb, branchAdminOtherBranchAuth, {
+      page: 1,
+      limit: 20,
+      branchId, // a branch they hold no grant over
+    });
+
+    const strings: string[] = [];
+    const seen = new Set<unknown>();
+    const walk = (v: unknown) => {
+      if (typeof v === 'string') strings.push(v);
+      else if (v && typeof v === 'object' && !seen.has(v)) {
+        seen.add(v);
+        Object.values(v as Record<string, unknown>).forEach(walk);
+      }
+    };
+    walk((mockDb.select as ReturnType<typeof vi.fn>).mock.results[1]!.value.where.mock.calls[0]![0]);
+
+    // Resolves to nothing rather than falling back to everything they CAN read.
+    expect(strings).toContain('false');
+    expect(strings).not.toContain(branchId);
+  });
+
+  it('still lets a platform admin read every branch', async () => {
+    // Two selects, not three: the guardianship prefetch is skipped for a
+    // platform admin, so the rows query is the first.
+    setupSelectSequence([], [{ count: 0 }]);
+    await listMembers(mockDb, adminAuth, { page: 1, limit: 20 });
+
+    const strings: string[] = [];
+    const seen = new Set<unknown>();
+    const walk = (v: unknown) => {
+      if (typeof v === 'string') strings.push(v);
+      else if (v && typeof v === 'object' && !seen.has(v)) {
+        seen.add(v);
+        Object.values(v as Record<string, unknown>).forEach(walk);
+      }
+    };
+    walk((mockDb.select as ReturnType<typeof vi.fn>).mock.results[0]!.value.where.mock.calls[0]![0]);
+    expect(strings).not.toContain(branchId);
   });
 });
 
