@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
+import type { AuthContext } from '@kairos/types';
+import { bdaOver, grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3d: stub the lead/deputy-grant sync. Sync behavior covered in
@@ -391,7 +392,7 @@ describe('createBranchDepartment', () => {
   it('throws ForbiddenError for member', async () => {
     await expect(
       createBranchDepartment(mockDb, memberAuth, createData),
-    ).rejects.toThrow('Only admins and pastors');
+    ).rejects.toThrow('You can only create departments in a branch you administer');
   });
 
   it('throws ValidationError if branch not found', async () => {
@@ -495,9 +496,12 @@ describe('deactivateBranchDepartment', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
+    // The department is in the member's own branch, so the load and the
+    // branch-read guard both pass; the branch-WRITE check is what refuses.
+    setupSelect([sampleBranchDept]);
     await expect(
       deactivateBranchDepartment(mockDb, memberAuth, branchDeptId),
-    ).rejects.toThrow('Only admins and pastors');
+    ).rejects.toThrow('You can only manage departments in a branch you administer');
   });
 });
 
@@ -1243,6 +1247,99 @@ describe('departments: a grant is effective only where it was granted', () => {
     setupUpdate([deptIn(HOME_BRANCH, { leadMemberId: leadInHome.memberId })]);
     await expect(
       updateBranchDepartment(mockDb, leadInHome, branchDeptId, { description: 'x' }),
+    ).resolves.toBeDefined();
+  });
+});
+
+// ── Group C: cross-branch writes ───────────────────────────────────────────
+//
+// `createBranchDepartment` validated only that the target branch row EXISTS,
+// never that the caller held anything over it, so a Branch Data Admin for one
+// branch could stand up a department in any branch in the church.
+// `deactivateBranchDepartment` gated on a scope-less `branch:read`.
+
+const groupCCreateData = {
+  branchId: HOME_BRANCH,
+  departmentId,
+  leadMemberId: leaderAuth.memberId,
+};
+
+const DEPT_CREATE_REFUSAL = 'You can only create departments in a branch you administer';
+const DEPT_MANAGE_REFUSAL = 'You can only manage departments in a branch you administer';
+const DEPT_READ_REFUSAL = 'This department belongs to a different branch';
+
+type DeptWriteCase = [string, 'HOME' | 'FOREIGN', string, (auth: AuthContext) => Promise<unknown>];
+
+const GROUP_C_DEPT_CASES: DeptWriteCase[] = [
+  ['createBranchDepartment', 'HOME', DEPT_CREATE_REFUSAL, (a) =>
+    createBranchDepartment(mockDb, a, { ...groupCCreateData, branchId: HOME_BRANCH })],
+  ['createBranchDepartment', 'FOREIGN', DEPT_CREATE_REFUSAL, (a) =>
+    createBranchDepartment(mockDb, a, { ...groupCCreateData, branchId: FOREIGN_BRANCH })],
+  ['deactivateBranchDepartment', 'HOME', DEPT_MANAGE_REFUSAL, (a) =>
+    deactivateBranchDepartment(mockDb, a, branchDeptId)],
+  ['deactivateBranchDepartment', 'FOREIGN', DEPT_READ_REFUSAL, (a) =>
+    deactivateBranchDepartment(mockDb, a, branchDeptId)],
+];
+
+describe('departments: a branch-tier write is checked against the branch it targets', () => {
+  it.each(GROUP_C_DEPT_CASES)(
+    '%s refuses a target in %s for a caller whose grant is over another branch',
+    async (_name, target, message, call) => {
+      const branch = target === 'HOME' ? HOME_BRANCH : FOREIGN_BRANCH;
+      setupSelect([deptIn(branch)]);
+      setupUpdate([deptIn(branch)]);
+      await expect(call(grantElsewhereAuth)).rejects.toThrow(message);
+      expect(mockDb.update).not.toHaveBeenCalled();
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('createBranchDepartment refuses before it looks the branch up', async () => {
+    // So the error cannot be used to learn which branches exist.
+    await expect(
+      createBranchDepartment(mockDb, grantElsewhereAuth, {
+        ...groupCCreateData,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).rejects.toThrow(DEPT_CREATE_REFUSAL);
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  it('a department lead cannot change leadership using a branch grant held elsewhere', async () => {
+    // The dual-grant case, and the only way the leadership gate's scope is
+    // observable. This caller leads a department in their HOME branch, so
+    // `enforceLeaderOrAbove` lets them through, and separately holds
+    // Branch Data Admin over GRANTED. The leadership gate asked "do you hold
+    // `branch:write` anywhere", which they do, so they could reassign the
+    // lead of a department in a branch they administer nothing in.
+    const leadHereAdminThere = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [
+        groupGrant('department', branchDeptId, HOME_BRANCH),
+        bdaOver(GRANTED_BRANCH),
+      ],
+    });
+    setupSelect([deptIn(HOME_BRANCH, { leadMemberId: leadHereAdminThere.memberId })]);
+    setupUpdate([deptIn(HOME_BRANCH)]);
+    await expect(
+      updateBranchDepartment(mockDb, leadHereAdminThere, branchDeptId, {
+        leadMemberId: memberId,
+      }),
+    ).rejects.toThrow('Only branch admins can change department leadership');
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('the same lead can still edit everything that is not leadership', async () => {
+    const leadHereAdminThere = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('department', branchDeptId, HOME_BRANCH)],
+    });
+    setupSelect([deptIn(HOME_BRANCH, { leadMemberId: leadHereAdminThere.memberId })]);
+    setupUpdate([deptIn(HOME_BRANCH, { description: 'new' })]);
+    await expect(
+      updateBranchDepartment(mockDb, leadHereAdminThere, branchDeptId, { description: 'new' }),
     ).resolves.toBeDefined();
   });
 });

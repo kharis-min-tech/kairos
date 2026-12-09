@@ -299,3 +299,46 @@ describe('isPrivileged', () => {
     expect(isPrivileged('member', [branchGrant(FunctionalRole.BranchPastor)])).toBe(true);
   });
 });
+
+// ── The branch:read → branch:write switch, pinned ──────────────────────────
+
+describe('branch:read and branch:write travel together', () => {
+  /**
+   * Six branch-tier writes in the API gated on `branch:read` and now gate on
+   * `branch:write` (the RBAC sweep, group C: creating, editing and
+   * deactivating fellowships and branch departments, and approving a signup).
+   *
+   * That switch is not observable through any grant that can exist today —
+   * every role carrying `branch:read` also carries `branch:write` — so no
+   * service test can prove it is right. It is only observable the day
+   * somebody adds a read-only branch role, which is exactly the day the
+   * switch starts mattering and the day a reviewer needs to be told.
+   *
+   * So the assertion lives here, on the catalogue, rather than on any of the
+   * six call sites. If it fails, the failure is not a bug in this file: it
+   * means a read-only branch role has arrived and every `branch:write` gate
+   * added by group C needs re-reading against it.
+   */
+  const branchRoles = (Object.keys(RoleCapabilities) as FunctionalRole[]).filter((role) =>
+    RoleCapabilities[role].includes('branch:read'),
+  );
+
+  it('there is at least one role to check, so this test cannot pass vacuously', () => {
+    expect(branchRoles.length).toBeGreaterThan(0);
+  });
+
+  it.each(branchRoles)('%s carries branch:write as well as branch:read', (role) => {
+    expect(RoleCapabilities[role]).toContain('branch:write');
+  });
+
+  it('and no role carries branch:write without branch:read', () => {
+    // The converse, for completeness: a write-only branch role would make the
+    // reverse switch unsafe too, and `enforceBranchScope` still reads.
+    const writers = (Object.keys(RoleCapabilities) as FunctionalRole[]).filter((role) =>
+      RoleCapabilities[role].includes('branch:write'),
+    );
+    for (const role of writers) {
+      expect(RoleCapabilities[role]).toContain('branch:read');
+    }
+  });
+});

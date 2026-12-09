@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireCapability, getAuth } from '../middleware/auth';
+import { authMiddleware, requireCapability, getAuth, branchIdFromBody } from '../middleware/auth';
 
 const fellowshipScope = (c: import('hono').Context) => ({
   kind: 'fellowship' as const,
@@ -80,11 +80,16 @@ fellowshipsRouter.get('/:id', async (c) => {
   return c.json(successResponse(fellowship));
 });
 
-fellowshipsRouter.post('/', requireCapability('branch:write'), zValidator('json', createFellowshipSchema), async (c) => {
-  const auth = getAuth(c);
-  const fellowship = await createFellowship(db, auth, c.req.valid('json'));
-  return c.json(successResponse(fellowship), 201);
-});
+fellowshipsRouter.post(
+  '/',
+  zValidator('json', createFellowshipSchema),
+  requireCapability('branch:write', branchIdFromBody),
+  async (c) => {
+    const auth = getAuth(c);
+    const fellowship = await createFellowship(db, auth, c.req.valid('json'));
+    return c.json(successResponse(fellowship), 201);
+  },
+);
 
 fellowshipsRouter.patch('/:id', requireCapability('branch:write'), zValidator('json', updateFellowshipSchema), async (c) => {
   const auth = getAuth(c);

@@ -190,6 +190,28 @@ export function requireCapability(
 }
 
 /**
+ * Scope closure for a route whose request body names the target branch.
+ *
+ * `requireCapability('branch:write', branchIdFromBody)` turns the coarse
+ * "do you administer any branch?" gate into "do you administer THIS one?" at
+ * the route boundary. `zValidator('json', ...)` must be mounted BEFORE the
+ * gate, or the validated body is not there yet.
+ *
+ * The cast is unavoidable: a scope closure receives Hono's plain `Context`,
+ * which carries no validation targets on its type, so `c.req.valid('json')`
+ * is typed `never` there.
+ *
+ * Returns null when the body names no branch, which degrades to the coarse
+ * check rather than throwing a 500 — the service's own scoped check is
+ * authoritative, and every route using this has one.
+ */
+export function branchIdFromBody(c: Context): (RoleScope & { branchId?: string }) | null {
+  const body = (c.req as unknown as { valid: (t: 'json') => unknown }).valid('json');
+  const branchId = (body as { branchId?: unknown } | null | undefined)?.branchId;
+  return typeof branchId === 'string' ? { kind: 'branch', id: branchId } : null;
+}
+
+/**
  * Service-level helper re-export. The implementation lives in
  * `lib/grants.ts` so service files can use it without dragging in `../db`
  * (this module imports the db singleton, which throws at module-load time
