@@ -49,11 +49,48 @@ function webStore(): Storage | null {
   }
 }
 
+/**
+ * Refuse, on web, to pretend a secure option was honoured.
+ *
+ * Every method here takes `SecureStoreOptions`, and the web branch cannot
+ * honour any of them — `localStorage` has no Keychain class and no way to
+ * demand a passcode. Quietly dropping them would mean a caller asking for
+ * `requireAuthentication: true` receives plaintext storage and no error: the
+ * signature promises a guarantee the implementation does not make, and says
+ * nothing when it fails to.
+ *
+ * Nothing passes these options through this file today — `store/auth.ts` is
+ * the only caller and it passes none. This exists for the next step, and
+ * there is a specific one already in the tree. `lib/biometric.ts` seals
+ * REFRESH TOKENS with `requireAuthentication` and
+ * `WHEN_PASSCODE_SET_THIS_DEVICE_ONLY`, and still imports `expo-secure-store`
+ * directly — so on web it hits the same missing-native-module error this file
+ * was written to avoid. The obvious repair is to point it here, and the
+ * obvious repair must not silently move passcode-gated refresh tokens into
+ * `localStorage`.
+ *
+ * So it throws. A loud failure in a development preview is cheap; a silent
+ * downgrade of token storage is not.
+ */
+function refuseUnsupportedOptions(
+  options: SecureStore.SecureStoreOptions | undefined,
+  operation: string,
+): void {
+  if (!options?.requireAuthentication) return;
+  throw new Error(
+    `secure-store: ${operation} was asked for requireAuthentication, which the web ` +
+      'fallback cannot provide — it stores in localStorage, which no passcode guards. ' +
+      'Keep authentication-gated secrets (see lib/biometric.ts) on expo-secure-store ' +
+      'and off the web target.',
+  );
+}
+
 export async function getItemAsync(
   key: string,
   options?: SecureStore.SecureStoreOptions,
 ): Promise<string | null> {
   if (isWeb) {
+    refuseUnsupportedOptions(options, 'getItemAsync');
     try {
       return webStore()?.getItem(key) ?? null;
     } catch {
@@ -69,6 +106,7 @@ export async function setItemAsync(
   options?: SecureStore.SecureStoreOptions,
 ): Promise<void> {
   if (isWeb) {
+    refuseUnsupportedOptions(options, 'setItemAsync');
     try {
       webStore()?.setItem(key, value);
     } catch {
@@ -85,6 +123,7 @@ export async function deleteItemAsync(
   options?: SecureStore.SecureStoreOptions,
 ): Promise<void> {
   if (isWeb) {
+    refuseUnsupportedOptions(options, 'deleteItemAsync');
     try {
       webStore()?.removeItem(key);
     } catch {

@@ -207,6 +207,84 @@ export function Calendar({
     onMonthChange(new Date(month.getFullYear(), month.getMonth() + by, 1));
 
   /**
+   * ── Keyboard movement across the grid ─────────────────────────────────
+   *
+   * Every day is a real `<button>`, so the grid was already reachable and
+   * operable by keyboard. What it lacked was movement: Tab is the only way
+   * through, which means up to 42 stops to cross a month, and the WAI-ARIA
+   * grid pattern expects arrows instead.
+   *
+   * Arrows move by a day and by a week, Home and End reach the ends of the
+   * week, and PageUp/PageDown change month. A move that leaves the rendered
+   * six-week window turns the month over and takes focus with it, which is
+   * what makes the whole year reachable without touching the nav buttons.
+   *
+   * Focus is moved by querying the cell's `data-date` rather than by holding
+   * a ref per day: the grid re-renders on every month change, and a ref map
+   * would have to be invalidated in step with it.
+   */
+  const gridRef = React.useRef<HTMLDivElement | null>(null);
+  const [pendingFocus, setPendingFocus] = React.useState<string | null>(null);
+
+  const focusCell = React.useCallback((key: string): boolean => {
+    const el = gridRef.current?.querySelector<HTMLButtonElement>(`[data-date="${key}"]`);
+    if (!el) return false;
+    el.focus();
+    return true;
+  }, []);
+
+  // After a month change the target day exists only once the new grid has
+  // rendered, so the move is finished here rather than in the handler.
+  React.useEffect(() => {
+    if (!pendingFocus) return;
+    focusCell(pendingFocus);
+    setPendingFocus(null);
+  }, [pendingFocus, focusCell, month]);
+
+  const moveFocus = (from: string, deltaDays: number, monthDelta = 0) => {
+    const [y, m, d] = from.split('-').map(Number) as [number, number, number];
+    const target = monthDelta
+      ? new Date(y, m - 1 + monthDelta, d)
+      : new Date(y, m - 1, d + deltaDays);
+    const key = toDateKey(target);
+
+    // Already on screen? Move now. Otherwise turn the month over and let the
+    // effect above land the focus once the new cells exist.
+    if (!focusCell(key)) {
+      onMonthChange(new Date(target.getFullYear(), target.getMonth(), 1));
+      setPendingFocus(key);
+    }
+  };
+
+  const onCellKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, key: string) => {
+    const moves: Record<string, () => void> = {
+      ArrowLeft: () => moveFocus(key, -1),
+      ArrowRight: () => moveFocus(key, 1),
+      ArrowUp: () => moveFocus(key, -7),
+      ArrowDown: () => moveFocus(key, 7),
+      PageUp: () => moveFocus(key, 0, -1),
+      PageDown: () => moveFocus(key, 0, 1),
+      Home: () => {
+        const [y, m, d] = key.split('-').map(Number) as [number, number, number];
+        const date = new Date(y, m - 1, d);
+        // Monday-first, matching the header row.
+        moveFocus(key, -((date.getDay() + 6) % 7));
+      },
+      End: () => {
+        const [y, m, d] = key.split('-').map(Number) as [number, number, number];
+        const date = new Date(y, m - 1, d);
+        moveFocus(key, 6 - ((date.getDay() + 6) % 7));
+      },
+    };
+
+    const move = moves[e.key];
+    if (!move) return;
+    // Only once a move is recognised, so Tab, Enter and Space are untouched.
+    e.preventDefault();
+    move();
+  };
+
+  /**
    * 44px is the smallest thing a finger hits reliably — the floor in both
    * Apple's and Google's guidance, and WCAG 2.5.5. The glyph inside stays
    * small; the hit area around it does not.
@@ -243,7 +321,7 @@ export function Calendar({
         choose days rather than scroll the page. The rest of the page
         scrolls normally.
       */}
-      <div role="grid" aria-label={label} className="touch-none">
+      <div ref={gridRef} role="grid" aria-label={label} className="touch-none">
         <div role="row" className="grid grid-cols-7">
           {WEEKDAY_INITIALS.map((w, i) => (
             <div
@@ -271,6 +349,8 @@ export function Calendar({
                   key={key}
                   type="button"
                   role="gridcell"
+                  data-date={key}
+                  onKeyDown={(e) => onCellKeyDown(e, key)}
                   // The date is the accessible name; what is on it is the
                   // value. Without this a screen reader reads "8" and nothing
                   // else, and the dot is decoration it cannot see.
@@ -289,9 +369,6 @@ export function Calendar({
                   // day — the same handler covers both, because the range
                   // simply never grows.
                   onPointerDown={(e) => {
-                    // Shift-click extends from the existing span, so a range
-                    // can be chosen without dragging at all. Dragging is a
-                    // pointer gesture and a keyboard has none.
                     // Shift-click extends from the last day chosen, so a
                     // span can be picked without dragging. A keyboard has no
                     // drag gesture.

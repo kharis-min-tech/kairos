@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -238,5 +239,94 @@ describe('Calendar', () => {
     renderCalendar();
     expect(screen.getByRole('columnheader', { name: 'Saturday' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Sunday' })).toBeInTheDocument();
+  });
+});
+
+describe('Calendar keyboard movement', () => {
+  /**
+   * The month is a prop, so a `vi.fn()` onMonthChange never actually turns
+   * the page over. A move that leaves the rendered window only lands if the
+   * new month renders, so these tests hold the month in state.
+   */
+  function ControlledCalendar(props: Partial<React.ComponentProps<typeof Calendar>> = {}) {
+    const [month, setMonth] = React.useState(october);
+    return (
+      <Calendar
+        month={month}
+        onMonthChange={setMonth}
+        label="Filter by date"
+        {...props}
+      />
+    );
+  }
+
+  const cell = (name: RegExp) => screen.getByRole('gridcell', { name });
+
+  it('moves a day on with ArrowRight', async () => {
+    render(<ControlledCalendar />);
+    const start = cell(/Thursday, 15 October 2026/);
+    start.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(cell(/Friday, 16 October 2026/)).toHaveFocus();
+  });
+
+  it('moves a week on with ArrowDown and back with ArrowUp', async () => {
+    render(<ControlledCalendar />);
+    cell(/Thursday, 15 October 2026/).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(cell(/Thursday, 22 October 2026/)).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(cell(/Thursday, 15 October 2026/)).toHaveFocus();
+  });
+
+  it('reaches the Monday of the week with Home and the Sunday with End', async () => {
+    render(<ControlledCalendar />);
+    cell(/Thursday, 15 October 2026/).focus();
+    await userEvent.keyboard('{Home}');
+    expect(cell(/Monday, 12 October 2026/)).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    expect(cell(/Sunday, 18 October 2026/)).toHaveFocus();
+  });
+
+  it('turns the month over and takes focus with it when a move leaves the grid', async () => {
+    // 28 September is the first cell on show. One day back is not rendered,
+    // so the grid has to change before the focus can land anywhere.
+    render(<ControlledCalendar />);
+    cell(/Monday, 28 September 2026/).focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(screen.getByText('September 2026')).toBeInTheDocument();
+    expect(cell(/Sunday, 27 September 2026/)).toHaveFocus();
+  });
+
+  it('changes month on PageDown, keeping the day of the month', async () => {
+    render(<ControlledCalendar />);
+    cell(/Thursday, 15 October 2026/).focus();
+    await userEvent.keyboard('{PageDown}');
+    expect(screen.getByText('November 2026')).toBeInTheDocument();
+    expect(cell(/Sunday, 15 November 2026/)).toHaveFocus();
+  });
+
+  it('changes month on PageUp, keeping the day of the month', async () => {
+    render(<ControlledCalendar />);
+    cell(/Thursday, 15 October 2026/).focus();
+    await userEvent.keyboard('{PageUp}');
+    expect(screen.getByText('September 2026')).toBeInTheDocument();
+    expect(cell(/Tuesday, 15 September 2026/)).toHaveFocus();
+  });
+
+  it('moves without choosing, so arrowing across the grid filters nothing', async () => {
+    const onSelect = vi.fn();
+    render(<ControlledCalendar onSelect={onSelect} />);
+    cell(/Thursday, 15 October 2026/).focus();
+    await userEvent.keyboard('{ArrowRight}{ArrowDown}{End}{PageDown}');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('leaves Enter to the button, so the focused day can still be chosen', async () => {
+    const onSelect = vi.fn();
+    render(<ControlledCalendar onSelect={onSelect} />);
+    cell(/Thursday, 15 October 2026/).focus();
+    await userEvent.keyboard('{ArrowRight}{Enter}');
+    expect(onSelect).toHaveBeenCalledWith(['2026-10-16']);
   });
 });

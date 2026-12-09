@@ -316,7 +316,10 @@ export function Calendar({
                 <View
                   style={[
                     styles.dot,
-                    { backgroundColor: isChosen ? '#ffffff' : c.primary },
+                    // `onPrimary`, not a literal white: this dot sits on the
+                    // brand fill when the day is chosen, and the token is what
+                    // a palette change reaches.
+                    { backgroundColor: isChosen ? c.onPrimary : c.primary },
                   ]}
                 />
               ) : null}
@@ -361,7 +364,7 @@ function makeStyles(c: ThemeColors) {
     cellText: { ...typography.body, color: c.ink },
     cellTextOutside: { color: c.inkFaded, opacity: 0.45 },
     cellTextToday: { color: c.primary, fontWeight: '700' },
-    cellTextOnBrand: { color: '#ffffff', fontWeight: '600' },
+    cellTextOnBrand: { color: c.onPrimary, fontWeight: '600' },
     dot: { position: 'absolute', bottom: 5, width: 4, height: 4, borderRadius: 2 },
   });
 }
