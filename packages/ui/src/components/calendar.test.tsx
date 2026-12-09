@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Calendar, monthGrid, toDateKey } from './calendar';
+import { Calendar, monthGrid, nextSelection, toDateKey } from './calendar';
 
 /** October 2026: starts on a Thursday, ends on a Saturday. */
 const october = new Date(2026, 9, 1);
@@ -55,6 +55,55 @@ describe('monthGrid', () => {
   });
 });
 
+describe('nextSelection', () => {
+  it('starts a range when nothing is chosen', () => {
+    expect(nextSelection([], '2026-10-07')).toEqual(['2026-10-07']);
+  });
+
+  it('completes the range on the second day', () => {
+    expect(nextSelection(['2026-10-07'], '2026-10-09')).toEqual([
+      '2026-10-07',
+      '2026-10-08',
+      '2026-10-09',
+    ]);
+  });
+
+  it('normalises a range chosen end-first', () => {
+    expect(nextSelection(['2026-10-09'], '2026-10-07')).toEqual([
+      '2026-10-07',
+      '2026-10-08',
+      '2026-10-09',
+    ]);
+  });
+
+  it('clears when the pending start is chosen again', () => {
+    expect(nextSelection(['2026-10-07'], '2026-10-07')).toEqual([]);
+  });
+
+  it('starts fresh once a range is finished, so the filter can shrink again', () => {
+    expect(nextSelection(['2026-10-07', '2026-10-08'], '2026-10-20')).toEqual(['2026-10-20']);
+  });
+
+  it('crosses a month boundary without losing a day', () => {
+    expect(nextSelection(['2026-10-30'], '2026-11-02')).toEqual([
+      '2026-10-30',
+      '2026-10-31',
+      '2026-11-01',
+      '2026-11-02',
+    ]);
+  });
+
+  it('crosses the BST-to-GMT change without repeating or skipping a day', () => {
+    // The clocks go back on 25 October 2026. A UTC-based cursor yields the
+    // 25th twice, or skips it, which on a register silently drops a Sunday.
+    expect(nextSelection(['2026-10-24'], '2026-10-26')).toEqual([
+      '2026-10-24',
+      '2026-10-25',
+      '2026-10-26',
+    ]);
+  });
+});
+
 describe('Calendar', () => {
   it('names the month on show', () => {
     renderCalendar();
@@ -81,21 +130,75 @@ describe('Calendar', () => {
     expect(onSelect).toHaveBeenCalledWith(['2026-10-15']);
   });
 
-  it('adds a second day without taking the days between it', async () => {
-    // The 11th and the 18th, not the 11th THROUGH the 18th. A span cannot
-    // express two Sundays a week apart, which is the common case.
-    const { onSelect } = renderCalendar({ selected: ['2026-10-11'] });
-    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 18 October 2026/ }));
-    expect(onSelect).toHaveBeenCalledWith(['2026-10-11', '2026-10-18']);
+  it('completes the range on the second click, filling the days between', async () => {
+    // The whole point of the control: 7 October then 10 October means "that
+    // stretch", not "those two days".
+    const { onSelect } = renderCalendar({ selected: ['2026-10-07'] });
+    await userEvent.click(screen.getByRole('gridcell', { name: /Saturday, 10 October 2026/ }));
+    expect(onSelect).toHaveBeenCalledWith([
+      '2026-10-07',
+      '2026-10-08',
+      '2026-10-09',
+      '2026-10-10',
+    ]);
   });
 
-  it('removes a day that is picked again, leaving the others', async () => {
-    const { onSelect } = renderCalendar({ selected: ['2026-10-11', '2026-10-18'] });
+  it('puts a backwards range the right way round', async () => {
+    // Clicking the later day first is not a mistake to correct, it is how
+    // half of people pick a range.
+    const { onSelect } = renderCalendar({ selected: ['2026-10-10'] });
+    await userEvent.click(screen.getByRole('gridcell', { name: /Wednesday, 7 October 2026/ }));
+    expect(onSelect).toHaveBeenCalledWith([
+      '2026-10-07',
+      '2026-10-08',
+      '2026-10-09',
+      '2026-10-10',
+    ]);
+  });
+
+  it('clears when the pending start is clicked again', async () => {
+    // One day on screen is a start waiting for its end, so clicking it is
+    // the way out of the filter from inside the grid.
+    const { onSelect } = renderCalendar({ selected: ['2026-10-11'] });
     await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 11 October 2026/ }));
+    expect(onSelect).toHaveBeenCalledWith([]);
+  });
+
+  it('starts a fresh range from a click on a finished one, rather than extending it', async () => {
+    // The third click. Extending would make the filter grow and never
+    // shrink, so there would be no way to move to a different week.
+    const { onSelect } = renderCalendar({
+      selected: ['2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10'],
+    });
+    await userEvent.click(screen.getByRole('gridcell', { name: /Sunday, 18 October 2026/ }));
     expect(onSelect).toHaveBeenCalledWith(['2026-10-18']);
   });
 
-  it('marks days chosen apart from each other, and nothing between them', () => {
+  it('starts a fresh range from a click inside a finished one', async () => {
+    const { onSelect } = renderCalendar({
+      selected: ['2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10'],
+    });
+    await userEvent.click(screen.getByRole('gridcell', { name: /Thursday, 8 October 2026/ }));
+    expect(onSelect).toHaveBeenCalledWith(['2026-10-08']);
+  });
+
+  it('picks a range from the keyboard, in the same two steps as the mouse', async () => {
+    // There is one handler now rather than a pointer path and a keyboard
+    // path that had to agree, so this pins that Enter still reaches it.
+    const { onSelect } = renderCalendar({ selected: ['2026-10-07'] });
+    screen.getByRole('gridcell', { name: /Saturday, 10 October 2026/ }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onSelect).toHaveBeenCalledWith([
+      '2026-10-07',
+      '2026-10-08',
+      '2026-10-09',
+      '2026-10-10',
+    ]);
+  });
+
+  it('paints exactly the days it is given and invents none', () => {
+    // A guard against a future "tinted between" fill: the grid renders the
+    // set it is handed and never re-derives a span from its ends.
     renderCalendar({ selected: ['2026-10-11', '2026-10-18'] });
     for (const d of [11, 18]) {
       expect(
@@ -109,67 +212,13 @@ describe('Calendar', () => {
     }
   });
 
-  it('reports the whole span when days are dragged across', async () => {
-    const { onSelect } = renderCalendar();
-    const from = screen.getByRole('gridcell', { name: /Wednesday, 7 October 2026/ });
-    const to = screen.getByRole('gridcell', { name: /Saturday, 10 October 2026/ });
-
-    fireEvent.pointerDown(from);
-    fireEvent.pointerEnter(to);
-    fireEvent.pointerUp(window);
-
-    // Once, on release — not once per day crossed.
-    expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(onSelect).toHaveBeenCalledWith([
-      '2026-10-07',
-      '2026-10-08',
-      '2026-10-09',
-      '2026-10-10',
-    ]);
-  });
-
-  it('adds a dragged span to days already chosen rather than replacing them', async () => {
-    const { onSelect } = renderCalendar({ selected: ['2026-10-18'] });
-    fireEvent.pointerDown(screen.getByRole('gridcell', { name: /Wednesday, 7 October 2026/ }));
-    fireEvent.pointerEnter(screen.getByRole('gridcell', { name: /Thursday, 8 October 2026/ }));
-    fireEvent.pointerUp(window);
-    expect(onSelect).toHaveBeenCalledWith(['2026-10-07', '2026-10-08', '2026-10-18']);
-  });
-
-  it('puts a backwards drag the right way round', async () => {
-    const { onSelect } = renderCalendar();
-    fireEvent.pointerDown(screen.getByRole('gridcell', { name: /Saturday, 10 October 2026/ }));
-    fireEvent.pointerEnter(screen.getByRole('gridcell', { name: /Wednesday, 7 October 2026/ }));
-    fireEvent.pointerUp(window);
-    expect(onSelect).toHaveBeenCalledWith([
-      '2026-10-07',
-      '2026-10-08',
-      '2026-10-09',
-      '2026-10-10',
-    ]);
-  });
-
-  it('ends a drag released outside the grid, rather than sticking', () => {
-    // Without a window-level listener the calendar stays mid-drag and every
-    // later hover redraws a range nobody is choosing.
-    const { onSelect } = renderCalendar();
-    fireEvent.pointerDown(screen.getByRole('gridcell', { name: /Wednesday, 7 October 2026/ }));
-    fireEvent.pointerUp(window);
-    expect(onSelect).toHaveBeenCalledWith(['2026-10-07']);
-  });
-
-  it('extends an existing span on shift-click, for people not using a pointer drag', async () => {
-    const { onSelect } = renderCalendar({ selected: ['2026-10-07'] });
-    fireEvent(
-      screen.getByRole('gridcell', { name: /Saturday, 10 October 2026/ }),
-      new MouseEvent('pointerdown', { bubbles: true, shiftKey: true }),
-    );
-    expect(onSelect).toHaveBeenCalledWith([
-      '2026-10-07',
-      '2026-10-08',
-      '2026-10-09',
-      '2026-10-10',
-    ]);
+  it('does not claim the touch gesture, so the page can still be scrolled', () => {
+    // `touch-none` was there for the pointer drag, and it made all 42 cells
+    // a dead zone for scrolling on a touch screen. The React Native twin
+    // had the same bug in a worse form: a swipe up to scroll painted a
+    // multi-week range and committed it on release.
+    renderCalendar();
+    expect(screen.getByRole('grid')).not.toHaveClass('touch-none');
   });
 
   it('marks every day of a span as pressed', () => {
