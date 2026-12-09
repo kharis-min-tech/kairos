@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { grantedElsewhere } from '../test-helpers';
 import type { AuthSecrets } from '../lib/auth-secrets';
 
 const TEST_SECRETS: AuthSecrets = {
@@ -337,14 +338,20 @@ describe('updateMember', () => {
 
 describe('approveMember', () => {
   it('approves pending member', async () => {
-    setupSelect([{ id: memberId, approvalStatus: 'pending' }]);
+    setupSelect([
+      { id: memberId, approvalStatus: 'pending', homeBranchId: branchId, secondaryBranchId: null, isAtSecondaryBranch: false },
+    ]);
     setupUpdate([{ ...sampleMemberFull, approvalStatus: 'approved' }]);
     const result = await approveMember(mockDb, memberId, true, adminAuth);
     expect(result).toBeDefined();
   });
-  it('rejects non-admin/pastor', async () => {
+  it('rejects a caller with no approval authority over the signup\'s branch', async () => {
+    setupSelect([
+      { id: memberId, approvalStatus: 'pending', homeBranchId: branchId, secondaryBranchId: null, isAtSecondaryBranch: false },
+    ]);
     await expect(approveMember(mockDb, memberId, true, memberAuth))
-      .rejects.toThrow('Only admins and pastors can approve members');
+      .rejects.toThrow('You can only approve members in a branch you administer');
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 
   it('rejects already approved member', async () => {
@@ -2477,5 +2484,73 @@ describe('audit coverage for member data access', () => {
     expect(actions).toContain('member_exported');
     expect(labels['member_updated']).toBeTruthy();
     expect(labels['member_exported']).toBeTruthy();
+  });
+});
+
+// ── Group C: approving a signup is scoped to the signup's branch ───────────
+//
+// `approveMember` gated on a scope-less `branch:read` and never read the
+// member's branch at all, so a Branch Data Admin for one branch could approve
+// or reject every pending signup in the church. The member's branch is now
+// read and the capability checked against it.
+
+const APPROVE_HOME = '220e8400-0000-0000-0000-0000000000b1';
+const APPROVE_GRANTED = '220e8400-0000-0000-0000-0000000000b2';
+
+const approverElsewhere = {
+  ...grantedElsewhere({ home: APPROVE_HOME, granted: APPROVE_GRANTED }),
+  memberId: '000-approver',
+};
+
+function pendingSignupIn(branch: string) {
+  return {
+    id: memberId,
+    approvalStatus: 'pending',
+    email: 'pending@test.com',
+    firstName: 'Pending',
+    homeBranchId: branch,
+    secondaryBranchId: null,
+    isAtSecondaryBranch: false,
+  };
+}
+
+describe('approveMember: scoped to the branch the signup belongs to', () => {
+  it("refuses a signup in the approver's own branch when the grant is elsewhere", async () => {
+    setupSelect([pendingSignupIn(APPROVE_HOME)]);
+    setupUpdate([{ ...sampleMemberFull, approvalStatus: 'approved' }]);
+    await expect(approveMember(mockDb, memberId, true, approverElsewhere)).rejects.toThrow(
+      'You can only approve members in a branch you administer',
+    );
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a signup in a branch held by nobody', async () => {
+    setupSelect([pendingSignupIn('220e8400-0000-0000-0000-0000000000b3')]);
+    setupUpdate([{ ...sampleMemberFull, approvalStatus: 'approved' }]);
+    await expect(approveMember(mockDb, memberId, false, approverElsewhere)).rejects.toThrow(
+      'You can only approve members in a branch you administer',
+    );
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('allows a signup in the branch the grant names', async () => {
+    setupSelect([pendingSignupIn(APPROVE_GRANTED)]);
+    setupUpdate([{ ...sampleMemberFull, approvalStatus: 'approved' }]);
+    await expect(approveMember(mockDb, memberId, true, approverElsewhere)).resolves.toBeDefined();
+  });
+
+  it('answers 404 before 403 for an unknown member id', async () => {
+    // Pinning the one error this reorders. The branch a signup belongs to is
+    // a fact about the member, so it cannot be checked before the member is
+    // read, and an unknown id therefore reports "not found" to a caller who
+    // might not have been allowed to read it.
+    //
+    // Bounded, not free: the route's own `requireCapability('signup:approve')`
+    // turns away anyone who can approve nobody, so the only caller who sees
+    // this already approves signups in some branch.
+    setupSelect([]);
+    await expect(approveMember(mockDb, memberId, true, approverElsewhere)).rejects.toThrow(
+      'Member not found',
+    );
   });
 });

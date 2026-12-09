@@ -757,16 +757,49 @@ export async function approveMember(
   approved: boolean,
   auth: AuthContext,
 ) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can approve members');
-  }
-
   const [member] = await db
-    .select({ id: members.id, approvalStatus: members.approvalStatus, email: members.email, firstName: members.firstName })
+    .select({
+      id: members.id,
+      approvalStatus: members.approvalStatus,
+      email: members.email,
+      firstName: members.firstName,
+      // Read so the capability check below has a branch to check against.
+      // Without them the only available check was scope-less, which let a
+      // caller who administers one branch approve signups at every branch.
+      homeBranchId: members.homeBranchId,
+      secondaryBranchId: members.secondaryBranchId,
+      isAtSecondaryBranch: members.isAtSecondaryBranch,
+    })
     .from(members)
     .where(eq(members.id, memberId));
 
   if (!member) throw new NotFoundError('Member not found');
+
+  // `signup:approve`, not `branch:write`: that is the capability this action
+  // is named after and the one the route already gates on. No authority
+  // changes hands — both roles carrying `branch:write` also carry
+  // `signup:approve` — and gating the service on the same capability as the
+  // route means the two cannot drift.
+  //
+  // `getActiveBranchId` rather than `homeBranchId` directly, so this reuses
+  // the one existing answer to "which branch is this member at" instead of
+  // inventing a second. For a pending signup the two are the same:
+  // `is_at_secondary_branch` defaults to false and signup never sets it.
+  //
+  // The check sits after the row load because the branch is a fact about the
+  // member. An unknown member id therefore answers 404 before 403 now, which
+  // tells a caller who may not read that member that the id exists. Bounded:
+  // the route's `requireCapability('signup:approve')` already turns away
+  // anyone who can approve nobody, so the only caller who reaches the 404
+  // already approves signups somewhere. Pinned by tests either way.
+  if (
+    !authHasCapability(auth, 'signup:approve', {
+      kind: 'branch',
+      id: getActiveBranchId(member),
+    })
+  ) {
+    throw new ForbiddenError('You can only approve members in a branch you administer');
+  }
   if (member.approvalStatus !== 'pending') {
     throw new ConflictError('Member is not pending approval');
   }

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireRole, requireCapability, getAuth } from '../middleware/auth';
+import { authMiddleware, requireRole, requireCapability, getAuth, branchIdFromBody } from '../middleware/auth';
 
 const departmentScope = (c: import('hono').Context) => ({
   kind: 'department' as const,
@@ -175,8 +175,8 @@ departmentsRouter.get('/:id', async (c) => {
 
 departmentsRouter.post(
   '/',
-  requireCapability('branch:write'),
   zValidator('json', createBranchDepartmentSchema),
+  requireCapability('branch:write', branchIdFromBody),
   async (c) => {
     const auth = getAuth(c);
     const dept = await createBranchDepartment(db, auth, c.req.valid('json'));

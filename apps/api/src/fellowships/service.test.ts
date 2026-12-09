@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { AuthContext } from '@kairos/types';
 import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
@@ -207,7 +208,12 @@ describe('createFellowship', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
-    await expect(createFellowship(mockDb, memberAuth, createData)).rejects.toThrow('Only admins and pastors');
+    await expect(createFellowship(mockDb, memberAuth, createData)).rejects.toThrow(
+      'You can only create fellowships in a branch you administer',
+    );
+    // Refused before the branch is looked up, so the error cannot be used to
+    // learn whether the named branch exists.
+    expect(mockDb.select).not.toHaveBeenCalled();
   });
 
   it('throws ValidationError if branch not found', async () => {
@@ -232,7 +238,11 @@ describe('updateFellowship', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
-    await expect(updateFellowship(mockDb, memberAuth, fellowshipId, {})).rejects.toThrow('Only admins and pastors');
+    setupSelect([sampleFellowship]);
+    await expect(updateFellowship(mockDb, memberAuth, fellowshipId, {})).rejects.toThrow(
+      'You can only manage fellowships in a branch you administer',
+    );
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 });
 
@@ -253,7 +263,11 @@ describe('deactivateFellowship', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
-    await expect(deactivateFellowship(mockDb, memberAuth, fellowshipId)).rejects.toThrow('Only admins and pastors');
+    setupSelect([sampleFellowship]);
+    await expect(deactivateFellowship(mockDb, memberAuth, fellowshipId)).rejects.toThrow(
+      'You can only manage fellowships in a branch you administer',
+    );
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 });
 
@@ -854,5 +868,95 @@ describe('fellowships: a grant is effective only where it was granted', () => {
     await expect(
       listJoinRequests(mockDb, leaderInHome, fellowshipId),
     ).resolves.toBeDefined();
+  });
+});
+
+// ── Group C: cross-branch writes ───────────────────────────────────────────
+//
+// The three fellowship writes gated on a scope-less `branch:read`, so anyone
+// who could read ANY branch could create a fellowship in EVERY branch, and
+// edit or deactivate one anywhere they could read. The capability is now
+// `branch:write` and it is checked against the branch the write targets.
+//
+// The table records WHICH guard catches each case, because the two sit in
+// sequence and the answer is not the same: a FOREIGN target never reaches the
+// write check — PR 1's `enforceBranchScope` inside `getFellowship` stops it
+// first — while the caller's OWN branch sails past that guard and is stopped
+// by the write check. Both were allowed before.
+
+const groupCCreateData = {
+  fellowshipName: 'New Group',
+  branchId: HOME_BRANCH,
+  fellowshipType: 'K-Groups',
+  leaderId: memberId,
+};
+
+const CREATE_REFUSAL = 'You can only create fellowships in a branch you administer';
+const MANAGE_REFUSAL = 'You can only manage fellowships in a branch you administer';
+const READ_REFUSAL = 'You can only access fellowships in your branch';
+
+type WriteCase = [string, 'HOME' | 'FOREIGN', string, (auth: AuthContext) => Promise<unknown>];
+
+const GROUP_C_CASES: WriteCase[] = [
+  ['createFellowship', 'HOME', CREATE_REFUSAL, (a) =>
+    createFellowship(mockDb, a, { ...groupCCreateData, branchId: HOME_BRANCH })],
+  ['createFellowship', 'FOREIGN', CREATE_REFUSAL, (a) =>
+    createFellowship(mockDb, a, { ...groupCCreateData, branchId: FOREIGN_BRANCH })],
+  ['updateFellowship', 'HOME', MANAGE_REFUSAL, (a) =>
+    updateFellowship(mockDb, a, fellowshipId, { description: 'x' })],
+  ['updateFellowship', 'FOREIGN', READ_REFUSAL, (a) =>
+    updateFellowship(mockDb, a, fellowshipId, { description: 'x' })],
+  ['deactivateFellowship', 'HOME', MANAGE_REFUSAL, (a) => deactivateFellowship(mockDb, a, fellowshipId)],
+  ['deactivateFellowship', 'FOREIGN', READ_REFUSAL, (a) => deactivateFellowship(mockDb, a, fellowshipId)],
+];
+
+describe('fellowships: a branch-tier write is checked against the branch it targets', () => {
+  it.each(GROUP_C_CASES)(
+    '%s refuses a target in %s for a caller whose grant is over another branch',
+    async (_name, target, message, call) => {
+      const branch = target === 'HOME' ? HOME_BRANCH : FOREIGN_BRANCH;
+      setupSelect([fellowshipIn(branch)]);
+      setupUpdate([fellowshipIn(branch)]);
+      await expect(call(grantElsewhereAuth)).rejects.toThrow(message);
+      expect(mockDb.update).not.toHaveBeenCalled();
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows all three in the branch the grant names', async () => {
+    setupSelectSequence([{ id: GRANTED_BRANCH }], [{ id: memberId }]);
+    setupInsert([{ id: fellowshipId, branchId: GRANTED_BRANCH }]);
+    await expect(
+      createFellowship(mockDb, grantElsewhereAuth, { ...groupCCreateData, branchId: GRANTED_BRANCH }),
+    ).resolves.toBeDefined();
+
+    setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+    setupUpdate([fellowshipIn(GRANTED_BRANCH)]);
+    await expect(
+      updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, { description: 'x' }),
+    ).resolves.toBeDefined();
+
+    setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+    let updates = 0;
+    (mockDb.update as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      updates++;
+      return createChain(updates === 2 ? [fellowshipIn(GRANTED_BRANCH)] : undefined);
+    });
+    await expect(
+      deactivateFellowship(mockDb, grantElsewhereAuth, fellowshipId),
+    ).resolves.toBeDefined();
+  });
+
+  it('refuses to re-parent a fellowship into a branch the caller does not administer', async () => {
+    // `updateFellowshipSchema` is `createFellowshipSchema.partial()`, so it
+    // carries `branchId` and this endpoint can move a fellowship between
+    // branches. Authority over where it is now says nothing about authority
+    // over where it is going.
+    setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+    setupUpdate([fellowshipIn(FOREIGN_BRANCH)]);
+    await expect(
+      updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, { branchId: FOREIGN_BRANCH }),
+    ).rejects.toThrow('You can only move a fellowship into a branch you administer');
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 });

@@ -456,8 +456,14 @@ export async function createBranchDepartment(
     startDate?: string;
   },
 ) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can create department instances');
+  // Scoped, and deliberately BEFORE the branch-exists lookup: the target
+  // branch arrives in the request body, so a caller with no grant over it
+  // must not be able to use the error to learn whether that branch exists.
+  // `branch:write` rather than `branch:read` because this is a write; the
+  // switch is unobservable through any grant that can exist today, which an
+  // invariant test in packages/types/src/rbac.test.ts pins.
+  if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: data.branchId })) {
+    throw new ForbiddenError('You can only create departments in a branch you administer');
   }
 
   // Validate branch
@@ -574,7 +580,7 @@ export async function updateBranchDepartment(
   // RBAC Phase 4c: only branch-tier admins can change leadership.
   if (
     (data.leadMemberId !== undefined || data.deputyMemberId !== undefined) &&
-    !authHasCapability(auth, 'branch:write')
+    !authHasCapability(auth, 'branch:write', { kind: 'branch', id: existing.branchId })
   ) {
     throw new ForbiddenError('Only branch admins can change department leadership');
   }
@@ -605,10 +611,13 @@ export async function updateBranchDepartment(
 }
 
 export async function deactivateBranchDepartment(db: Database, auth: AuthContext, id: string) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can deactivate departments');
-  }
+  // After the load, because the target branch is a fact about the row. See
+  // the note on `enforceBranchWrite` in fellowships/service.ts for the one
+  // error this reorders and why that is the right trade.
   const existing = await getBranchDepartment(db, auth, id);
+  if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: existing.branchId })) {
+    throw new ForbiddenError('You can only manage departments in a branch you administer');
+  }
 
   await db
     .update(departmentMembers)

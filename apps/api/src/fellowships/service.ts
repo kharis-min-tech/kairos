@@ -80,6 +80,23 @@ function enforceLeaderOrAbove(
   throw new ForbiddenError('Only fellowship leaders or above can perform this action');
 }
 
+/**
+ * Gate a branch-tier write on the branch it actually targets.
+ *
+ * Called AFTER the row is loaded, because the target branch is a fact about
+ * the row. That reorders one error: an id that does not exist now answers 404
+ * where it used to answer 403. The disclosure is bounded — the route's own
+ * `requireCapability('branch:write')` already turns away a caller who can
+ * write to no branch at all, so the only caller who reaches the 404 is one
+ * who administers some branch — and the alternative, a scope-less check
+ * before the load, is the bug this sweep exists to remove.
+ */
+function enforceBranchWrite(auth: AuthContext, branchId: string) {
+  if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: branchId })) {
+    throw new ForbiddenError('You can only manage fellowships in a branch you administer');
+  }
+}
+
 // ── Fellowship CRUD ────────────────────────────────────────
 
 export async function listFellowships(
@@ -255,8 +272,17 @@ export async function createFellowship(
     country?: string;
   },
 ) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can create fellowships');
+  // Scoped, and deliberately BEFORE the branch-exists lookup: the target
+  // branch arrives in the request body, so it is known without reading
+  // anything, and a caller with no grant over it must not be able to use the
+  // error to learn whether that branch exists.
+  //
+  // `branch:write` rather than `branch:read`, because creating a fellowship is
+  // a write. The switch is unobservable through any grant that can exist
+  // today — every role carrying one carries the other — which is pinned by an
+  // invariant test in packages/types/src/rbac.test.ts rather than here.
+  if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: data.branchId })) {
+    throw new ForbiddenError('You can only create fellowships in a branch you administer');
   }
 
   // Validate branch exists
@@ -323,11 +349,20 @@ export async function updateFellowship(
   id: string,
   data: Record<string, unknown>,
 ) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can update fellowships');
-  }
-
   const existing = await getFellowship(db, auth, id);
+  enforceBranchWrite(auth, existing.branchId);
+
+  // `updateFellowshipSchema` is `createFellowshipSchema.partial()`, so it
+  // carries an optional `branchId` and this endpoint can re-parent a
+  // fellowship into another branch. Authority over where it is now says
+  // nothing about authority over where it is going, so a move needs both
+  // ends. Not a judgement about whether fellowships should move between
+  // branches — only that a one-sided move is not a thing anyone can do.
+  if (typeof data.branchId === 'string' && data.branchId !== existing.branchId) {
+    if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: data.branchId })) {
+      throw new ForbiddenError('You can only move a fellowship into a branch you administer');
+    }
+  }
 
   const [updated] = await db
     .update(fellowships)
@@ -353,11 +388,8 @@ export async function updateFellowship(
 }
 
 export async function deactivateFellowship(db: Database, auth: AuthContext, id: string) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can deactivate fellowships');
-  }
-
   const existing = await getFellowship(db, auth, id);
+  enforceBranchWrite(auth, existing.branchId);
 
   // Soft-deactivate all fellowship members first
   await db
