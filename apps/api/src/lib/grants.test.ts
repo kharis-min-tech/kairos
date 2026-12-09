@@ -7,7 +7,12 @@ import {
   type Grant,
   type SystemRole,
 } from '@kairos/types';
-import { hasCapability, resolveGrants } from './grants';
+import {
+  authHasCapability,
+  branchIdsWithCapability,
+  hasCapability,
+  resolveGrants,
+} from './grants';
 
 // ── hasCapability ──────────────────────────────────────────
 
@@ -553,5 +558,92 @@ describe('resolveGrants — Safeguarding Head', () => {
     expect(hasCapability(grants, 'member', 'branch:write', { kind: 'branch', id: 'B-7' })).toBe(
       false,
     );
+  });
+});
+
+// ── branchIdsWithCapability ────────────────────────────────
+
+describe('branchIdsWithCapability — which branches, not whether any', () => {
+  const HOME = 'branch-london-central';
+  const GRANTED = 'branch-freetown';
+
+  /** A caller whose grant is over one branch while they live in another. */
+  const auth = (grants: Grant[]) =>
+    ({ systemRole: 'member' as SystemRole, memberId: 'M-1', branchId: HOME, grants }) as never;
+
+  const bdaOver = (branchId: string): Grant => ({
+    role: FunctionalRole.BranchDataAdmin,
+    scope: { kind: 'branch', id: branchId },
+    branchId,
+  });
+
+  /**
+   * The trap this helper exists to close, pinned so it cannot be forgotten.
+   *
+   * `authHasCapability(auth, 'branch:read')` with no scope asks "do you hold
+   * this anywhere?", and code that then filters by `auth.branchId` reads as
+   * though it asked "do you hold this HERE?". Both of these assertions are
+   * true at once, and that is the whole bug: the caller passes the gate while
+   * the branch they passed it for is not the branch the query goes on to use.
+   */
+  it('is true-for-any where the scope-less check is, but names the branch', () => {
+    const a = auth([bdaOver(GRANTED)]);
+    // The gate the old code used: true, on a branch they have no grant for.
+    expect(authHasCapability(a, 'branch:read')).toBe(true);
+    expect(authHasCapability(a, 'branch:read', { kind: 'branch', id: HOME })).toBe(false);
+    // What the query actually needed to know.
+    expect(branchIdsWithCapability(a, 'branch:read')).toEqual([GRANTED]);
+  });
+
+  it('does not include the caller home branch when no grant covers it', () => {
+    // Measured against the running API before the fix: a Branch Data Admin
+    // granted over Freetown, home branch London Central, read London
+    // Central's souls (3 of them) and could not read Freetown's.
+    const reach = branchIdsWithCapability(auth([bdaOver(GRANTED)]), 'branch:read');
+    expect(reach).not.toContain(HOME);
+  });
+
+  it('collects every granted branch, not just the first', () => {
+    const reach = branchIdsWithCapability(
+      auth([bdaOver('branch-a'), bdaOver('branch-b')]),
+      'branch:read',
+    );
+    expect(new Set(reach as string[])).toEqual(new Set(['branch-a', 'branch-b']));
+  });
+
+  it('answers "all" for a platform admin', () => {
+    expect(
+      branchIdsWithCapability(
+        { systemRole: 'admin', memberId: 'M-1', branchId: HOME, grants: [] } as never,
+        'branch:read',
+      ),
+    ).toBe('all');
+  });
+
+  it('answers "all" for a church-scope grant, since the church holds every branch', () => {
+    const churchGrant: Grant = {
+      role: FunctionalRole.MembershipAdmin,
+      scope: CHURCH_SCOPE,
+      branchId: HOME,
+    };
+    expect(branchIdsWithCapability(auth([churchGrant]), 'membership:admin')).toBe('all');
+  });
+
+  it('answers empty for a caller holding the capability nowhere', () => {
+    expect(branchIdsWithCapability(auth([]), 'branch:read')).toEqual([]);
+    // Empty is "narrow to your lowest tier", never "no restriction". A caller
+    // that treats `[]` as unfiltered inverts the whole check.
+    expect(branchIdsWithCapability(auth([]), 'branch:read')).not.toBe('all');
+  });
+
+  it('is per-capability, not per-role', () => {
+    // A grant that does not carry the capability contributes no branch, even
+    // though the caller plainly holds a role somewhere.
+    const fellowshipLeader: Grant = {
+      role: FunctionalRole.FellowshipLeader,
+      scope: { kind: 'fellowship', id: 'F-1' },
+      branchId: HOME,
+    };
+    expect(branchIdsWithCapability(auth([fellowshipLeader]), 'branch:rbac')).toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ import {
   type SystemRole,
   CHURCH_SCOPE,
   FunctionalRole,
+  RoleCapabilities,
   matchesCapability,
 } from '@kairos/types';
 
@@ -219,4 +220,54 @@ export function authHasAnyCapability(auth: AuthContext, ...caps: Capability[]): 
     if (authHasCapability(auth, cap)) return true;
   }
   return false;
+}
+
+/**
+ * The branches a caller can exercise `cap` over, or `'all'`.
+ *
+ * This is the companion to `authHasCapability`, for the case where the answer
+ * is not "may I touch this one thing?" but "which things may I touch?" — a
+ * list filter, rather than a gate on a named target.
+ *
+ * It exists because the scope-less call is a trap, and one the codebase fell
+ * into repeatedly. `authHasCapability(auth, 'branch:read')` with no scope is
+ * true when the caller holds the capability over ANY branch, so code of the
+ * shape
+ *
+ *     if (authHasCapability(auth, 'branch:read')) {
+ *       // ... filter by auth.branchId
+ *     }
+ *
+ * reads like "branch admins see their branch" and means "anyone who
+ * administers any branch sees their OWN home branch" — a branch they may hold
+ * no grant for at all. It was measured: a Branch Data Admin granted over
+ * Freetown, whose home branch is London Central, read London Central's souls
+ * and could not read Freetown's.
+ *
+ * Where the target is known, pass it: `authHasCapability(auth, cap, { kind:
+ * 'branch', id })`. Where the query has to produce the set, call this and
+ * filter on what comes back.
+ *
+ * `'all'` for a platform admin and for a church-scope grant, since the church
+ * contains every branch. An empty array means the caller holds `cap` on no
+ * branch at all, and the caller should narrow to whatever its lowest tier is
+ * rather than treating the emptiness as "no restriction".
+ */
+export function branchIdsWithCapability(
+  auth: AuthContext & { grants?: readonly Grant[] },
+  cap: Capability,
+): string[] | 'all' {
+  if (auth.systemRole === 'admin') return 'all';
+
+  const ids = new Set<string>();
+  for (const g of auth.grants ?? []) {
+    const caps: readonly Capability[] = RoleCapabilities[g.role] ?? [];
+    if (!caps.includes(cap)) continue;
+    if (g.scope.kind === 'church') return 'all';
+    if (g.scope.kind === 'branch') ids.add(g.scope.id);
+    // A fellowship/department grant carrying a branch capability would reach
+    // its parent branch; none does today, but handle it rather than drop it.
+    else if (g.branchId) ids.add(g.branchId);
+  }
+  return [...ids];
 }
