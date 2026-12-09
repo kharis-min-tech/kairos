@@ -9,9 +9,20 @@ import {
   getFollowUpsWithRAGStatus,
   getFollowUpRAGOverview,
   getDashboardAnalytics,
+  DASHBOARD_MAX_PAGE_LIMIT,
 } from './dashboard-service';
 
 const router = new Hono<{ Variables: { auth: AuthContext } }>();
+
+/**
+ * Both list endpoints took `page` and `limit` with no integer check and no
+ * ceiling, so `?limit=1000000` was accepted and handed straight to the query.
+ * `DASHBOARD_MAX_PAGE_LIMIT` is the one place that number lives.
+ */
+const paginationSchema = {
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(DASHBOARD_MAX_PAGE_LIMIT).default(50),
+};
 
 const dateRangeSchema = {
   dateFrom: z.string().optional(),
@@ -67,8 +78,7 @@ router.get(
     z.object({
       ragStatus: z.enum(['RED', 'AMBER', 'GREEN']).optional(),
       status: z.string().optional(),
-      page: z.string().transform(Number).optional(),
-      limit: z.string().transform(Number).optional(),
+      ...paginationSchema,
       ...dateRangeSchema,
     }),
   ),
@@ -130,8 +140,7 @@ router.get(
     'query',
     z.object({
       ragStatus: z.enum(['RED', 'AMBER', 'GREEN']).optional(),
-      page: z.string().transform(Number).optional(),
-      limit: z.string().transform(Number).optional(),
+      ...paginationSchema,
       ...dateRangeSchema,
     }),
   ),

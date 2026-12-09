@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { AlertCircle, RefreshCw, Info, AlertTriangle, ClipboardList, Calendar, CheckCircle, Users, Clock } from 'lucide-react';
@@ -16,12 +16,89 @@ import type { DashboardOverview, DashboardAnalytics, FollowUpOverviewData, Pagin
 
 type DatePreset = 'week' | '1M' | '3M' | '6M' | 'custom';
 
+type RagStatus = 'RED' | 'AMBER' | 'GREEN';
+
+export interface SoulDrillDownFilters {
+  ragStatus?: RagStatus;
+  status?: string;
+}
+
+export interface FollowUpDrillDownFilters {
+  ragStatus?: RagStatus;
+}
+
+/** Rows per drill-down request. The API refuses anything above 100. */
+const DRILL_DOWN_PAGE_SIZE = 50;
+
+/**
+ * One drill-down dialog's worth of state: which filter it stands for, the
+ * pages fetched so far, and the server's own total so the header can say
+ * "12 of 4213" rather than counting what happens to be loaded.
+ */
+function useDrillDown<Row, Filters>(
+  load: (filters: Filters, page: number, limit: number) => Promise<PaginatedDashboardData<Row> | null>,
+) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [filters, setFilters] = useState<Filters | null>(null);
+
+  const fetchPage = async (next: Filters, nextPage: number) => {
+    setLoading(true);
+    try {
+      const res = await load(next, nextPage, DRILL_DOWN_PAGE_SIZE);
+      const fetched = res?.data ?? [];
+      setRows((prev) => (nextPage === 1 ? fetched : [...prev, ...fetched]));
+      setTotal(res?.meta?.total ?? fetched.length);
+      setPage(nextPage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const show = (next: Filters, nextTitle: string) => {
+    setFilters(next);
+    setTitle(nextTitle);
+    // Cleared here as well as on arrival, so the previous filter's rows are
+    // not on screen under the new title while page 1 is in flight.
+    setRows([]);
+    setTotal(0);
+    setPage(1);
+    setOpen(true);
+    void fetchPage(next, 1);
+  };
+
+  const loadMore = () => {
+    if (filters && !loading) void fetchPage(filters, page + 1);
+  };
+
+  return { open, setOpen, title, rows, total, loading, show, loadMore, hasMore: rows.length < total };
+}
+
 interface UnifiedDashboardProps {
   overview: DashboardOverview | null;
   analytics: DashboardAnalytics | null;
   followUpOverview: FollowUpOverviewData | null;
-  soulsData: PaginatedDashboardData<DashboardSoul> | null;
-  followUpsData: PaginatedDashboardData<DashboardFollowUp> | null;
+  /** The handful shown in the "Recent Follow-ups" panel. Not the whole table. */
+  recentFollowUps: DashboardFollowUp[];
+  /**
+   * Fetch one page of the souls a card or chart segment stands for. The
+   * drill-downs used to filter a 1000-row download in the browser, which
+   * silently lost every soul past the thousandth.
+   */
+  loadSouls: (
+    filters: SoulDrillDownFilters,
+    page: number,
+    limit: number,
+  ) => Promise<PaginatedDashboardData<DashboardSoul> | null>;
+  loadFollowUps: (
+    filters: FollowUpDrillDownFilters,
+    page: number,
+    limit: number,
+  ) => Promise<PaginatedDashboardData<DashboardFollowUp> | null>;
   onRefresh: () => void;
   dateFrom: string | null;
   dateTo: string | null;
@@ -102,8 +179,9 @@ export function UnifiedDashboard({
   overview,
   analytics,
   followUpOverview,
-  soulsData,
-  followUpsData,
+  recentFollowUps,
+  loadSouls,
+  loadFollowUps,
   onRefresh,
   dateFrom,
   dateTo,
@@ -114,11 +192,8 @@ export function UnifiedDashboard({
   isRefreshing,
 }: UnifiedDashboardProps) {
   const router = useRouter();
-  const [selectedSouls, setSelectedSouls] = useState<DashboardSoul[]>([]);
-  const [selectedFollowUps, setSelectedFollowUps] = useState<DashboardFollowUp[]>([]);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [followUpDialogOpen, setFollowUpDialogOpen] = useState(false);
-  const [dialogTitle, setDialogTitle] = useState('');
+  const soulsDrillDown = useDrillDown<DashboardSoul, SoulDrillDownFilters>(loadSouls);
+  const followUpsDrillDown = useDrillDown<DashboardFollowUp, FollowUpDrillDownFilters>(loadFollowUps);
   const [datePreset, setDatePreset] = useState<DatePreset>('1M');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -179,22 +254,8 @@ export function UnifiedDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const showSouls = (souls: DashboardSoul[], title: string) => {
-    setSelectedSouls(souls || []);
-    setDialogTitle(title);
-    setDialogOpen(true);
-  };
-
-  const showFollowUps = (followUps: DashboardFollowUp[], title: string) => {
-    setSelectedFollowUps(followUps || []);
-    setDialogTitle(title);
-    setFollowUpDialogOpen(true);
-  };
-
-  const recentFollowUps = useMemo(
-    () => (followUpsData?.data ?? []).slice(0, 10),
-    [followUpsData],
-  );
+  const showSouls = soulsDrillDown.show;
+  const showFollowUps = followUpsDrillDown.show;
 
   // Prepare data for charts
   const ragPieData = [
@@ -322,7 +383,7 @@ export function UnifiedDashboard({
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div 
             className="bg-card rounded p-6 shadow-ambient cursor-pointer hover:shadow-ambient-lg transition-shadow"
-            onClick={() => showSouls(soulsData?.data || [], 'All Souls')}
+            onClick={() => showSouls({}, 'All Souls')}
           >
             <div className="flex items-center justify-between">
               <div>
@@ -336,7 +397,7 @@ export function UnifiedDashboard({
 
           <div
             className="bg-card rounded p-6 shadow-ambient cursor-pointer hover:shadow-ambient-lg transition-shadow"
-            onClick={() => showSouls(soulsData?.data?.filter((s) => s.ragStatus === 'RED') || [], 'Critical Souls - Need Immediate Attention')}
+            onClick={() => showSouls({ ragStatus: 'RED' }, 'Critical Souls - Need Immediate Attention')}
           >
             <div className="flex items-center justify-between">
               <div>
@@ -350,7 +411,7 @@ export function UnifiedDashboard({
 
           <div
             className="bg-card rounded p-6 shadow-ambient cursor-pointer hover:shadow-ambient-lg transition-shadow"
-            onClick={() => showSouls(soulsData?.data?.filter((s) => s.ragStatus === 'AMBER') || [], 'Monitor - Needs Attention Soon')}
+            onClick={() => showSouls({ ragStatus: 'AMBER' }, 'Monitor - Needs Attention Soon')}
           >
             <div className="flex items-center justify-between">
               <div>
@@ -364,7 +425,7 @@ export function UnifiedDashboard({
 
           <div
             className="bg-card rounded p-6 shadow-ambient cursor-pointer hover:shadow-ambient-lg transition-shadow"
-            onClick={() => showSouls(soulsData?.data?.filter((s) => s.ragStatus === 'GREEN') || [], 'On Track - On Track')}
+            onClick={() => showSouls({ ragStatus: 'GREEN' }, 'On Track - On Track')}
           >
             <div className="flex items-center justify-between">
               <div>
@@ -471,10 +532,7 @@ export function UnifiedDashboard({
                   radius={[4, 4, 0, 0]}
                   maxBarSize={36}
                   onClick={(data) => {
-                    showSouls(
-                      soulsData?.data?.filter((s) => s.status === data.name) || [],
-                      `${data.name} Souls`
-                    );
+                    showSouls({ status: data.name }, `${data.name} Souls`);
                   }}
                   style={{ cursor: 'pointer' }}
                 />
@@ -538,10 +596,7 @@ export function UnifiedDashboard({
                     const name = data.name ?? '';
                     const ragStatus = name.includes('Critical') ? 'RED' : 
                                      name.includes('Monitor') ? 'AMBER' : 'GREEN';
-                    showFollowUps(
-                      followUpsData?.data?.filter((f) => f.ragStatus === ragStatus) || [],
-                      name
-                    );
+                    showFollowUps({ ragStatus }, name);
                   }}
                   style={{ cursor: 'pointer' }}
                 >
@@ -592,10 +647,7 @@ export function UnifiedDashboard({
                   maxBarSize={28}
                   onClick={(data) => {
                     const stage = (data as unknown as Record<string, unknown>).stage as string;
-                    showSouls(
-                      soulsData?.data?.filter((s) => s.status === stage) || [],
-                      `${stage} Souls`
-                    );
+                    showSouls({ status: stage }, `${stage} Souls`);
                   }}
                   style={{ cursor: 'pointer' }}
                 />
@@ -833,17 +885,23 @@ export function UnifiedDashboard({
       </div>
 
       {/* Souls List Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={soulsDrillDown.open} onOpenChange={soulsDrillDown.setOpen}>
         <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto bg-card border-border/15">
           <DialogHeader>
-            <DialogTitle className="text-2xl text-foreground">{dialogTitle}</DialogTitle>
-            <p className="text-muted-foreground mt-2">Total: {selectedSouls.length} souls</p>
+            <DialogTitle className="text-2xl text-foreground">{soulsDrillDown.title}</DialogTitle>
+            <p className="text-muted-foreground mt-2">
+              {soulsDrillDown.hasMore
+                ? `Showing ${soulsDrillDown.rows.length} of ${soulsDrillDown.total} souls`
+                : `Total: ${soulsDrillDown.total} souls`}
+            </p>
           </DialogHeader>
           <div className="space-y-3 mt-4">
-            {selectedSouls.length === 0 ? (
-              <p className="text-muted-foreground text-center py-8">No souls in this category</p>
+            {soulsDrillDown.rows.length === 0 ? (
+              <p className="text-muted-foreground text-center py-8">
+                {soulsDrillDown.loading ? 'Loading souls...' : 'No souls in this category'}
+              </p>
             ) : (
-              selectedSouls.map((soul) => (
+              soulsDrillDown.rows.map((soul) => (
                 <div
                   key={soul.id}
                   className="bg-muted rounded p-4 hover:bg-muted/80 transition-colors"
@@ -910,22 +968,40 @@ export function UnifiedDashboard({
                 </div>
               ))
             )}
+            {soulsDrillDown.hasMore && (
+              <button
+                type="button"
+                onClick={soulsDrillDown.loadMore}
+                disabled={soulsDrillDown.loading}
+                className="w-full rounded bg-muted py-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/80 disabled:opacity-60"
+              >
+                {soulsDrillDown.loading
+                  ? 'Loading...'
+                  : `Load more (${soulsDrillDown.rows.length} of ${soulsDrillDown.total})`}
+              </button>
+            )}
           </div>
         </DialogContent>
       </Dialog>
 
       {/* Follow-ups List Dialog */}
-      <Dialog open={followUpDialogOpen} onOpenChange={setFollowUpDialogOpen}>
+      <Dialog open={followUpsDrillDown.open} onOpenChange={followUpsDrillDown.setOpen}>
         <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto bg-card border-border/15">
           <DialogHeader>
-            <DialogTitle className="text-2xl text-foreground">{dialogTitle}</DialogTitle>
-            <p className="text-muted-foreground mt-2">Total: {selectedFollowUps.length} follow-ups</p>
+            <DialogTitle className="text-2xl text-foreground">{followUpsDrillDown.title}</DialogTitle>
+            <p className="text-muted-foreground mt-2">
+              {followUpsDrillDown.hasMore
+                ? `Showing ${followUpsDrillDown.rows.length} of ${followUpsDrillDown.total} follow-ups`
+                : `Total: ${followUpsDrillDown.total} follow-ups`}
+            </p>
           </DialogHeader>
           <div className="space-y-3 mt-4">
-            {selectedFollowUps.length === 0 ? (
-              <p className="text-muted-foreground text-center py-8">No follow-ups in this category</p>
+            {followUpsDrillDown.rows.length === 0 ? (
+              <p className="text-muted-foreground text-center py-8">
+                {followUpsDrillDown.loading ? 'Loading follow-ups...' : 'No follow-ups in this category'}
+              </p>
             ) : (
-              selectedFollowUps.map((followUp) => (
+              followUpsDrillDown.rows.map((followUp) => (
                 <div
                   key={followUp.id}
                   className="bg-muted rounded p-4 hover:bg-muted/80 transition-colors"
@@ -969,6 +1045,18 @@ export function UnifiedDashboard({
                   </div>
                 </div>
               ))
+            )}
+            {followUpsDrillDown.hasMore && (
+              <button
+                type="button"
+                onClick={followUpsDrillDown.loadMore}
+                disabled={followUpsDrillDown.loading}
+                className="w-full rounded bg-muted py-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/80 disabled:opacity-60"
+              >
+                {followUpsDrillDown.loading
+                  ? 'Loading...'
+                  : `Load more (${followUpsDrillDown.rows.length} of ${followUpsDrillDown.total})`}
+              </button>
             )}
           </div>
         </DialogContent>
