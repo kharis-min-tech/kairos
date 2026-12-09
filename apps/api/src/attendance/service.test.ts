@@ -321,16 +321,36 @@ describe('deleteService', () => {
 // ── getServiceRoster ───────────────────────────────────────
 
 describe('getServiceRoster', () => {
-  it('annotates each member with their current status for the service', async () => {
-    // 1: getService lookup, 2: attendee count, 3: roster members, 4: count, 5: recorded statuses
+  /**
+   * Query order, which `setupSelectSequence` returns results in:
+   *   1 getService lookup   2 getService attendee count
+   *   3 roster page         4 matched count
+   *   5 roll count, ONLY when searching
+   *   6 checked-in count    7 recorded statuses for the page
+   */
+  const unsearched = (
+    page: unknown[],
+    matched: number,
+    checkedIn: number,
+    recorded: unknown[],
+  ) =>
     setupSelectSequence(
       [{ ...sampleService, preacherFirstName: null, preacherLastName: null }],
       [{ value: 1 }],
+      page,
+      [{ value: matched }],
+      [{ value: checkedIn }],
+      recorded,
+    );
+
+  it('annotates each member with their current status for the service', async () => {
+    unsearched(
       [
         { memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null },
         { memberId: 'm2', firstName: 'Ben', lastName: 'Eze', photoUrl: null },
       ],
-      [{ value: 2 }],
+      2,
+      1,
       [{ memberId, attendanceStatus: 'Present' }],
     );
 
@@ -339,6 +359,75 @@ describe('getServiceRoster', () => {
     const ben = result.data.find((r) => r.memberId === 'm2');
     expect(ada?.status).toBe('Present');
     expect(ben?.status).toBeNull();
+  });
+
+  it('reports the whole roll in the summary, not the page', async () => {
+    // A branch of 250 read a page at a time. The desk's tiles must say 250
+    // on page one, or a roll call looks finished when 100 have been seen.
+    unsearched([{ memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null }], 250, 143, []);
+
+    const result = await getServiceRoster(mockDb, adminAuth, serviceId, { page: 1, limit: 100 });
+    expect(result.data).toHaveLength(1);
+    expect(result.summary).toEqual({ roster: 250, checkedIn: 143 });
+  });
+
+  it('pages over the whole roll rather than stopping at the first page', async () => {
+    unsearched([{ memberId, firstName: 'Zoe', lastName: 'Zulu', photoUrl: null }], 250, 0, []);
+
+    const result = await getServiceRoster(mockDb, adminAuth, serviceId, { page: 3, limit: 100 });
+    expect(result.meta).toEqual({ page: 3, limit: 100, total: 250, totalPages: 3 });
+  });
+
+  it('keeps the summary whole while the search narrows the page', async () => {
+    // Searching must not make the roll look smaller: `meta.total` is what
+    // matched, `summary.roster` is still everybody on the roll.
+    setupSelectSequence(
+      [{ ...sampleService, preacherFirstName: null, preacherLastName: null }],
+      [{ value: 1 }],
+      [{ memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null }],
+      [{ value: 1 }], // matched the search
+      [{ value: 250 }], // the whole roll
+      [{ value: 143 }], // checked in
+      [],
+    );
+
+    const result = await getServiceRoster(mockDb, adminAuth, serviceId, {
+      page: 1,
+      limit: 100,
+      search: 'ada',
+    });
+    expect(result.meta.total).toBe(1);
+    expect(result.summary).toEqual({ roster: 250, checkedIn: 143 });
+  });
+
+  it('does not pay for a second count when nothing is searched', async () => {
+    // The matched count and the roll count are the same query without a
+    // search, and this runs on every page of every roll call.
+    unsearched([{ memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null }], 42, 7, []);
+
+    const before = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length;
+    await getServiceRoster(mockDb, adminAuth, serviceId, { page: 1, limit: 100 });
+    const unsearchedCalls = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length - before;
+
+    setupSelectSequence(
+      [{ ...sampleService, preacherFirstName: null, preacherLastName: null }],
+      [{ value: 1 }],
+      [{ memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null }],
+      [{ value: 1 }],
+      [{ value: 42 }],
+      [{ value: 7 }],
+      [],
+    );
+    const beforeSearch = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length;
+    await getServiceRoster(mockDb, adminAuth, serviceId, {
+      page: 1,
+      limit: 100,
+      search: 'ada',
+    });
+    const searchedCalls =
+      (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length - beforeSearch;
+
+    expect(searchedCalls).toBe(unsearchedCalls + 1);
   });
 });
 
