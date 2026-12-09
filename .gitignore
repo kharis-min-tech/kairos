@@ -48,3 +48,6 @@ promo-video/
 # Cloudflare Wrangler local state, and a stray probe file.
 .wrangler/
 .probe
+
+# Persona screenshot output (scripts/persona-shots.sh)
+scripts/.out/

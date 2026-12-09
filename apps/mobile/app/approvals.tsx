@@ -10,7 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, UserPlus, UsersRound, Building2 } from 'lucide-react-native';
 import {
@@ -49,7 +49,22 @@ export default function Approvals() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const [filter, setFilter] = useState<FilterKind>('all');
+
+  // Open on the queue the caller asked for.
+  //
+  // The home digest lists these as separate rows — "5 member approvals",
+  // "2 fellowship join requests" — and every one of them landed here with no
+  // filter, or on a bare entity list that did not know which requests were
+  // meant. Tapping a row that says "member approvals" and getting an
+  // unfiltered inbox is the row failing to keep its own promise.
+  //
+  // An unrecognised value falls back to 'all' rather than showing nothing,
+  // which is the right failure for a filter: too much, never too little.
+  const params = useLocalSearchParams<{ kind?: string }>();
+  const requestedFilter = FILTERS.some((f) => f.key === params.kind)
+    ? (params.kind as FilterKind)
+    : 'all';
+  const [filter, setFilter] = useState<FilterKind>(requestedFilter);
 
   const inbox = useQuery({
     queryKey: ['me', 'approvals'],

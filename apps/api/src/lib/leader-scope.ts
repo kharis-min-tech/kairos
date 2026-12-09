@@ -97,6 +97,93 @@ export async function resolveLeaderScopeMemberIds(
 }
 
 /**
+ * The members of every fellowship and department this caller leads or deputises.
+ *
+ * Returns a Set, always — never null. That is the difference from
+ * `resolveLeaderScopeMemberIds` above, which returns `null` for two unrelated
+ * situations ("holds branch:read, no narrowing needed" and "holds no group
+ * capability, nothing to narrow"). That overloading is fine where the caller
+ * wants a report filter and reads `null` as "no WHERE clause". It is the wrong
+ * shape for a permission question, where `null` would have to mean "everyone"
+ * in one case and "nobody" in the other — so this asks the question directly
+ * and the answer is always a set you can test membership against.
+ *
+ * Used by the directory to decide how much of a record a group leader sees:
+ * the people in their own groups are theirs to care for, and everybody else in
+ * the branch is a name and a face. See `listMembers`.
+ *
+ * Reads leadership from the FK columns rather than from grants, matching every
+ * other leader-scoped read in the codebase. `lib/role-sync.ts` keeps the two in
+ * step on every leadership mutation, and drift fails closed here: no FK row
+ * means no members, which means the core projection.
+ */
+export async function memberIdsInGroupsLedBy(
+  db: Database,
+  auth: AuthContext,
+): Promise<Set<string>> {
+  const [ledFellowshipRows, ledDeptRows] = await Promise.all([
+    db
+      .select({ id: fellowships.id })
+      .from(fellowships)
+      .where(
+        and(
+          eq(fellowships.isActive, true),
+          or(
+            eq(fellowships.leaderId, auth.memberId),
+            eq(fellowships.coLeaderId, auth.memberId),
+          )!,
+        ),
+      ),
+    db
+      .select({ id: branchDepartments.id })
+      .from(branchDepartments)
+      .where(
+        and(
+          eq(branchDepartments.isActive, true),
+          or(
+            eq(branchDepartments.leadMemberId, auth.memberId),
+            eq(branchDepartments.deputyMemberId, auth.memberId),
+          )!,
+        ),
+      ),
+  ]);
+
+  const ledFellowshipIds = ledFellowshipRows.map((r) => r.id);
+  const ledDeptIds = ledDeptRows.map((r) => r.id);
+  if (ledFellowshipIds.length === 0 && ledDeptIds.length === 0) return new Set();
+
+  const [fellowshipMemberRows, deptMemberRows] = await Promise.all([
+    ledFellowshipIds.length > 0
+      ? db
+          .select({ memberId: fellowshipMembers.memberId })
+          .from(fellowshipMembers)
+          .where(
+            and(
+              eq(fellowshipMembers.isActive, true),
+              inArray(fellowshipMembers.fellowshipId, ledFellowshipIds),
+            ),
+          )
+      : Promise.resolve([]),
+    ledDeptIds.length > 0
+      ? db
+          .select({ memberId: departmentMembers.memberId })
+          .from(departmentMembers)
+          .where(
+            and(
+              eq(departmentMembers.isActive, true),
+              inArray(departmentMembers.branchDepartmentId, ledDeptIds),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
+
+  const out = new Set<string>();
+  for (const r of fellowshipMemberRows) out.add(r.memberId);
+  for (const r of deptMemberRows) out.add(r.memberId);
+  return out;
+}
+
+/**
  * Compose the leader-scope and explicit-filter member IDs:
  *   admin/pastor + no explicit filter         → null (branch-wide)
  *   admin/pastor + explicit filter            → explicit filter IDs

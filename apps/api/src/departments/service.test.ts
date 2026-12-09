@@ -517,14 +517,86 @@ describe('listDepartmentMembers', () => {
     expect(result).toEqual(memberRows);
   });
 
-  it('redacts email + phone for peer members (active but not lead)', async () => {
-    const memberRows = [{ id: 'dm-1', memberFirstName: 'Jane', memberLastName: 'Doe', memberEmail: 'jane@test.com', memberPhone: '555-0100' }];
+  /**
+   * A peer sees who is on the team and nothing about them.
+   *
+   * The previous projection nulled three named fields — email, phone, nbStage
+   * — and shipped everything else the query selected. `notes` was in that
+   * remainder, and on a department membership it is written only by a holder
+   * of `department:write`, which makes it leadership commentary about a
+   * member that every teammate could read. `joinDate` and `membershipStatus`
+   * went out too, so a peer could see who was on probation.
+   *
+   * So the projection is an allowlist now, and this test asserts the shape
+   * rather than a list of nulls: a field added to the roster query later is
+   * withheld by default instead of leaking until somebody notices.
+   */
+  it('narrows a peer to name and avatar, withholding notes and probation', async () => {
+    const memberRows = [
+      {
+        id: 'dm-1',
+        branchDepartmentId: branchDeptId,
+        memberId: 'other-member',
+        memberFirstName: 'Jane',
+        memberLastName: 'Doe',
+        memberPhotoUrl: null,
+        isActive: true,
+        memberEmail: 'jane@test.com',
+        memberPhone: '555-0100',
+        joinDate: '2026-01-05',
+        notes: 'Struggling with punctuality — review in March',
+        membershipStatus: 'probation',
+        nbStage: 'Stage 2',
+      },
+    ];
     // 1) getBranchDepartment, 2) check active membership, 3) roster query
     setupSelectSequence([sampleBranchDept], [{ id: 'dm-1' }], memberRows);
     const result = await listDepartmentMembers(mockDb, memberAuth, branchDeptId);
+
     expect(result).toEqual([
-      { id: 'dm-1', memberFirstName: 'Jane', memberLastName: 'Doe', memberEmail: null, memberPhone: null, nbStage: null },
+      {
+        id: 'dm-1',
+        branchDepartmentId: branchDeptId,
+        memberId: 'other-member',
+        memberFirstName: 'Jane',
+        memberLastName: 'Doe',
+        memberPhotoUrl: null,
+        isActive: true,
+      },
     ]);
+    // Absent, not null: a reader must not be able to confuse "not sent to you"
+    // with "not recorded".
+    expect(result[0]).not.toHaveProperty('notes');
+    expect(result[0]).not.toHaveProperty('memberPhone');
+    expect(result[0]).not.toHaveProperty('membershipStatus');
+    expect(result[0]).not.toHaveProperty('nbStage');
+  });
+
+  /**
+   * You are a peer to everyone else and entitled to your own record. "My
+   * department" reads the caller's own row off this list to show their join
+   * date and probation status, so narrowing it would hide a member's own
+   * membership from them.
+   */
+  it("returns the caller's own row whole, even to a peer", async () => {
+    const memberRows = [
+      {
+        id: 'dm-self',
+        branchDepartmentId: branchDeptId,
+        memberId,
+        memberFirstName: 'Me',
+        memberLastName: 'Myself',
+        memberPhotoUrl: null,
+        isActive: true,
+        joinDate: '2026-02-01',
+        membershipStatus: 'probation',
+        notes: null,
+      },
+    ];
+    setupSelectSequence([sampleBranchDept], [{ id: 'dm-self' }], memberRows);
+    const result = await listDepartmentMembers(mockDb, memberAuth, branchDeptId);
+
+    expect(result[0]).toMatchObject({ joinDate: '2026-02-01', membershipStatus: 'probation' });
   });
 
   it('returns empty for non-member', async () => {

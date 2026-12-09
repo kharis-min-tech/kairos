@@ -71,6 +71,90 @@ function isLead(
   );
 }
 
+// ── Roster access ──────────────────────────────────────────
+
+/**
+ * How much of a department's roster this caller may see.
+ *
+ *   full  → branch-tier read, or this department's lead / deputy
+ *   peer  → an active member of the department, and nothing more
+ *   none  → everyone else
+ *
+ * Exported and shared with `getBranchDepartment` deliberately. The roster
+ * endpoint used to decide this inline and the detail endpoint didn't know the
+ * answer at all, so the client had no way to tell "this team is empty" from
+ * "you may not see this team" — both arrived as `[]`. The detail response now
+ * carries the verdict beside the count, and it has to be the SAME verdict the
+ * roster applies, or the UI promises a list the next call withholds.
+ */
+export type RosterAccess = 'full' | 'peer' | 'none';
+
+export async function resolveDepartmentRosterAccess(
+  db: Database,
+  auth: AuthContext,
+  bd: { id: string; leadMemberId: string | null; deputyMemberId: string | null },
+): Promise<RosterAccess> {
+  if (authHasCapability(auth, 'branch:read') || isLead(auth, bd)) return 'full';
+
+  const [active] = await db
+    .select({ id: departmentMembers.id })
+    .from(departmentMembers)
+    .where(
+      and(
+        eq(departmentMembers.branchDepartmentId, bd.id),
+        eq(departmentMembers.memberId, auth.memberId),
+        eq(departmentMembers.isActive, true),
+      ),
+    );
+  return active ? 'peer' : 'none';
+}
+
+/**
+ * The only fields a peer teammate receives: who is on the team, and nothing
+ * about them.
+ *
+ * An allowlist rather than a blocklist, for the reason `DIRECTORY_CORE_FIELDS`
+ * in members/service.ts is one — a column added to the query later is withheld
+ * by default instead of leaking until somebody notices. The previous peer
+ * projection nulled three named fields and shipped the rest, which is how
+ * `notes` ended up on the wire: it is written only by a holder of
+ * `department:write`, so it is leadership commentary about a member, and every
+ * teammate could read it. `joinDate` and `membershipStatus` went with it, and a
+ * probation chip is nobody's business but the member's and their lead's.
+ *
+ * Withheld fields are ABSENT rather than null, so no reader can confuse "not
+ * sent to you" with "not recorded".
+ */
+const ROSTER_CORE_FIELDS = [
+  'id',
+  'branchDepartmentId',
+  'memberId',
+  'memberFirstName',
+  'memberLastName',
+  'memberPhotoUrl',
+  'isActive',
+] as const;
+
+type RosterCoreKey = (typeof ROSTER_CORE_FIELDS)[number];
+
+function projectRosterRow<T extends { memberId: string } & Record<string, unknown>>(
+  row: T,
+  full: boolean,
+  selfMemberId: string,
+): Partial<T> & Pick<T, Extract<keyof T, RosterCoreKey>> {
+  // Your own row always comes back whole. You are a peer to everyone else on
+  // the roster and entitled to your own record — the "My department" and "My
+  // fellowship" screens read the caller's own row off this list to show their
+  // join date and probation status, and narrowing it would hide a member's
+  // own membership from them.
+  if (full || row.memberId === selfMemberId) return row;
+  const core = {} as Record<string, unknown>;
+  for (const field of ROSTER_CORE_FIELDS) {
+    if (field in row) core[field] = row[field];
+  }
+  return core as Partial<T> & Pick<T, Extract<keyof T, RosterCoreKey>>;
+}
+
 /**
  * Gate writes that require department leadership. System admins and pastors
  * always pass. A `leader` whose memberId matches the department lead or
@@ -316,6 +400,43 @@ export async function getBranchDepartment(db: Database, auth: AuthContext, id: s
   return row;
 }
 
+/**
+ * `getBranchDepartment` plus the two facts the detail SCREEN needs: the true
+ * team size, and whether this caller may see who is in it.
+ *
+ * Kept off `getBranchDepartment` deliberately — that is the module's
+ * load-and-authorize helper and a dozen service functions call it before a
+ * write, so these two queries belong on the route boundary rather than on all
+ * of them.
+ *
+ * The list screen already shows an unfiltered `memberCount` badge, so a detail
+ * screen that rendered an empty roster as "No members recorded yet"
+ * contradicted the badge the user had just tapped through. Both facts travel
+ * together so the client can say "4 people serve here, visible once you join".
+ */
+export async function getBranchDepartmentDetail(
+  db: Database,
+  auth: AuthContext,
+  id: string,
+) {
+  const row = await getBranchDepartment(db, auth, id);
+
+  const [[tally], rosterAccess] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(departmentMembers)
+      .where(
+        and(
+          eq(departmentMembers.branchDepartmentId, row.id),
+          eq(departmentMembers.isActive, true),
+        ),
+      ),
+    resolveDepartmentRosterAccess(db, auth, row),
+  ]);
+
+  return { ...row, memberCount: tally!.value, rosterAccess };
+}
+
 export async function createBranchDepartment(
   db: Database,
   auth: AuthContext,
@@ -522,22 +643,9 @@ export async function listDepartmentMembers(
 ) {
   const bd = await getBranchDepartment(db, auth, branchDepartmentId);
 
-  const isPrivileged =
-    authHasCapability(auth, 'branch:read') || isLead(auth, bd);
-
-  if (!isPrivileged) {
-    const [active] = await db
-      .select({ id: departmentMembers.id })
-      .from(departmentMembers)
-      .where(
-        and(
-          eq(departmentMembers.branchDepartmentId, branchDepartmentId),
-          eq(departmentMembers.memberId, auth.memberId),
-          eq(departmentMembers.isActive, true),
-        ),
-      );
-    if (!active) return [];
-  }
+  const access = await resolveDepartmentRosterAccess(db, auth, bd);
+  if (access === 'none') return [];
+  const isPrivileged = access === 'full';
 
   const rows = await db
     .select({
@@ -577,10 +685,10 @@ export async function listDepartmentMembers(
     )
     .orderBy(members.lastName, members.firstName);
 
-  // Peer members only see name + photo + no NB stage. Privileged callers (admin/pastor/lead/deputy)
-  // keep email + phone + NB stage for rota / discipleship-tracking purposes.
-  if (isPrivileged) return rows;
-  return rows.map((r) => ({ ...r, memberEmail: null, memberPhone: null, nbStage: null }));
+  // A peer sees who is on the team and nothing else. Privileged callers
+  // (admin / pastor / lead / deputy) keep contact details, join date,
+  // membership status and NB stage for rota and discipleship work.
+  return rows.map((r) => projectRosterRow(r, isPrivileged, auth.memberId));
 }
 
 export async function addDepartmentMember(

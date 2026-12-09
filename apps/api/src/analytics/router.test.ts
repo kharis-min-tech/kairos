@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { signTestToken, TEST_IDS } from '../test-helpers';
+import { FunctionalRole, type Grant } from '@kairos/types';
 
 // RBAC Phase 1: authMiddleware now calls resolveGrants on every request.
 // Router tests use partial-mock DBs, so we stub the resolver to return [].
@@ -29,6 +30,24 @@ function chainTo(data: unknown) {
   self.then = (resolve: (v: unknown) => unknown) => resolve(data);
   return self;
 }
+
+const { resolveGrants } = await import('../lib/grants');
+
+/**
+ * Give the next request a set of grants. `resolveGrants` is mocked to `[]` for
+ * the file, which is right for most router tests — but the branch-stats
+ * endpoint is now capability-gated, so the happy path needs a caller who
+ * actually holds `branch:read`.
+ */
+function withGrants(...grants: Grant[]) {
+  vi.mocked(resolveGrants).mockResolvedValueOnce(grants);
+}
+
+const branchReadGrant: Grant = {
+  role: FunctionalRole.BranchDataAdmin,
+  scope: { kind: 'branch', id: TEST_IDS.branchId },
+  branchId: TEST_IDS.branchId,
+};
 
 const { createApp } = await import('../app');
 const app = createApp();
@@ -108,7 +127,26 @@ describe('GET /api/analytics/branch', () => {
     expect(res.status).toBe(401);
   });
 
+  /**
+   * The gate this endpoint spent a long time without.
+   *
+   * `getBranchStats` reads a branch id off the auth context and returns that
+   * branch's roll breakdown, fellowship and meeting counts, PENDING-APPROVAL
+   * count and an 8-week attendance trend. There was no capability check
+   * anywhere on the path, and the happy-path test below used a plain member
+   * token and asserted 200 — so the test encoded the hole rather than catching
+   * it. A plain member must be refused.
+   */
+  it('refuses a member holding no branch grant', async () => {
+    const res = await app.request('/api/analytics/branch', {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+
+    expect(res.status).toBe(403);
+  });
+
   it('should return branch stats', async () => {
+    withGrants(branchReadGrant);
     // Promise.all: loadMemberBreakdown (5 selects), fellowshipCount, recentMeetingCount
     mockDb.select
       .mockReturnValueOnce(chainTo([{ value: 35 }]))    // breakdown.members

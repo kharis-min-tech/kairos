@@ -26,6 +26,7 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 import { useAuthStore } from '@/store/auth';
 
@@ -107,6 +108,15 @@ export default function CreateSession() {
     setErrors(next);
     return Object.keys(next).length === 0;
   }
+
+  // Mirrors the sessions list screen's own gate: scheduling is a branch-admin
+  // act, not something a mentor or teacher does.
+  const caps = useCapabilities();
+  const canAccess =
+    caps.systemRole === 'admin' ||
+    (!!branchId && caps.has('branch:write', { kind: 'branch', id: branchId }));
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

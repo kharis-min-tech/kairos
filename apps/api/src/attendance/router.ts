@@ -212,8 +212,21 @@ attendanceRouter.post(
 
 // ── Attendance (static sub-paths before /services/:id) ─────
 
+// Reading the roll is a leadership read, not a tenancy question.
+//
+// Both this and `/services/:id/records` below used to carry no capability gate
+// at all: they call `getService`, whose only check is `enforceBranchScope`,
+// which asks whether the service sits in the caller's branch rather than
+// whether the caller may read who is on the roll. For a member querying their
+// own branch that passed unconditionally — so the roster handed over a
+// paginated, SEARCHABLE list of every active member of the branch, and the
+// records endpoint handed over who attended a given service with arrival
+// times. The first is a directory bypass; the second is pastoral data.
+const requireRollRead = requireAnyCapability('branch:read', 'fellowship:read', 'department:read');
+
 attendanceRouter.get(
   '/services/:id/roster',
+  requireRollRead,
   zValidator('query', rosterQuerySchema),
   async (c) => {
     const auth = getAuth(c);
@@ -294,7 +307,7 @@ attendanceRouter.get('/self-check-in/candidates', async (c) => {
   return c.json(successResponse(result));
 });
 
-attendanceRouter.get('/services/:id/records', async (c) => {
+attendanceRouter.get('/services/:id/records', requireRollRead, async (c) => {
   const auth = getAuth(c);
   const result = await listAttendance(db, auth, c.req.param('id')!);
   return c.json(successResponse(result));

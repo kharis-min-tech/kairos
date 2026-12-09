@@ -15,3 +15,5 @@ android/
 
 expo-env.d.ts
 # @end expo-cli
+# Maestro screenshot output (60-persona-nav.yaml)
+.maestro-out/

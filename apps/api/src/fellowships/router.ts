@@ -25,7 +25,7 @@ import {
 } from './schemas';
 import {
   listFellowships,
-  getFellowship,
+  getFellowshipDetail,
   createFellowship,
   updateFellowship,
   deactivateFellowship,
@@ -76,7 +76,7 @@ fellowshipsRouter.get('/map', async (c) => {
 
 fellowshipsRouter.get('/:id', async (c) => {
   const auth = getAuth(c);
-  const fellowship = await getFellowship(db, auth, c.req.param('id')!);
+  const fellowship = await getFellowshipDetail(db, auth, c.req.param('id')!);
   return c.json(successResponse(fellowship));
 });
 

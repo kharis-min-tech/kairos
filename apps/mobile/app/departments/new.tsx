@@ -12,6 +12,7 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 import { DepartmentForm } from './_form';
 
@@ -47,6 +48,15 @@ export default function NewDepartment() {
       );
     }
   }
+
+  // Mirrors `canCreateDepartment` on the list screen and the API's
+  // requireCapability('branch:write') on POST /api/departments.
+  const caps = useCapabilities();
+  const canAccess =
+    caps.systemRole === 'admin' ||
+    (!!user?.homeBranchId && caps.has('branch:write', { kind: 'branch', id: user.homeBranchId }));
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

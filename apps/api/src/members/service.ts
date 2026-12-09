@@ -4,12 +4,13 @@ import type { Database } from '@kairos/database';
 import { members, memberRoles, memberGuardians, roles, branches, fellowshipMembers, memberHealthRecords, newBelieverEnrollments, departmentMembers } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
 import type { SwitchActiveBranchResponse, MemberHealthRecord } from '@kairos/types';
-import { isMinorMember, MINOR_AGE_THRESHOLD, CHURCH_SCOPE_ID, RoleScopeKind } from '@kairos/types';
-import type { Capability } from '@kairos/types';
+import { isMinorMember, MINOR_AGE_THRESHOLD, CHURCH_SCOPE_ID, RoleScopeKind, RoleCapabilities } from '@kairos/types';
+import type { Capability, Grant } from '@kairos/types';
 import { getActiveBranchId, generateTokenPair, revokeSessions } from '../auth/service';
 import type { AuthSecrets } from '../lib/auth-secrets';
 import { enforceScopeAllows } from '../lib/scope';
-import { authHasAnyCapability, authHasCapability, DB_ROLE_NAME_TO_FUNCTIONAL } from '../lib/grants';
+import { memberIdsInGroupsLedBy } from '../lib/leader-scope';
+import { authHasCapability, DB_ROLE_NAME_TO_FUNCTIONAL } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import { resolveBranchAuthority } from '../notifications/recipients';
 import { recordAuditEvent, type RequestContext } from '../audit/service';
@@ -154,25 +155,36 @@ function hasDirectoryAccess(
 }
 
 /**
- * The capabilities that earn a FULL directory row.
+ * ── Directory depth is decided per ROW, by relationship ───────────────────
  *
- * Every grant with a real reason to read the roll: branch admins and the
- * approval queue, fellowship and department leaders picking members into their
- * group, the membership-class programme, the new-believers team choosing a
- * mentor, and safeguarding. Mirrored in `apps/mobile/lib/capabilities.ts`,
- * which gates the dedicated leader-facing directory screen.
+ * There used to be a `DIRECTORY_CAPABILITIES` allowlist here: hold any one of
+ * nine capabilities and every row came back whole — email, phone, home
+ * address, date of birth, all three emergency contacts — for every adult in
+ * your branch. A Fellowship Leader got that for two hundred people they have
+ * no duty toward.
+ *
+ * It is gone, because the question it answered was the wrong one. "Which
+ * capability do you hold" is a property of the caller. What actually decides
+ * how much of someone's record you should see is what that person is TO you,
+ * which is a property of the pair:
+ *
+ *   full  — a branch-tier or safeguarding reader, over their own branch;
+ *           a guardian, over their own child;
+ *           a group leader, over somebody in a group they lead.
+ *   core  — everybody else. Name, photo, branch.
+ *
+ * The question that found this: "what about a fellowship leader who has to
+ * visit one of their own?" Both the old rule and the obvious correction
+ * failed it — the first gives them everyone's address, the second gives them
+ * nobody's, and the job needs their own people's and no one else's.
+ *
+ * Nothing gates paging the directory itself. That is deliberate and
+ * longstanding: the mobile Community tab is an ordinary member-facing browse,
+ * and the core projection is what makes it safe. `apps/mobile/lib/
+ * capabilities.ts` keeps its own capability list to decide whether to OFFER
+ * the leader-facing directory screen in the nav, which is a question about
+ * menus, not about data.
  */
-const DIRECTORY_CAPABILITIES = [
-  'branch:read',
-  'signup:approve',
-  'fellowship:read',
-  'department:read',
-  'membership:admin',
-  'membership:branch:read',
-  'newbelievers:mentor',
-  'newbelievers:teach',
-  'safeguarding:read',
-] as const satisfies readonly Capability[];
 
 /**
  * The only fields a caller without a directory capability receives.
@@ -258,6 +270,36 @@ export async function listRoles(db: Database) {
     .orderBy(roles.roleName);
 }
 
+/**
+ * The branches whose roll this caller may read, or `'all'`.
+ *
+ * `'all'` is the platform admin and anything holding `branch:read` at church
+ * scope — the church contains every branch, so such a grant genuinely reaches
+ * all of them. No role in the catalog currently does, and this is here so that
+ * if one is ever added it behaves correctly rather than falling through to
+ * "own branch only".
+ *
+ * An empty array means the caller holds no branch read anywhere, and the
+ * caller narrows to their own branch context instead.
+ */
+function branchIdsWithDirectoryReach(
+  auth: AuthContext & { grants?: readonly Grant[] },
+): string[] | 'all' {
+  if (auth.systemRole === 'admin') return 'all';
+
+  const ids = new Set<string>();
+  for (const g of auth.grants ?? []) {
+    const caps: readonly Capability[] = RoleCapabilities[g.role] ?? [];
+    if (!caps.includes('branch:read')) continue;
+    if (g.scope.kind === 'church') return 'all';
+    if (g.scope.kind === 'branch') ids.add(g.scope.id);
+    // A fellowship/department grant carrying branch:read would reach its
+    // parent branch; none does today, but handle it rather than drop it.
+    else if (g.branchId) ids.add(g.branchId);
+  }
+  return [...ids];
+}
+
 export async function listMembers(
   db: Database,
   auth: AuthContext,
@@ -291,8 +333,36 @@ export async function listMembers(
     );
   }
 
-  // Non-admin can only see their own branch (home or active secondary)
-  if (!authHasCapability(auth, 'branch:read')) {
+  // ── Row scope: which branches' members this caller may see ──
+  //
+  // The test here was `!authHasCapability(auth, 'branch:read')` with NO scope,
+  // which is true when the caller holds the capability on ANY branch. So a
+  // Branch Data Admin of one branch fell into the `else` arm, and unless the
+  // request happened to carry `?branchId=`, NO branch condition was added at
+  // all — they read the whole church's roll, every row in full, because
+  // `branch:read` is also what earns the unredacted fields below.
+  //
+  // Verified against the seed before the fix: a Branch Data Admin of Accra
+  // got 41 rows across all five branches, each with email, phone and date of
+  // birth. It is the exact mistake `enforceBranchScope` in attendance/service
+  // already carries a comment about, in the one place where getting it wrong
+  // means the entire directory rather than one record.
+  //
+  // So: resolve the branches the caller's grants actually reach, and filter to
+  // them. A holder narrowed out of every branch still sees their own.
+  const readableBranchIds = branchIdsWithDirectoryReach(auth);
+  if (readableBranchIds === 'all') {
+    if (query.branchId) conditions.push(eq(members.homeBranchId, query.branchId));
+  } else if (readableBranchIds.length > 0) {
+    const scoped = query.branchId
+      ? readableBranchIds.filter((id) => id === query.branchId)
+      : readableBranchIds;
+    // An explicit `?branchId=` for a branch they cannot read resolves to
+    // nothing, rather than silently widening to everything they can.
+    conditions.push(
+      scoped.length > 0 ? inArray(members.homeBranchId, scoped) : sql`false`,
+    );
+  } else {
     conditions.push(
       or(
         eq(members.homeBranchId, auth.branchId),
@@ -302,8 +372,6 @@ export async function listMembers(
         ),
       )!,
     );
-  } else if (query.branchId) {
-    conditions.push(eq(members.homeBranchId, query.branchId));
   }
 
   if (query.approvalStatus) {
@@ -386,17 +454,37 @@ export async function listMembers(
     db.select({ count: count() }).from(members).where(where),
   ]);
 
-  // Decided once per request, not per row: does this caller have any business
-  // reading the roll in full? The row-level branch narrowing above is
-  // unchanged either way — this governs which FIELDS come back, not which rows.
-  const fullRows = authHasAnyCapability(auth, ...DIRECTORY_CAPABILITIES);
+  // Depth is a per-ROW question now, not a per-request one.
+  //
+  //   full  — a branch-tier or safeguarding reader (any row in their branch),
+  //           a guardian (their own child), or a group leader looking at
+  //           somebody in a group they lead.
+  //   core  — everybody else: name, photo, branch.
+  //
+  // Skip the lookup entirely for a caller who already reads the whole branch;
+  // the answer could not change anything for them.
+  const ledMemberIds = authHasCapability(auth, 'branch:read', {
+    kind: 'branch',
+    id: auth.branchId,
+  })
+    ? new Set<string>()
+    : await memberIdsInGroupsLedBy(db, auth);
 
-  const data = rows.map((row) =>
-    projectDirectoryRow(
-      applyMinorProtection(row, hasDirectoryAccess(auth, row, guardedMemberIds)),
-      fullRows,
-    ),
-  );
+  const data = rows.map((row) => {
+    // Minor protection is deliberately NOT loosened by group leadership.
+    // Leading a youth fellowship does not make a child's date of birth and
+    // emergency contacts yours to read; that stays with safeguarding, the
+    // guardian, and branch admins who can edit the record. A minor in your
+    // group therefore comes back with `redacted: true` and those fields null,
+    // which is the same answer every other non-safeguarding reader gets.
+    const protectedRow = applyMinorProtection(
+      row,
+      hasDirectoryAccess(auth, row, guardedMemberIds),
+    );
+    const full =
+      hasDirectoryAccess(auth, row, guardedMemberIds) || ledMemberIds.has(row.id);
+    return projectDirectoryRow(protectedRow, full);
+  });
 
   return {
     data,
@@ -461,6 +549,21 @@ export async function getMember(db: Database, memberId: string, auth: AuthContex
   // safeguarding sight implies), get the full record.
   if (isSelf || hasDirectoryAccess(auth, member, guardedMemberIds)) {
     return applyMinorProtection(member, true);
+  }
+
+  // A group leader opening somebody from a group they lead gets the full
+  // record too, for the same reason the list does: they visit these people and
+  // may have to ring their next of kin.
+  //
+  // This has to agree with `listMembers` or the directory lies — a row that
+  // shows an address in the list and 403s when tapped is worse than either
+  // answer on its own. Checked after the cheap tests above so the query only
+  // runs for a caller who might actually need it.
+  if (!isMinorMember({ memberType: member.memberType, dateOfBirth: member.dateOfBirth })) {
+    const ledMemberIds = await memberIdsInGroupsLedBy(db, auth);
+    if (ledMemberIds.has(member.id)) {
+      return applyMinorProtection(member, true);
+    }
   }
 
   // Non-privileged, non-self readers:
@@ -893,15 +996,20 @@ async function dispatchRoleNotification(
     .from(branches)
     .where(eq(branches.id, input.branchId))
     .limit(1);
-  const [actor] = await db
-    .select({ firstName: members.firstName, lastName: members.lastName })
-    .from(members)
-    .where(eq(members.id, input.actorMemberId))
-    .limit(1);
 
-  const actorName = actor ? `${actor.firstName} ${actor.lastName}`.trim() : null;
-  const isGrant = input.eventType === NotificationEventType.SecurityRoleGranted;
-
+  // The actor is deliberately not looked up.
+  //
+  // This used to select the acting administrator's name and put it in the
+  // payload, and the email read "your role has been removed by Jane Smith".
+  // Who holds which role is administration; naming the person makes it
+  // personal and hands the member someone to take it up with. The template no
+  // longer accepts the field, so the query that fetched it is dead weight —
+  // and not fetching it is the clearer statement of intent than fetching it
+  // and declining to use it.
+  //
+  // `input.actorMemberId` is still required by this function and still
+  // reaches the audit row, which is where the answer belongs for anyone
+  // entitled to ask the question.
   await dispatchNotification(db, {
     eventType: input.eventType,
     recipientMemberIds: [input.memberId],
@@ -910,7 +1018,6 @@ async function dispatchRoleNotification(
     payload: {
       roleName: role?.name ?? 'Role',
       scopeLabel: branch?.branchName ?? 'a branch',
-      ...(isGrant ? { grantedByName: actorName } : { revokedByName: actorName }),
       portalUrl: `${process.env['FRONTEND_URL'] ?? 'http://localhost:3002'}/dashboard`,
     },
   });
@@ -2178,19 +2285,16 @@ export async function resetMemberMfa(
 
   if (hadFactor) {
     try {
-      const [actor] = await db
-        .select({ firstName: members.firstName, lastName: members.lastName })
-        .from(members)
-        .where(eq(members.id, auth.memberId))
-        .limit(1);
-
+      // No actor lookup: the mail no longer names the administrator who did
+      // this. See the note above `SecurityRoleGrantedPayload`. The audit row
+      // written above carries `auth.memberId`, which is where the answer lives
+      // for anyone entitled to ask.
       await dispatchNotification(db, {
         eventType: NotificationEventType.SecurityMfaReset,
         recipientMemberIds: [memberId],
         subjectType: 'member',
         subjectId: memberId,
         payload: {
-          resetByName: actor ? `${actor.firstName} ${actor.lastName ?? ''}`.trim() : null,
           occurredAt: new Date(),
           setupUrl: `${process.env['FRONTEND_URL'] ?? 'http://localhost:3002'}/profile/settings/security`,
         },

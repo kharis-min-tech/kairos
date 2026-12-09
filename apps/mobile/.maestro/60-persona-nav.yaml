@@ -1,0 +1,147 @@
+appId: ${APP_ID}
+name: Persona nav — the More tab offers only what the caller can use
+tags:
+  - rbac
+  - navigation
+env:
+  APP_ID: "com.kharis.kairos"
+  # PERSONA decides which assertions run. One of:
+  #   plain   — a member holding no grants at all
+  #   leader  — a fellowship leader or branch admin
+  # EMAIL / PASSWORD come from --env at run time. Do NOT give them empty
+  # defaults: Maestro 2.x lets an empty default win over the CLI value and
+  # silently blanks the inputs.
+  PERSONA: "plain"
+---
+# ── Why this flow exists ──────────────────────────────────────────────────
+#
+# The RBAC audit found that what the More tab OFFERS had drifted from what the
+# screens behind it allow, and the drift was invisible from reading the source.
+# Four rows shared one gate meaning "holds any grant at all", which is not the
+# question any of their destinations asks:
+#
+#   • a Membership Admin was offered "Fellowship attendance" and told
+#     "No fellowships to lead" — they lead no fellowship and never will;
+#   • a Branch Data Admin was offered "Concerns" and redirected home, holding
+#     neither welfare:read nor safeguarding:read;
+#   • a Safeguarding Lead was NOT offered "Concerns" at all, because the row
+#     asked for branch:write — the one capability that role deliberately
+#     does not have.
+#
+# `__tests__/more-tab-personas.test.tsx` is the exhaustive guard: it renders
+# the real tab against every role in the catalog and asserts the exact row set.
+# This flow is the end-to-end counterpart, and it earns its place by catching
+# the one thing a render test cannot — a row that renders correctly and then
+# lands on a screen that refuses or empties. It walks the rows for real.
+#
+# ── Usage ─────────────────────────────────────────────────────────────────
+#   maestro test .maestro/60-persona-nav.yaml \
+#     --env APP_ID=com.kharis.kairos \
+#     --env PERSONA=plain \
+#     --env EMAIL=alex.johnson@kairos.local --env PASSWORD='Password1!'
+#
+#   maestro test .maestro/60-persona-nav.yaml \
+#     --env PERSONA=leader \
+#     --env EMAIL=sarah.williams@kairos.local --env PASSWORD='Password1!'
+#
+# Seed accounts come from `npx turbo db:fresh`. `alex.johnson` is the one that
+# matters most: zero grants, which is what most of the audit was about.
+
+- launchApp:
+    clearState: true
+    clearKeychain: true
+
+- runFlow:
+    file: 10-login.yaml
+    env:
+      APP_ID: ${APP_ID}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+
+- tapOn: "More"
+- extendedWaitUntil:
+    visible:
+      text: "For you"
+    timeout: 8000
+- takeScreenshot: ../.maestro-out/${PERSONA}-more-top
+
+# ── A member holding no grants ────────────────────────────────────────────
+- runFlow:
+    when:
+      true: ${PERSONA == 'plain'}
+    commands:
+      # Personal rows every signed-in member gets. "Rota" is here on purpose:
+      # /rota is api.me.rota(), the caller's OWN duties, and it used to be
+      # gated on holding a grant — so a rostered member could not see their
+      # own serving duty while a Gift Aid Admin, who serves on nothing, could.
+      - assertVisible: "My attendance"
+      - assertVisible: "Rota"
+      # Donor-facing, and the reason the Gift Aid screen was built: the API for
+      # it existed with no UI on either client, so an app-only member could not
+      # declare at all.
+      - scrollUntilVisible:
+          element:
+            text: "Gift Aid"
+          direction: DOWN
+          timeout: 8000
+          speed: 40
+
+      # Clusters that must collapse away entirely. `Section` renders nothing
+      # when every row inside is gated out, so their absence is the assertion.
+      - assertNotVisible: "Organisation"
+      - assertNotVisible: "Check-in desk"
+      - assertNotVisible: "Branch settings"
+      - assertNotVisible: "Regions"
+      - assertNotVisible: "Concerns"
+      - assertNotVisible: "Members directory"
+      - assertNotVisible: "Approvals"
+      - assertNotVisible: "Form submissions"
+      - assertNotVisible: "Dormant attendees"
+      - assertNotVisible: "New Believers pipeline"
+      - assertNotVisible: "Reports"
+      # The row this audit started from.
+      - assertNotVisible: "Fellowship attendance"
+      - takeScreenshot: ../.maestro-out/${PERSONA}-more-gated
+
+      # A department the member has not joined. The list badge shows the real
+      # team size; the detail screen used to show "Team 0 — No members recorded
+      # yet", which contradicted the badge the user had just tapped through.
+      - scrollUntilVisible:
+          element:
+            text: "Departments"
+          direction: DOWN
+          timeout: 8000
+          speed: 40
+      - tapOn:
+          text: "Departments"
+          index: 0
+      - extendedWaitUntil:
+          notVisible:
+            text: "For you"
+          timeout: 10000
+      - takeScreenshot: ../.maestro-out/${PERSONA}-departments-list
+
+# ── A fellowship leader or branch admin ───────────────────────────────────
+- runFlow:
+    when:
+      true: ${PERSONA == 'leader'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "Fellowship attendance"
+          direction: DOWN
+          timeout: 8000
+          speed: 40
+      - tapOn:
+          text: "Fellowship attendance"
+          index: 0
+      - extendedWaitUntil:
+          notVisible:
+            text: "For you"
+          timeout: 10000
+      # Whichever destination rendered, it must NOT be the dead end. The old
+      # landing listed fellowships the caller was a MEMBER of while the screen
+      # it led to required fellowship:write, so a leader who belonged to none
+      # of the groups they led was told "No fellowships to lead".
+      - assertNotVisible: "No registers to take"
+      - takeScreenshot: ../.maestro-out/${PERSONA}-rollcall

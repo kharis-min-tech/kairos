@@ -28,6 +28,7 @@ import type {
 } from '@kairos/types';
 import { useAuthStore } from '@/store/auth';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { MemberForm } from './_form';
 
 export default function NewMember() {
@@ -72,6 +73,15 @@ export default function NewMember() {
       );
     }
   }
+
+  // The API gates POST /api/members on branch:write. Without a guard here the
+  // form opened for anyone and only refused on submit.
+  const caps = useCapabilities();
+  const canAccess =
+    caps.systemRole === 'admin' ||
+    (!!user?.homeBranchId && caps.has('branch:write', { kind: 'branch', id: user.homeBranchId }));
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   if (created) {
     return (

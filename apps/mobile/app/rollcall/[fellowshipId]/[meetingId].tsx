@@ -44,6 +44,7 @@ import type {
 } from '@kairos/types';
 import { NEW_BELIEVER_STAGE_LABEL } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 import {
   enqueueRollcall,
@@ -117,6 +118,27 @@ export default function RollcallMeeting() {
   const params = useLocalSearchParams<{ fellowshipId: string; meetingId: string }>();
   const fellowshipId = params.fellowshipId!;
   const meetingId = params.meetingId!;
+
+  // Same gate as the picker screen above it and the API's
+  // requireCapability('fellowship:write') on the record route. This screen had
+  // none, so it was reachable by deep link and showed the fellowship's full
+  // member list before refusing the save.
+  const fellowship = useQuery({
+    queryKey: ['fellowships', fellowshipId],
+    enabled: !!fellowshipId,
+    queryFn: async () => (await api.fellowships.get(fellowshipId)).data ?? null,
+  });
+  const caps = useCapabilities();
+  const canAccess = !fellowship.data
+    ? true
+    : caps.systemRole === 'admin' ||
+      caps.has('fellowship:write', {
+        kind: 'fellowship',
+        id: fellowshipId,
+        branchId: fellowship.data.branchId,
+      }) ||
+      caps.has('branch:write', { kind: 'branch', id: fellowship.data.branchId });
+  useRequireCapability(canAccess);
 
   const meetings = useQuery({
     queryKey: ['fellowships', fellowshipId, 'meetings'],

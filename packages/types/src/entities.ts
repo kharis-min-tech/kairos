@@ -195,7 +195,19 @@ export interface FellowshipWithBranch extends Fellowship {
   branchName: string;
   leaderFirstName?: string | null;
   leaderLastName?: string | null;
+  memberCount?: number;
+  /** Only on the single-fellowship response, not on list rows. */
+  rosterAccess?: RosterAccess;
 }
+
+/**
+ * How much of a group's roster the caller may see. Travels on the DETAIL
+ * response beside the member count, so a client can tell "this group is empty"
+ * from "you may not see who is in it" — the roster endpoint returns `[]` for
+ * both, which is how a department whose list badge read "4 members" came to
+ * say "No members recorded yet" on the next screen.
+ */
+export type RosterAccess = 'full' | 'peer' | 'none';
 
 // ── Fellowship Member ──────────────────────────────────────
 
@@ -208,13 +220,28 @@ export interface FellowshipMember extends BaseEntity {
   notes: string | null;
 }
 
-export interface FellowshipMemberWithDetails extends FellowshipMember {
+/**
+ * A roster row. The fields a caller receives depend on what they are to the
+ * fellowship, so everything beyond "who is this" is OPTIONAL rather than
+ * guaranteed — see `ROSTER_CORE_FIELDS` in apps/api/src/fellowships/service.ts.
+ *
+ *   full (branch read / this fellowship's leader) → every field
+ *   peer (an active member)                       → the core only
+ *
+ * Withheld fields are absent, not null, so a reader cannot confuse "not sent
+ * to you" with "not recorded". Declaring them optional here is what makes the
+ * client handle that instead of trusting a `joinDate` that may not have come.
+ */
+export interface FellowshipMemberWithDetails
+  extends Pick<FellowshipMember, 'id' | 'fellowshipId' | 'memberId' | 'isActive'>,
+    Partial<Omit<FellowshipMember, 'id' | 'fellowshipId' | 'memberId' | 'isActive'>> {
   memberFirstName: string;
   memberLastName: string;
   memberPhotoUrl?: string | null;
   /**
-   * Active New Believers enrollment stage for this member in the fellowship's branch,
-   * or null if the member is not currently enrolled / the caller is not privileged.
+   * Active New Believers enrollment stage for this member in the fellowship's branch.
+   * Absent for a peer: someone's position in a discipleship pipeline is not
+   * their fellow members' business.
    */
   nbStage?: string | null;
 }
@@ -586,6 +613,8 @@ export interface BranchDepartmentWithDetails extends BranchDepartment {
   deputyPhotoUrl?: string | null;
   memberCount?: number;
   pendingJoinRequestCount?: number;
+  /** Only on the single-department response, not on list rows. */
+  rosterAccess?: RosterAccess;
 }
 
 // ── Department Member ──────────────────────────────────────
@@ -601,15 +630,25 @@ export interface DepartmentMember extends BaseEntity {
   probationEndDate: string | null;
 }
 
-export interface DepartmentMemberWithDetails extends DepartmentMember {
+/**
+ * A roster row. As with the fellowship twin, everything beyond "who is this" is
+ * OPTIONAL, because a peer teammate receives only the core —
+ * `ROSTER_CORE_FIELDS` in apps/api/src/departments/service.ts.
+ *
+ * `notes` in particular is written only by a holder of `department:write`, so
+ * it is leadership commentary about a member and never reaches a peer.
+ */
+export interface DepartmentMemberWithDetails
+  extends Pick<DepartmentMember, 'id' | 'branchDepartmentId' | 'memberId' | 'isActive'>,
+    Partial<Omit<DepartmentMember, 'id' | 'branchDepartmentId' | 'memberId' | 'isActive'>> {
   memberFirstName: string;
   memberLastName: string;
   memberPhotoUrl?: string | null;
   memberEmail?: string | null;
   memberPhone?: string | null;
   /**
-   * Active New Believers enrollment stage for this member in the department's branch,
-   * or null if the member is not currently enrolled / the caller is not privileged.
+   * Active New Believers enrollment stage for this member in the department's branch.
+   * Absent for a peer.
    */
   nbStage?: string | null;
 }

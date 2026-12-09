@@ -21,6 +21,7 @@ import {
 } from '@kairos/ui-native';
 import type { CreateFellowshipRequest, FellowshipType } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { FellowshipForm } from '../_form';
 
 export default function EditFellowship() {
@@ -91,6 +92,17 @@ export default function EditFellowship() {
       );
     }
   }
+
+  // Mirrors the API's requireCapability('branch:write') on PATCH
+  // /api/fellowships/:id. Permissive while the fellowship loads, then decided
+  // against its real branch — the same shape as app/rollcall/[fellowshipId].tsx.
+  const caps = useCapabilities();
+  const canAccess = !fellowship.data
+    ? true
+    : caps.systemRole === 'admin' ||
+      caps.has('branch:write', { kind: 'branch', id: fellowship.data.branchId });
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   if (fellowship.isLoading) {
     return (

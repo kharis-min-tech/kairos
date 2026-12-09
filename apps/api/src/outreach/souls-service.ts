@@ -35,6 +35,112 @@ function soulPortalUrl(soulId: string): string {
  * - Supports ad-hoc capture (outreach_id = null)
  * - Normalizes email to lowercase
  */
+/**
+ * A soul may be attributed to a fellowship, a department or an outreach
+ * programme. Check the caller has standing over whichever they named.
+ *
+ * Capture itself is open to every member on purpose — anyone can lead someone
+ * to Christ and record it, and the row self-assigns to the capturer. But the
+ * three attribution ids arrived straight from the request body with nothing
+ * checked, and `listSouls` shows a leader every soul carrying
+ * `fellowshipId IN (fellowships they lead)`. So any member could write rows
+ * into any leader's queue anywhere in the church by passing an id, and the
+ * leader would have no way to tell those from souls their own team captured.
+ *
+ * The rule is "somewhere you belong": a member of the group, or someone whose
+ * grants reach it. Not "somewhere you lead" — a member capturing a soul at
+ * their own fellowship's outreach is the ordinary case this exists for.
+ */
+async function enforceCaptureAttribution(
+  db: Database,
+  auth: AuthContext,
+  input: { outreachId?: string | null; fellowshipId?: string | null; branchDepartmentId?: string | null },
+): Promise<void> {
+  if (auth.systemRole === 'admin') return;
+
+  if (input.fellowshipId) {
+    const [row] = await db
+      .select({ branchId: fellowships.branchId })
+      .from(fellowships)
+      .where(and(eq(fellowships.id, input.fellowshipId), eq(fellowships.isActive, true)));
+    if (!row) throw new NotFoundError('Fellowship not found');
+
+    const reaches =
+      authHasCapability(auth, 'fellowship:write', {
+        kind: 'fellowship',
+        id: input.fellowshipId,
+        branchId: row.branchId,
+      }) || authHasCapability(auth, 'branch:write', { kind: 'branch', id: row.branchId });
+
+    if (!reaches) {
+      const [membership] = await db
+        .select({ id: fellowshipMembers.id })
+        .from(fellowshipMembers)
+        .where(
+          and(
+            eq(fellowshipMembers.fellowshipId, input.fellowshipId),
+            eq(fellowshipMembers.memberId, auth.memberId),
+            eq(fellowshipMembers.isActive, true),
+          ),
+        );
+      if (!membership) {
+        throw new ForbiddenError('You can only attribute a soul to a fellowship you belong to');
+      }
+    }
+  }
+
+  if (input.branchDepartmentId) {
+    const [row] = await db
+      .select({ branchId: branchDepartments.branchId })
+      .from(branchDepartments)
+      .where(
+        and(
+          eq(branchDepartments.id, input.branchDepartmentId),
+          eq(branchDepartments.isActive, true),
+        ),
+      );
+    if (!row) throw new NotFoundError('Department not found');
+
+    const reaches =
+      authHasCapability(auth, 'department:write', {
+        kind: 'department',
+        id: input.branchDepartmentId,
+        branchId: row.branchId,
+      }) || authHasCapability(auth, 'branch:write', { kind: 'branch', id: row.branchId });
+
+    if (!reaches) {
+      const [membership] = await db
+        .select({ id: departmentMembers.id })
+        .from(departmentMembers)
+        .where(
+          and(
+            eq(departmentMembers.branchDepartmentId, input.branchDepartmentId),
+            eq(departmentMembers.memberId, auth.memberId),
+            eq(departmentMembers.isActive, true),
+          ),
+        );
+      if (!membership) {
+        throw new ForbiddenError('You can only attribute a soul to a department you belong to');
+      }
+    }
+  }
+
+  // A programme is branch-scoped, so belonging to its branch is the test.
+  if (input.outreachId) {
+    const [row] = await db
+      .select({ branchId: outreachPrograms.branchId })
+      .from(outreachPrograms)
+      .where(eq(outreachPrograms.id, input.outreachId));
+    if (!row) throw new NotFoundError('Outreach program not found');
+    if (
+      row.branchId !== auth.branchId &&
+      !authHasCapability(auth, 'branch:write', { kind: 'branch', id: row.branchId })
+    ) {
+      throw new ForbiddenError('You can only attribute a soul to a programme in your branch');
+    }
+  }
+}
+
 export async function captureSoul(
   db: Database,
   input: {
@@ -53,6 +159,8 @@ export async function captureSoul(
   },
   auth: AuthContext,
 ) {
+  await enforceCaptureAttribution(db, auth, input);
+
   const [soul] = await db
     .insert(souls)
     .values({

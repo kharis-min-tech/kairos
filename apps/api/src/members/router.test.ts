@@ -185,10 +185,21 @@ describe('GET /api/members', () => {
     expect(row).toHaveProperty('redacted');
   });
 
-  it('serves a fellowship leader the full row', async () => {
-    // The projection must not over-tighten to branch admins: group leaders,
-    // the new-believers team, the membership programme and safeguarding all
-    // read the roll legitimately.
+  /**
+   * A fellowship leader reads the roll, but gets the core row for anyone who
+   * is not in one of their groups.
+   *
+   * This asserted the full row before — email and phone — on the reasoning
+   * that "the projection must not over-tighten to branch admins". That was
+   * half right: group leaders do read the roll legitimately, and they do need
+   * the whole record for their OWN people. What they do not need is the home
+   * address and emergency contacts of every other adult in the branch, which
+   * is what holding `fellowship:read` used to buy.
+   *
+   * The full-row case for a led member is covered in service.test.ts, where
+   * the group-membership lookup can be driven directly.
+   */
+  it('serves a fellowship leader the core row for a member outside their groups', async () => {
     grant('FellowshipLeader', 'fellowship', TEST_IDS.fellowshipId);
     mockDirectoryRows([sampleMember]);
 
@@ -198,8 +209,10 @@ describe('GET /api/members', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json() as any;
-    expect(body.data.data[0].email).toBe('emma@kairos.local');
-    expect(body.data.data[0].phone).toBe('+441234567891');
+    const row = body.data.data[0];
+    expect(row.firstName).toBe(sampleMember.firstName);
+    expect(row).not.toHaveProperty('email');
+    expect(row).not.toHaveProperty('phone');
   });
 
   it('serves a branch admin of the subject branch the full row', async () => {

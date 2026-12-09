@@ -20,6 +20,7 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { DepartmentForm } from '../_form';
 
 type UpdatePayload = Parameters<typeof api.departments.update>[1];
@@ -92,6 +93,16 @@ export default function EditDepartment() {
       );
     }
   }
+
+  // Mirrors the API's requireCapability('branch:write') on PATCH
+  // /api/departments/:id.
+  const caps = useCapabilities();
+  const canAccess = !department.data
+    ? true
+    : caps.systemRole === 'admin' ||
+      caps.has('branch:write', { kind: 'branch', id: department.data.branchId });
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   if (department.isLoading) {
     return (

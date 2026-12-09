@@ -210,7 +210,24 @@ describe('DELETE /api/attendance/services/:id', () => {
 // ── Roster + records ───────────────────────────────────────
 
 describe('GET /api/attendance/services/:id/roster', () => {
-  it('returns the roster (any authed user)', async () => {
+  /**
+   * Reading the roll is a leadership read.
+   *
+   * This test used to be called "returns the roster (any authed user)" and that
+   * was the literal truth: the route carried no capability gate, and
+   * `getServiceRoster` only asks `enforceBranchScope` whether the service sits
+   * in the caller's branch. So any signed-in member could page a SEARCHABLE
+   * list of every active member of their branch with name, photo and status —
+   * the directory gate on `GET /api/members` bypassed by another route.
+   */
+  it('returns the roster for a leader', async () => {
+    resolveGrantsMock.mockResolvedValueOnce([
+      {
+        role: FunctionalRole.FellowshipLeader,
+        scope: { kind: 'fellowship', id: 'F-1' },
+        branchId: TEST_IDS.branchId,
+      },
+    ]);
     svc.getServiceRoster.mockResolvedValue({
       data: [{ memberId: TEST_IDS.memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null, status: 'Present' }],
       meta: { page: 1, limit: 100, total: 1, totalPages: 1 },
@@ -221,6 +238,26 @@ describe('GET /api/attendance/services/:id/roster', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.data.data[0].status).toBe('Present');
+  });
+
+  it('refuses a member holding no leadership capability', async () => {
+    const res = await app.request(`/api/attendance/services/${serviceId}/roster`, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    expect(res.status).toBe(403);
+    expect(svc.getServiceRoster).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/attendance/services/:id/records', () => {
+  it('refuses a member holding no leadership capability', async () => {
+    // Who attended a given service, with arrival times and the first-time
+    // visitor flag. Same missing gate as the roster above.
+    const res = await app.request(`/api/attendance/services/${serviceId}/records`, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    expect(res.status).toBe(403);
+    expect(svc.listAttendance).not.toHaveBeenCalled();
   });
 });
 

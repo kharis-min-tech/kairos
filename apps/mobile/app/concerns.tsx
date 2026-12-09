@@ -9,7 +9,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ShieldAlert, HeartHandshake, Home, Phone, MessageCircle } from 'lucide-react-native';
 import {
@@ -57,7 +57,23 @@ export default function ConcernsInbox() {
   );
   const canAccess = visibleTabs.length > 0;
 
-  const [tab, setTab] = useState<Tab>(canSeeWelfare ? 'welfare' : 'safeguarding');
+  // Open on the tab the caller asked for.
+  //
+  // The home digest shows welfare and safeguarding as separate rows — "2
+  // welfare concerns", "1 safeguarding matter" — and both pushed a bare
+  // `/concerns`. Anyone holding both capabilities therefore tapped
+  // "safeguarding" and landed on welfare, then had to find the tab
+  // themselves. The row said which queue it meant and the destination never
+  // heard it.
+  //
+  // Falls back to the first tab the caller can actually see, which is what it
+  // did before, and refuses a requested tab they hold no capability for
+  // rather than opening an empty one.
+  const params = useLocalSearchParams<{ tab?: Tab }>();
+  const requested = params.tab && visibleTabs.includes(params.tab) ? params.tab : null;
+  const [tab, setTab] = useState<Tab>(
+    requested ?? (canSeeWelfare ? 'welfare' : 'safeguarding'),
+  );
   useRequireCapability(canAccess);
 
   const welfare = useQuery({

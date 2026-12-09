@@ -1,9 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { signTestToken, TEST_IDS } from '../test-helpers';
+import type { Grant } from '@kairos/types';
 
 // RBAC Phase 1: authMiddleware now calls resolveGrants on every request.
 // Router tests use partial-mock DBs, so we stub the resolver to return [].
 // Service-level capability behavior is covered by grants.test.ts.
+/**
+ * `/api/me/leadership` used to echo `branchSystemAdminBranchIds` and
+ * `branchDataAdminBranchIds` straight out of the JWT, and these tests set
+ * them on the token to prove it. Those claims are minted at login and never
+ * re-resolved, so the endpoint could report authority that had been revoked
+ * — or, the way it actually bit, fail to report authority just granted, which
+ * is what left a new branch admin with no Reports tab on web.
+ *
+ * The endpoint now derives both from `auth.grants`, which `authMiddleware`
+ * re-resolves from the database on every request. So these tests stage a
+ * GRANT rather than a claim, and the token's arrays are irrelevant — which is
+ * the behaviour worth pinning.
+ */
 vi.mock('../lib/grants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/grants')>();
   return {
@@ -21,6 +35,13 @@ const mockDb = {
 };
 
 vi.mock('../db', () => ({ db: mockDb }));
+
+const { resolveGrants } = await import('../lib/grants');
+
+/** Stage the grants `authMiddleware` will resolve for the next request. */
+function withGrants(...grants: Grant[]) {
+  vi.mocked(resolveGrants).mockResolvedValueOnce(grants);
+}
 
 // Delete-account verifies the caller's password via @kairos/utils. Stub only
 // verifyPassword so the rest of the utils surface (successResponse, errors,
@@ -125,11 +146,42 @@ describe('GET /api/me/leadership', () => {
     });
   });
 
-  it('echoes branchSystemAdminBranchIds + branchDataAdminBranchIds for a branch system admin', async () => {
+  it('reports branch-admin authority from grants, not from the token', async () => {
     mockDb.select
       .mockReturnValueOnce(chainTo([]))
       .mockReturnValueOnce(chainTo([]));
 
+    withGrants(
+      { role: 'BranchAdmin', scope: { kind: 'branch', id: branchA }, branchId: branchA },
+      { role: 'BranchDataAdmin', scope: { kind: 'branch', id: branchA }, branchId: branchA },
+    );
+
+    const token = await signTestToken({
+      systemRole: 'member',
+      memberId: TEST_IDS.memberId,
+      branchId: branchA,
+    });
+
+    const res = await app.request('/api/me/leadership', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.data.branchSystemAdminBranchIds).toEqual([branchA]);
+    expect(body.data.branchDataAdminBranchIds).toEqual([branchA]);
+  });
+
+  /**
+   * The point of the change, stated directly: a token can claim whatever it
+   * likes and the endpoint answers from the grants.
+   */
+  it('ignores stale branch-admin claims on the token', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chainTo([]))
+      .mockReturnValueOnce(chainTo([]));
+
+    // No grants staged — this authority was revoked since the token was minted.
     const token = await signTestToken({
       systemRole: 'member',
       memberId: TEST_IDS.memberId,
@@ -142,10 +194,9 @@ describe('GET /api/me/leadership', () => {
       headers: { Authorization: `Bearer ${token}` },
     });
 
-    expect(res.status).toBe(200);
     const body = await res.json() as any;
-    expect(body.data.branchSystemAdminBranchIds).toEqual([branchA]);
-    expect(body.data.branchDataAdminBranchIds).toEqual([branchA]);
+    expect(body.data.branchSystemAdminBranchIds).toEqual([]);
+    expect(body.data.branchDataAdminBranchIds).toEqual([]);
   });
 
   it('splits fellowships into lead vs co-lead based on memberId match', async () => {
@@ -220,6 +271,14 @@ describe('GET /api/me/leadership', () => {
       .mockReturnValueOnce(chainTo([fellowshipLeaderRow, fellowshipCoLeadRow]))
       .mockReturnValueOnce(chainTo([leadDeptRow, deputyDeptRow]));
 
+    withGrants(
+      { role: 'BranchAdmin', scope: { kind: 'branch', id: branchA }, branchId: branchA },
+      { role: 'BranchAdmin', scope: { kind: 'branch', id: branchB }, branchId: branchB },
+      { role: 'BranchDataAdmin', scope: { kind: 'branch', id: branchA }, branchId: branchA },
+    );
+
+    // The token still carries the old claims. They are ignored — the arrays
+    // below come from the grants above.
     const token = await signTestToken({
       systemRole: 'member',
       memberId: TEST_IDS.memberId,
@@ -314,6 +373,13 @@ describe('GET /api/me/leadership', () => {
       .mockReturnValueOnce(chainTo([fellowshipLeaderRow]))
       .mockReturnValueOnce(chainTo([leadDeptRow]));
 
+    withGrants(
+      { role: 'BranchAdmin', scope: { kind: 'branch', id: branchA }, branchId: branchA },
+      { role: 'BranchAdmin', scope: { kind: 'branch', id: branchB }, branchId: branchB },
+      { role: 'BranchDataAdmin', scope: { kind: 'branch', id: branchA }, branchId: branchA },
+      { role: 'BranchDataAdmin', scope: { kind: 'branch', id: branchB }, branchId: branchB },
+    );
+
     const token = await signTestToken({
       systemRole: 'member',
       memberId: TEST_IDS.memberId,
@@ -366,6 +432,11 @@ describe('GET /api/me/leadership', () => {
     mockDb.select
       .mockReturnValueOnce(chainTo([fellowshipLeaderRow, fellowshipCoLeadRow]))
       .mockReturnValueOnce(chainTo([leadDeptRow, deputyDeptRow]));
+
+    withGrants(
+      { role: 'BranchAdmin', scope: { kind: 'branch', id: branchA }, branchId: branchA },
+      { role: 'BranchDataAdmin', scope: { kind: 'branch', id: branchA }, branchId: branchA },
+    );
 
     const token = await signTestToken({
       systemRole: 'member',
@@ -633,10 +704,20 @@ describe('GET /api/me/consent', () => {
   it('marks admin_confidentiality as REQUIRED for a BranchAdmin', async () => {
     mockDb.select.mockReturnValueOnce(chainTo([])); // consent_records rows
 
+    // Staged as a grant, not as a token claim. `hasPrivilegedRole` decides who
+    // owes the confidentiality undertaking, and it used to short-circuit on
+    // `branchSystemAdminBranchIds` from the JWT — which is minted at login and
+    // never refreshed, so a freshly-promoted branch admin was not asked to
+    // sign until their token happened to roll over.
+    withGrants({
+      role: 'BranchAdmin',
+      scope: { kind: 'branch', id: TEST_IDS.branchId },
+      branchId: TEST_IDS.branchId,
+    });
+
     const token = await signTestToken({
       systemRole: 'member',
       memberId: TEST_IDS.memberId,
-      branchSystemAdminBranchIds: [TEST_IDS.branchId],
     });
     const res = await app.request('/api/me/consent', {
       headers: { authorization: `Bearer ${token}` },

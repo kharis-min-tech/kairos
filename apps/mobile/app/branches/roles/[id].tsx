@@ -33,6 +33,7 @@ import {
 import { formatShortDate } from '@kairos/core';
 import { api } from '@/lib/api-client';
 import { MemberPickerSheet } from '@/components/member-picker-sheet';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 
 export default function BranchRoles() {
   const styles = useThemedStyles(makeStyles);
@@ -42,15 +43,25 @@ export default function BranchRoles() {
   const params = useLocalSearchParams<{ id: string }>();
   const branchId = params.id!;
 
+  // Granting and revoking roles is the sharpest power a branch grant carries,
+  // and this screen had no client guard at all — it was reachable by deep link
+  // and listed who holds which role in the branch before the API refused any
+  // write. `branch:rbac` is what the API gates the assign and revoke routes on
+  // (BranchAdmin holds it; BranchDataAdmin deliberately does not).
+  const caps = useCapabilities();
+  const canManageRoles =
+    caps.systemRole === 'admin' || caps.has('branch:rbac', { kind: 'branch', id: branchId });
+  useRequireCapability(canManageRoles);
+
   const branch = useQuery({
     queryKey: ['branches', branchId],
-    enabled: !!branchId,
+    enabled: canManageRoles && !!branchId,
     queryFn: async () => (await api.branches.get(branchId)).data ?? null,
   });
 
   const assignments = useQuery({
     queryKey: ['branches', branchId, 'roles'],
-    enabled: !!branchId,
+    enabled: canManageRoles && !!branchId,
     queryFn: async () => (await api.branchRoles.list(branchId)).data ?? [],
   });
 
@@ -98,6 +109,9 @@ export default function BranchRoles() {
         ),
     });
   }
+
+  // The redirect above is async; without this the screen renders once first.
+  if (!canManageRoles) return null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

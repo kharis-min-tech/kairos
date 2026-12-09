@@ -40,6 +40,27 @@ import {
 } from '@kairos/utils';
 import { randomTokenHex, logger } from '@kairos/utils';
 import { authHasCapability } from '../lib/grants';
+import { FunctionalRole, type Grant } from '@kairos/types';
+
+/**
+ * The branches this caller holds a given functional role over, from their
+ * live grants.
+ *
+ * Replaces reading `auth.branchSystemAdminBranchIds` /
+ * `auth.branchDataAdminBranchIds`, which are JWT claims minted at login and
+ * never re-resolved — the one piece of authority in the system that could be
+ * stale while `auth.grants` beside it was fresh.
+ */
+function branchIdsForRole(
+  auth: AuthContext & { grants?: readonly Grant[] },
+  role: FunctionalRole,
+): string[] {
+  const ids = new Set<string>();
+  for (const g of auth.grants ?? []) {
+    if (g.role === role && g.scope.kind === 'branch') ids.add(g.scope.id);
+  }
+  return [...ids];
+}
 import { deleteStoredImage, type CfImagesConfig } from '../media/service';
 import { recordAuditEvent, type RequestContext } from '../audit/service';
 import { AuditAction, AuditOutcome } from '@kairos/types';
@@ -127,7 +148,20 @@ export async function getMyLeadership(
     .filter((r) => r.deputyMemberId === memberId)
     .map((r) => ({ id: r.id, departmentName: r.departmentName, branchId: r.branchId }));
 
-  const { branchSystemAdminBranchIds, branchDataAdminBranchIds } = auth;
+  // Derived from the live grants, not read off the token.
+  //
+  // These two arrays used to come straight from `auth`, where they are JWT
+  // claims minted at login. `authMiddleware` re-resolves `auth.grants` from
+  // the database on every request but leaves these alone, so they were the
+  // only mutable authority in the system that could be stale — and this
+  // endpoint is what the web Reports page uses to decide which persona tabs
+  // to show. A newly-granted branch admin saw no branch tab until their token
+  // happened to refresh, which reads as "the grant didn't work".
+  //
+  // Reading them from grants makes them as fresh as everything else, and
+  // deletes the only reason the claims needed to exist.
+  const branchSystemAdminBranchIds = branchIdsForRole(auth, FunctionalRole.BranchAdmin);
+  const branchDataAdminBranchIds = branchIdsForRole(auth, FunctionalRole.BranchDataAdmin);
 
   // ── Scope-aware narrowing ────────────────────────────────────────────
   const scope = auth.scope;
@@ -189,8 +223,12 @@ export async function hasPrivilegedRole(
   auth: AuthContext,
 ): Promise<boolean> {
   if (auth.systemRole === 'admin') return true;
-  if (auth.branchSystemAdminBranchIds.length > 0) return true;
-  if (auth.branchDataAdminBranchIds.length > 0) return true;
+  // From grants, not from the token — same reason as `getMyLeadership`. This
+  // one decides who owes the confidentiality undertaking, so a stale answer
+  // meant a freshly-promoted branch admin was not asked to sign it until
+  // their token refreshed.
+  if (branchIdsForRole(auth, FunctionalRole.BranchAdmin).length > 0) return true;
+  if (branchIdsForRole(auth, FunctionalRole.BranchDataAdmin).length > 0) return true;
 
   const memberId = auth.memberId;
   const [fellowshipRows, departmentRows] = await Promise.all([

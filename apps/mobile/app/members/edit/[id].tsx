@@ -19,6 +19,7 @@ import {
 } from '@kairos/ui-native';
 import type { UpdateMemberRequest } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 import { MemberForm } from '../_form';
 
@@ -86,6 +87,20 @@ export default function EditMember() {
       );
     }
   }
+
+  // A member edits their OWN profile from /profile, so this cannot simply be
+  // gated on branch:write — that would lock everyone out of their own record.
+  // Self, or a branch admin over the subject's branch, which is what
+  // `updateMember` enforces server-side.
+  const caps = useCapabilities();
+  const selfId = useAuthStore((s) => s.user?.id);
+  const canAccess = !member.data
+    ? true
+    : member.data.id === selfId ||
+      caps.systemRole === 'admin' ||
+      caps.has('branch:write', { kind: 'branch', id: member.data.homeBranchId });
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   if (member.isLoading) {
     return (

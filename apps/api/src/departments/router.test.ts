@@ -166,12 +166,20 @@ describe('GET /api/departments/mine', () => {
 // ── GET /api/departments/:id ───────────────────────────────
 
 describe('GET /api/departments/:id', () => {
-  it('returns dept details', async () => {
-    mockDb.select.mockReturnValueOnce(chainTo([sampleBranchDept]));
+  it('returns dept details, with the team size and the caller\'s roster access', async () => {
+    // 1) the department row, 2) the member tally, 3) roster access. The last
+    // two let the client tell "this team is empty" from "you may not see who
+    // is in it" — the roster endpoint answers `[]` to both.
+    mockDb.select
+      .mockReturnValueOnce(chainTo([sampleBranchDept]))
+      .mockReturnValueOnce(chainTo([{ value: 4 }]));
     const res = await app.request(`/api/departments/${branchDeptId}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data.memberCount).toBe(4);
+    expect(body.data.rosterAccess).toBe('full');
   });
 
   it('returns 404 when missing', async () => {

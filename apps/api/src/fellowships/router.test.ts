@@ -103,8 +103,13 @@ describe('GET /api/fellowships', () => {
 // ── GET /api/fellowships/:id ───────────────────────────────
 
 describe('GET /api/fellowships/:id', () => {
-  it('should return fellowship details', async () => {
-    mockDb.select.mockReturnValueOnce(chainTo([sampleFellowship]));
+  it('should return fellowship details, with member count and roster access', async () => {
+    // 1) the fellowship row, 2) the member tally, 3) roster access. The last
+    // two let the client distinguish an empty fellowship from one whose roster
+    // it may not read — the roster endpoint answers `[]` to both.
+    mockDb.select
+      .mockReturnValueOnce(chainTo([sampleFellowship]))
+      .mockReturnValueOnce(chainTo([{ value: 7 }]));
 
     const res = await app.request(`/api/fellowships/${TEST_IDS.fellowshipId}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -113,6 +118,8 @@ describe('GET /api/fellowships/:id', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as any;
     expect(body.data.fellowshipName).toBe('K-Group Alpha');
+    expect(body.data.memberCount).toBe(7);
+    expect(body.data.rosterAccess).toBe('full');
   });
 
   it('should return 404 for non-existent fellowship', async () => {

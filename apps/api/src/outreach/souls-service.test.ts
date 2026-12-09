@@ -126,6 +126,107 @@ describe('Souls Service', () => {
       expect(result.status).toBe('New');
     });
 
+    /**
+     * Attribution ids used to be written straight from the request body with
+     * nothing checked, while `listSouls` shows a leader every soul carrying
+     * `fellowshipId IN (fellowships they lead)`. So any member could inject
+     * rows into any leader's queue anywhere in the church by passing an id,
+     * and the leader could not tell those from their own team's captures.
+     *
+     * Capture stays open to every member. Only the attribution is checked.
+     */
+    describe('attribution', () => {
+      /** One `select()` answering with `rows`, for the attribution lookup. */
+      function selectOnce(rows: unknown[]) {
+        const chain: any = {};
+        for (const m of ['select', 'from', 'where', 'limit']) chain[m] = vi.fn(() => chain);
+        chain.then = (resolve: (v: unknown) => unknown) => resolve(rows);
+        return vi.fn(() => chain);
+      }
+
+      function insertReturning(row: unknown) {
+        return vi.fn().mockReturnValue({
+          values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([row]) }),
+        });
+      }
+
+      it('refuses a fellowship the capturer neither leads nor belongs to', async () => {
+        // 1) the fellowship row, 2) the membership check — which finds nothing.
+        const chainFor = [[{ branchId: TEST_IDS.branchId }], []];
+        let call = 0;
+        mockDb.select = vi.fn(() => {
+          const rows = chainFor[call++]!;
+          const chain: any = {};
+          for (const m of ['select', 'from', 'where', 'limit']) chain[m] = vi.fn(() => chain);
+          chain.then = (resolve: (v: unknown) => unknown) => resolve(rows);
+          return chain;
+        });
+        mockDb.insert = insertReturning({ id: 'soul-x' });
+
+        await expect(
+          captureSoul(
+            mockDb,
+            {
+              firstName: 'Injected',
+              lastName: 'Row',
+              phone: '1234567890',
+              fellowshipId: TEST_IDS.fellowshipId,
+            },
+            memberAuth,
+          ),
+        ).rejects.toThrow(ForbiddenError);
+        expect(mockDb.insert).not.toHaveBeenCalled();
+      });
+
+      it('allows a fellowship the capturer belongs to', async () => {
+        const chainFor = [[{ branchId: TEST_IDS.branchId }], [{ id: 'fm-1' }]];
+        let call = 0;
+        mockDb.select = vi.fn(() => {
+          const rows = chainFor[call++]!;
+          const chain: any = {};
+          for (const m of ['select', 'from', 'where', 'limit']) chain[m] = vi.fn(() => chain);
+          chain.then = (resolve: (v: unknown) => unknown) => resolve(rows);
+          return chain;
+        });
+        mockDb.insert = insertReturning({
+          id: 'soul-y',
+          fellowshipId: TEST_IDS.fellowshipId,
+        });
+
+        const result = (await captureSoul(
+          mockDb,
+          {
+            firstName: 'Real',
+            lastName: 'Capture',
+            phone: '1234567890',
+            fellowshipId: TEST_IDS.fellowshipId,
+          },
+          memberAuth,
+        ))!;
+
+        expect(result.fellowshipId).toBe(TEST_IDS.fellowshipId);
+      });
+
+      it('refuses a programme in another branch', async () => {
+        mockDb.select = selectOnce([{ branchId: 'some-other-branch' }]);
+        mockDb.insert = insertReturning({ id: 'soul-z' });
+
+        await expect(
+          captureSoul(
+            mockDb,
+            {
+              firstName: 'Cross',
+              lastName: 'Branch',
+              phone: '1234567890',
+              outreachId: '11111111-1111-1111-1111-111111111111',
+            },
+            memberAuth,
+          ),
+        ).rejects.toThrow(ForbiddenError);
+        expect(mockDb.insert).not.toHaveBeenCalled();
+      });
+    });
+
     it('should support ad-hoc soul capture (outreach_id = null)', async () => {
       const input = {
         firstName: 'Ad-hoc',

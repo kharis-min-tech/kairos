@@ -496,8 +496,13 @@ export default function DepartmentDetail() {
                   <Users color={c.primary} size={14} strokeWidth={1.5} />
                 </View>
                 <Text style={styles.sectionTitle}>Team</Text>
+                {/* The TRUE team size, from the detail endpoint — not the length
+                    of the roster array. The roster comes back empty both when a
+                    department is empty and when the caller may not see who is in
+                    it, so counting it contradicted the "N members" badge on the
+                    list screen the user had just tapped through. */}
                 <Badge
-                  label={String(members.data?.length ?? 0)}
+                  label={String(d.memberCount ?? members.data?.length ?? 0)}
                   variant="neutral"
                   size="sm"
                 />
@@ -512,7 +517,13 @@ export default function DepartmentDetail() {
                   </Pressable>
                 ) : null}
               </View>
-              {members.isLoading ? (
+              {d.rosterAccess === 'none' ? (
+                <Text style={styles.emptyLine}>
+                  {d.memberCount === 1
+                    ? 'One person serves here. The team list is visible once you join.'
+                    : `${d.memberCount ?? 0} people serve here. The team list is visible once you join.`}
+                </Text>
+              ) : members.isLoading ? (
                 <ActivityIndicator color={c.primary} style={{ marginTop: spacing.sm }} />
               ) : (members.data ?? []).length === 0 ? (
                 <Text style={styles.emptyLine}>No members recorded yet.</Text>
