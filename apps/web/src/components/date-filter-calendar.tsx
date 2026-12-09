@@ -103,8 +103,14 @@ export function DateFilterCalendar<T>({
   const summary = selected.length > 0 ? (
     <>
       {filtered.length} {filtered.length === 1 ? noun.replace(/s$/, '') : noun}{' '}
-      {selected.length === 1 ? 'on' : isConsecutive(selected) ? 'between' : 'across'}{' '}
+      {selected.length === 1 ? 'on' : 'between'}{' '}
       <span className="font-medium text-foreground">{describeDates(selected)}</span>
+      {/*
+        One day is a start waiting for its end, and nothing else on screen
+        says so. Without this line the one-day filter reads as the whole
+        interaction and the range is never found.
+      */}
+      {selected.length === 1 && ' · Click another date to end the range.'}
       {' · '}
       <button
         type="button"
@@ -115,7 +121,7 @@ export function DateFilterCalendar<T>({
       </button>
     </>
   ) : (
-    <>Pick a date to filter. Dotted days have {noun}.</>
+    <>Click a start date, then an end date. Dotted days have {noun}.</>
   );
 
   return (

@@ -1,12 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  Pressable,
-  StyleSheet,
-  PanResponder,
-  type LayoutChangeEvent,
-} from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { spacing, typography, type ThemeColors } from './tokens';
 import { useColors } from './theme';
 
@@ -14,17 +7,26 @@ import { useColors } from './theme';
  * A compact month grid used to FILTER the register beneath it.
  *
  * The web app has the same control, and the two are deliberately the same
- * thing: tap a day to narrow the list to it, or drag across days for a
- * span. Tapping the chosen day again clears.
+ * thing: tap a start date, tap an end date, and the days between fill in.
+ * Tapping the start again, before an end is chosen, clears.
  *
- * ── Why a PanResponder and not a Pressable per day ───────────────────────
+ * ── Why no drag gesture ───────────────────────────────────────────────────
  *
- * A drag has to keep selecting as the finger moves OVER days it did not
- * start on, and a child Pressable cannot see a touch that began in its
- * sibling. So one responder owns the whole grid and works out which cell
- * the finger is over from its position. The Pressables remain for taps and,
- * more importantly, for screen readers — a grid of 42 cells with no
- * focusable children is unreachable with VoiceOver or TalkBack.
+ * There was one, and it was removed. A PanResponder owned the whole grid so
+ * a finger could paint across days, which cost two things:
+ *
+ *   - It claimed the gesture on VERTICAL movement too, and the grid sits
+ *     inside a vertical ScrollView on every screen that uses it. A finger
+ *     starting on the grid and swiping up to scroll the page painted a
+ *     multi-week range and committed it on release. 42 cells of the page
+ *     could not be scrolled from, and trying silently selected dates.
+ *   - It mapped touches with `locationX`/`locationY`, which React Native
+ *     gives relative to the view that RECEIVED the touch — one of the 42
+ *     child cells — then divided by the GRID's width. The arithmetic was
+ *     against the wrong origin.
+ *
+ * Two taps express a range without either problem, and it is the gesture
+ * every other date picker uses. Don't reintroduce the drag.
  */
 
 /** An inclusive span of local dates. A single day is `from === to`. */
@@ -45,10 +47,13 @@ export interface CalendarProps {
   onMonthChange: (next: Date) => void;
   days?: CalendarDay[];
   /**
-   * The chosen days. Empty means "all dates".
+   * The chosen days, already expanded. Empty means "all dates".
    *
-   * A list rather than a span: a span answers "that fortnight", a list
-   * answers "the 11th and the 18th", and only a list can express the second.
+   * Always a contiguous span. A list rather than a `CalendarRange` because
+   * every consumer asks "is this day in the filter?", and a list answers
+   * that without re-expanding on each row. Exactly one day means a range
+   * whose end has not been tapped yet, which is also a usable one-day
+   * filter, so there is no third state to represent.
    */
   selected?: string[];
   /** Called with the new set of days. Empty means the filter was cleared. */
@@ -75,7 +80,7 @@ export function toDateKey(d: Date): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-/** Puts a range the right way round, however it was dragged. */
+/** Puts a range the right way round, whichever end was tapped first. */
 export function normaliseRange(a: string, b: string): CalendarRange {
   return a <= b ? { from: a, to: b } : { from: b, to: a };
 }
@@ -92,14 +97,23 @@ export function expandRange(range: CalendarRange): string[] {
   return out;
 }
 
-/** Adds the date, or removes it when it is already chosen. Kept sorted. */
-export function toggleDate(dates: string[], date: string): string[] {
-  return dates.includes(date) ? dates.filter((d) => d !== date) : [...dates, date].sort();
-}
-
-/** Adds every date in the span, leaving the ones already chosen alone. */
-export function addRange(dates: string[], range: CalendarRange): string[] {
-  return [...new Set([...dates, ...expandRange(range)])].sort();
+/**
+ * The selection after tapping `date`. The whole two-tap rule, in one pure
+ * function so it can be tested without rendering a grid.
+ *
+ * The pending start is DERIVED from `selected` rather than held in separate
+ * anchor state, because a one-day selection already is a pending start. Held
+ * separately it would go stale: the "Show all dates" control clears the
+ * filter from outside the grid, and nothing tells the grid that happened, so
+ * the next tap would complete a range from a day the user can no longer see.
+ */
+export function nextSelection(selected: string[], date: string): string[] {
+  // No start yet, or a finished range: this tap begins a fresh one.
+  if (selected.length !== 1) return [date];
+  // Tapping the pending start again clears. This is the only way back to
+  // "all dates" from inside the grid itself.
+  if (selected[0] === date) return [];
+  return expandRange(normaliseRange(selected[0]!, date));
 }
 
 /** Monday-first offset: JS gives Sunday 0, which would misalign the grid. */
@@ -143,87 +157,14 @@ export function Calendar({
     return m;
   }, [days]);
 
-  const [drag, setDrag] = useState<{ anchor: string; over: string } | null>(null);
-  /** Grid width, measured once, so a touch can be mapped to a column. */
-  const [gridWidth, setGridWidth] = useState(0);
-
-  /**
-   * PanResponder closes over its callbacks once, so reading `drag` or
-   * `selected` from state inside it would see the values from first render
-   * forever. These refs are what the gesture actually reads.
-   */
-  const dragRef = useRef(drag);
-  dragRef.current = drag;
-  const widthRef = useRef(gridWidth);
-  widthRef.current = gridWidth;
-  const keysRef = useRef(keys);
-  keysRef.current = keys;
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
-  const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
-
-  const cellAt = (x: number, y: number): string | null => {
-    const w = widthRef.current;
-    if (!w) return null;
-    const col = Math.floor((x / w) * 7);
-    const row = Math.floor(y / CELL_HEIGHT);
-    if (col < 0 || col > 6 || row < 0 || row > 5) return null;
-    return keysRef.current[row * 7 + col] ?? null;
-  };
-
-  const pan = useRef(
-    PanResponder.create({
-      // Claim the gesture only once the finger has actually travelled, so a
-      // plain tap still goes to the Pressable underneath and keeps its
-      // press feedback and its accessibility behaviour.
-      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4,
-      onPanResponderGrant: (e) => {
-        const key = cellAt(e.nativeEvent.locationX, e.nativeEvent.locationY);
-        if (key) setDrag({ anchor: key, over: key });
-      },
-      onPanResponderMove: (e) => {
-        const key = cellAt(e.nativeEvent.locationX, e.nativeEvent.locationY);
-        const d = dragRef.current;
-        if (key && d && key !== d.over) setDrag({ anchor: d.anchor, over: key });
-      },
-      onPanResponderRelease: () => {
-        const d = dragRef.current;
-        if (!d) return;
-        const range = normaliseRange(d.anchor, d.over);
-        const sel = selectedRef.current ?? [];
-        // A press that never moved is a tap, and a tap toggles — which keeps
-        // "tap the same day again to clear" working and lets the 11th and
-        // the 18th both be chosen without the days between.
-        onSelectRef.current?.(
-          range.from === range.to ? toggleDate(sel, range.from) : addRange(sel, range),
-        );
-        setDrag(null);
-      },
-      // A gesture taken over by a parent scroll view must not leave the
-      // grid mid-drag with a range half-painted.
-      onPanResponderTerminate: () => setDrag(null),
-    }),
-  ).current;
-
-  /**
-   * Everything already chosen, plus the span being dragged right now so the
-   * drag is visible before it is committed.
-   */
-  const shown = useMemo(() => {
-    const set = new Set(selected);
-    if (drag) for (const d of expandRange(normaliseRange(drag.anchor, drag.over))) set.add(d);
-    return set;
-  }, [selected, drag]);
+  const shown = useMemo(() => new Set(selected), [selected]);
   const todayKey = toDateKey(new Date());
   const monthLabel = month.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 
   const shift = (by: number) =>
     onMonthChange(new Date(month.getFullYear(), month.getMonth() + by, 1));
 
-  const onGridLayout = (e: LayoutChangeEvent) => setGridWidth(e.nativeEvent.layout.width);
-
-  const tap = (key: string) => onSelect?.(toggleDate(selected, key));
+  const tap = (key: string) => onSelect?.(nextSelection(selected, key));
 
   return (
     <View style={styles.wrap}>
@@ -263,12 +204,7 @@ export function Calendar({
         ))}
       </View>
 
-      <View
-        style={styles.grid}
-        onLayout={onGridLayout}
-        accessibilityLabel={label}
-        {...pan.panHandlers}
-      >
+      <View style={styles.grid} accessibilityLabel={label}>
         {cells.map((cell, i) => {
           const key = keys[i]!;
           const inMonth = cell.getMonth() === month.getMonth();
@@ -297,8 +233,8 @@ export function Calendar({
               }`}
               style={[
                 styles.cell,
-                // Every chosen day is solid. Consecutive ones read as a span
-                // on their own; days apart read as what they are.
+                // Every day in the span is solid, so the range reads as one
+                // block. A lone chosen day is a start waiting for its end.
                 isChosen && { backgroundColor: c.primary },
               ]}
             >
@@ -331,11 +267,7 @@ export function Calendar({
   );
 }
 
-/**
- * 44pt, the floor in Apple's and Google's guidance and in WCAG 2.5.5. It is
- * also the constant the touch-to-cell maths depends on, so it lives outside
- * the stylesheet where both can see it.
- */
+/** 44pt, the floor in Apple's and Google's guidance and in WCAG 2.5.5. */
 const CELL_HEIGHT = 44;
 
 function makeStyles(c: ThemeColors) {
