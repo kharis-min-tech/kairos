@@ -13,7 +13,12 @@ import { alert } from '@/lib/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { ChevronLeft, Search, ScanLine, UserPlus, QrCode } from 'lucide-react-native';
 import {
   EmptyState,
@@ -25,6 +30,7 @@ import {
   radii,
   gradients,
   useThemedStyles,
+  useDebounced,
   type ThemeColors,
   useColors,
 } from '@kairos/ui-native';
@@ -45,12 +51,25 @@ function parseMemberQr(payload: string): string | null {
   return id.length > 0 ? id : null;
 }
 
+/**
+ * How much of the roll to fetch at a time.
+ *
+ * The roll is read a page at a time rather than in one go: the endpoint
+ * defaults to 100 and caps at 200, so a branch with more than 100 active
+ * members could not be fully checked in from this screen at all. Fifty
+ * puts names on the desk fast and the rest arrive as the usher scrolls.
+ */
+const PAGE_SIZE = 50;
+
 export default function AdminCheckin() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  // The roll is no longer all in memory, so the search has to be the
+  // server's. Filtering the loaded page could not find the 150th name.
+  const debouncedSearch = useDebounced(search.trim(), 300);
   const [scannerOpen, setScannerOpen] = useState(false);
 
   const caps = useCapabilities();
@@ -78,16 +97,31 @@ export default function AdminCheckin() {
 
   const serviceId = activeService?.id;
 
-  const roster = useQuery({
-    queryKey: ['attendance', 'roster', serviceId],
-    queryFn: async () => {
-      const res = await api.attendance.roster(serviceId!);
-      const payload = res.data;
-      if (!payload) return [];
-      return Array.isArray(payload) ? payload : (payload.data ?? []);
+  const roster = useInfiniteQuery({
+    // The search is part of the key, so typing starts a fresh set of pages
+    // rather than appending matches to the unsearched roll.
+    queryKey: ['attendance', 'roster', serviceId, { search: debouncedSearch }],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const res = await api.attendance.roster(serviceId!, {
+        page: pageParam,
+        limit: PAGE_SIZE,
+        search: debouncedSearch || undefined,
+      });
+      return res.data!;
+    },
+    getNextPageParam: (last) => {
+      const page = last.meta?.page ?? 1;
+      const totalPages = last.meta?.totalPages ?? 1;
+      return page < totalPages ? page + 1 : undefined;
     },
     enabled: !!serviceId,
   });
+
+  const rows = useMemo(
+    () => (roster.data?.pages ?? []).flatMap((p) => p.data),
+    [roster.data],
+  );
 
   const checkin = useMutation({
     mutationFn: async ({ memberId }: { memberId: string }) => {
@@ -110,23 +144,31 @@ export default function AdminCheckin() {
     const memberId = parseMemberQr(payload);
     if (!memberId) return false;
     setScannerOpen(false);
-    const match = (roster.data ?? []).find((r) => r.memberId === memberId);
+    // Only the loaded pages can be named. A scan of somebody further down
+    // the roll still records them, so confirm either way rather than
+    // leaving the usher with no feedback at all.
+    const match = rows.find((r) => r.memberId === memberId);
     checkin.mutate({ memberId });
-    if (match) {
-      alert.info('Checked in', `${match.firstName} ${match.lastName}`);
-    }
+    alert.info(
+      'Checked in',
+      match ? `${match.firstName} ${match.lastName}` : 'Recorded for this service.',
+    );
     return true;
   }
 
-  const roasted = (roster.data ?? []).filter((r) =>
-    search
-      ? `${r.firstName} ${r.lastName}`.toLowerCase().includes(search.toLowerCase())
-      : true,
-  );
-
-  const checkedIn = (roster.data ?? []).filter((r) => r.status !== null).length;
-  const total = roster.data?.length ?? 0;
+  /**
+   * The desk's running totals come from the server, not from `rows`.
+   *
+   * Counted over the loaded pages, "Roster" climbed as the usher scrolled
+   * and collapsed as they typed, which reads as people appearing and
+   * vanishing in the middle of a roll call.
+   */
+  const summary = roster.data?.pages[0]?.summary;
+  const checkedIn = summary?.checkedIn ?? 0;
+  const total = summary?.roster ?? 0;
   const notYet = Math.max(0, total - checkedIn);
+  /** What the current search matched, which is what the page count is of. */
+  const matched = roster.data?.pages[0]?.meta.total ?? 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -225,27 +267,53 @@ export default function AdminCheckin() {
         </View>
       ) : (
         <FlatList
-          data={roasted}
+          data={rows}
           keyExtractor={(r) => r.memberId}
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl
-              refreshing={roster.isFetching}
+              // `isRefetching`, not `isFetching`: the latter is also true
+              // while a later page loads, which showed the pull-to-refresh
+              // spinner every time the usher scrolled.
+              refreshing={roster.isRefetching}
               onRefresh={() => roster.refetch()}
               tintColor={c.primary}
             />
           }
+          onEndReached={() => {
+            if (roster.hasNextPage && !roster.isFetchingNextPage) {
+              roster.fetchNextPage();
+            }
+          }}
+          onEndReachedThreshold={0.4}
           ListHeaderComponent={
             <Text style={styles.queueLabel}>
-              At the desk · {roasted.length} member{roasted.length === 1 ? '' : 's'}
+              {debouncedSearch
+                ? `${matched} match${matched === 1 ? '' : 'es'} for “${debouncedSearch}”`
+                : `At the desk · ${total} member${total === 1 ? '' : 's'}`}
             </Text>
           }
           ListEmptyComponent={
             roster.isLoading ? (
               <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xl }} />
             ) : (
-              <Text style={styles.emptyText}>No matches.</Text>
+              <Text style={styles.emptyText}>
+                {debouncedSearch
+                  ? 'Nobody on the roll matches that name.'
+                  : 'No members on this roll.'}
+              </Text>
             )
+          }
+          ListFooterComponent={
+            roster.isFetchingNextPage ? (
+              <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.md }} />
+            ) : roster.hasNextPage ? (
+              <View style={{ height: spacing.md }} />
+            ) : rows.length > 0 && !debouncedSearch ? (
+              <Text style={styles.endOfList}>
+                End of roll · {total} member{total === 1 ? '' : 's'}
+              </Text>
+            ) : null
           }
           ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
           renderItem={({ item }) => {
@@ -436,6 +504,12 @@ function makeStyles(c: ThemeColors) {
     ...typography.eyebrow,
     color: c.inkMuted,
     marginBottom: spacing.sm,
+  },
+  endOfList: {
+    ...typography.meta,
+    color: c.inkFaded,
+    textAlign: 'center',
+    marginVertical: spacing.md,
   },
   row: {
     flexDirection: 'row',

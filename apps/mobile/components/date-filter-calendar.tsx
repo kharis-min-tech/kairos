@@ -16,8 +16,8 @@ import {
 /**
  * The date filter that sits at the top of a register, and the hook that
  * applies it. The web app has the same pair, and they behave the same way
- * on purpose: tap a day to narrow the list, drag across days for a span,
- * tap the chosen day again to clear.
+ * on purpose: tap a start date, tap an end date, and the days between are
+ * the filter. Tapping the start again, before an end is chosen, clears.
  *
  * Filtering is over the rows the screen already loaded. There is no fetch
  * here and so no loading state.
@@ -131,13 +131,14 @@ export function DateFilterCalendar<T>({
             <>
               <Text style={styles.summary}>
                 {filtered.length} {one ? noun.replace(/s$/, '') : noun}{' '}
-                {selected.length === 1
-                  ? 'on'
-                  : isConsecutive(selected)
-                    ? 'between'
-                    : 'across'}{' '}
-                {describeDates(selected)}
+                {selected.length === 1 ? 'on' : 'between'} {describeDates(selected)}
               </Text>
+              {/* One day is a start waiting for its end, and nothing else on
+                  screen says so. Without this line the one-day filter looks
+                  like the whole interaction and the range is never found. */}
+              {selected.length === 1 ? (
+                <Text style={styles.summary}>Tap another date to end the range.</Text>
+              ) : null}
               <Pressable
                 onPress={() => setSelected([])}
                 accessibilityRole="button"
@@ -148,7 +149,7 @@ export function DateFilterCalendar<T>({
             </>
           ) : (
             <Text style={styles.summary}>
-              Tap dates, or drag across days for a span. Dotted days have {noun}.
+              Tap a start date, then an end date. Dotted days have {noun}.
             </Text>
           )}
         </View>

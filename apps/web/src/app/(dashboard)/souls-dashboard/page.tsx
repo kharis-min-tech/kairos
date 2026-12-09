@@ -3,8 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '@/lib/api-client';
 import { UnifiedDashboard } from '@/components/dashboard/unified-dashboard';
+import type { SoulDrillDownFilters, FollowUpDrillDownFilters } from '@/components/dashboard/unified-dashboard';
 import type { DashboardOverview, DashboardAnalytics, FollowUpOverviewData, PaginatedDashboardData, DashboardSoul, DashboardFollowUp } from '@/components/dashboard/types';
 import { Loader2 } from 'lucide-react';
+
+/** How many follow-ups the "Recent Follow-ups" panel shows. */
+const RECENT_FOLLOW_UPS = 10;
 
 export default function SoulsDashboardPage() {
   const api = useApi();
@@ -12,8 +16,7 @@ export default function SoulsDashboardPage() {
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [followUpOverview, setFollowUpOverview] = useState<FollowUpOverviewData | null>(null);
-  const [soulsData, setSoulsData] = useState<PaginatedDashboardData<DashboardSoul> | null>(null);
-  const [followUpsData, setFollowUpsData] = useState<PaginatedDashboardData<DashboardFollowUp> | null>(null);
+  const [recentFollowUps, setRecentFollowUps] = useState<DashboardFollowUp[]>([]);
   const [dateFrom, setDateFrom] = useState<string | null>(null);
   const [dateTo, setDateTo] = useState<string | null>(null);
   const [programId, setProgramId] = useState<string | null>(null);
@@ -52,12 +55,16 @@ export default function SoulsDashboardPage() {
       }
       const hasParams = Object.keys(baseParams).length > 0;
       const params = hasParams ? baseParams : undefined;
-      const [overviewRes, analyticsRes, followUpRes, soulsRes, followUpsRes] = await Promise.all([
+      // The cards and charts are all server-side aggregates, so the page needs
+      // no soul rows on load. It used to ask for 1000 souls and 1000 follow-ups
+      // just to filter them in the browser for the drill-down dialogs, which
+      // dropped everything past the thousandth row and cost a 1000-row query
+      // on every date-range change. The dialogs now ask for their own page.
+      const [overviewRes, analyticsRes, followUpRes, recentRes] = await Promise.all([
         api.dashboard.overview(params),
         api.dashboard.analytics(params),
         api.dashboard.followUpsOverview(params),
-        api.dashboard.souls({ limit: 1000, ...baseParams }),
-        api.dashboard.followUps({ limit: 1000, ...baseParams }),
+        api.dashboard.followUps({ limit: RECENT_FOLLOW_UPS, ...baseParams }),
       ]);
 
       if (overviewRes.success) {
@@ -69,11 +76,8 @@ export default function SoulsDashboardPage() {
       if (followUpRes.success) {
         setFollowUpOverview(followUpRes.data);
       }
-      if (soulsRes.success && soulsRes.data) {
-        setSoulsData(soulsRes.data);
-      }
-      if (followUpsRes.success && followUpsRes.data) {
-        setFollowUpsData(followUpsRes.data);
+      if (recentRes.success && recentRes.data) {
+        setRecentFollowUps((recentRes.data.data ?? []) as DashboardFollowUp[]);
       }
     } catch {
       // errors surface to the user via the UnifiedDashboard's own empty/loading states
@@ -85,6 +89,34 @@ export default function SoulsDashboardPage() {
   useEffect(() => {
     loadDashboardData();
   }, [loadDashboardData]);
+
+  const dateParams = useCallback((): { dateFrom?: string; dateTo?: string; programId?: string } => {
+    const out: { dateFrom?: string; dateTo?: string; programId?: string } = {};
+    if (dateFrom && dateTo) {
+      out.dateFrom = dateFrom;
+      out.dateTo = dateTo;
+    }
+    if (programId) out.programId = programId;
+    return out;
+  }, [dateFrom, dateTo, programId]);
+
+  const loadSouls = useCallback(
+    async (filters: SoulDrillDownFilters, page: number, limit: number) => {
+      const res = await api.dashboard.souls({ ...filters, page, limit, ...dateParams() });
+      if (!res.success || !res.data) return null;
+      return res.data as PaginatedDashboardData<DashboardSoul>;
+    },
+    [api, dateParams],
+  );
+
+  const loadFollowUps = useCallback(
+    async (filters: FollowUpDrillDownFilters, page: number, limit: number) => {
+      const res = await api.dashboard.followUps({ ...filters, page, limit, ...dateParams() });
+      if (!res.success || !res.data) return null;
+      return res.data as PaginatedDashboardData<DashboardFollowUp>;
+    },
+    [api, dateParams],
+  );
 
   const handleDateRangeChange = useCallback((from: string | null, to: string | null) => {
     setDateFrom(from);
@@ -111,8 +143,9 @@ export default function SoulsDashboardPage() {
       overview={overview}
       analytics={analytics}
       followUpOverview={followUpOverview}
-      soulsData={soulsData}
-      followUpsData={followUpsData}
+      recentFollowUps={recentFollowUps}
+      loadSouls={loadSouls}
+      loadFollowUps={loadFollowUps}
       onRefresh={loadDashboardData}
       dateFrom={dateFrom}
       dateTo={dateTo}

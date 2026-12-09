@@ -134,7 +134,7 @@ import type {
   ServiceSummary,
   ServiceWithDetail,
   RosterParams,
-  RosterEntry,
+  RosterResponse,
   RecordServiceAttendanceRequest,
   RecordAttendanceResult,
   ServiceAttendanceRow,
@@ -1651,7 +1651,7 @@ export function createApiClient(
         if (params?.limit) qs.set('limit', String(params.limit));
         if (params?.search) qs.set('search', params.search);
         const query = qs.toString();
-        return client.get<ApiResponse<PaginatedResponse<RosterEntry>>>(`/api/attendance/services/${encodeURIComponent(serviceId)}/roster${query ? `?${query}` : ''}`);
+        return client.get<ApiResponse<RosterResponse>>(`/api/attendance/services/${encodeURIComponent(serviceId)}/roster${query ? `?${query}` : ''}`);
       },
       recordAttendance: (serviceId: string, data: RecordServiceAttendanceRequest) =>
         client.post<ApiResponse<RecordAttendanceResult>>(`/api/attendance/services/${encodeURIComponent(serviceId)}/records`, data),

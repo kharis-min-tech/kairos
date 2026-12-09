@@ -9,7 +9,16 @@ import { cn } from '../lib/utils';
  * This is a filter control, the same kind of thing as a dropdown, and it is
  * sized like one. It is not a view: it does not replace the register, it
  * narrows it. Picking 4 October leaves the page showing the list it always
- * showed with only that day's rows in it, and picking the day again clears.
+ * showed with only that day's rows in it.
+ *
+ * Selection is a two-step range: click a start date, click an end date, and
+ * the days between fill in. Clicking the start again, before an end is
+ * chosen, clears. There was a pointer drag as well, and it was removed: it
+ * needed `touch-none` on the whole grid, which stopped a touch screen
+ * scrolling the page from any of the 42 cells, and the same gesture on the
+ * React Native twin silently painted a multi-week range whenever a finger
+ * swiped up to scroll. Two clicks say the same thing and cost neither.
+ * Don't reintroduce the drag.
  *
  * It carries no card, no border and no heading of its own. A filter sitting
  * in its own panel above the thing it filters reads as a second section and
@@ -36,7 +45,7 @@ export interface CalendarRange {
   to: string;
 }
 
-/** Puts a range the right way round, however it was dragged. */
+/** Puts a range the right way round, whichever end was chosen first. */
 export function normaliseRange(a: string, b: string): CalendarRange {
   return a <= b ? { from: a, to: b } : { from: b, to: a };
 }
@@ -53,16 +62,24 @@ export function expandRange(range: CalendarRange): string[] {
   return out;
 }
 
-/** Adds the date, or removes it when it is already chosen. Kept sorted. */
-export function toggleDate(dates: string[], date: string): string[] {
-  return dates.includes(date)
-    ? dates.filter((d) => d !== date)
-    : [...dates, date].sort();
-}
-
-/** Adds every date in the span, leaving the ones already chosen alone. */
-export function addRange(dates: string[], range: CalendarRange): string[] {
-  return [...new Set([...dates, ...expandRange(range)])].sort();
+/**
+ * The selection after clicking `date`. The whole two-step rule, in one pure
+ * function so it can be tested without rendering a grid.
+ *
+ * The pending start is DERIVED from `selected` rather than held in separate
+ * anchor state, because a one-day selection already is a pending start. Held
+ * separately it would go stale: the "Show all dates" control clears the
+ * filter from outside the grid, and nothing tells the grid that happened, so
+ * the next click would complete a range from a day the user can no longer
+ * see.
+ */
+export function nextSelection(selected: string[], date: string): string[] {
+  // No start yet, or a finished range: this click begins a fresh one.
+  if (selected.length !== 1) return [date];
+  // Clicking the pending start again clears. This is the only way back to
+  // "all dates" from inside the grid itself.
+  if (selected[0] === date) return [];
+  return expandRange(normaliseRange(selected[0]!, date));
 }
 
 export interface CalendarProps {
@@ -72,12 +89,13 @@ export interface CalendarProps {
   /** Only days that have something. Days absent from this list render plain. */
   days?: CalendarDay[];
   /**
-   * The chosen days. Empty means "all dates".
+   * The chosen days, already expanded. Empty means "all dates".
    *
-   * A list rather than a span, because the two are different questions: a
-   * span answers "that fortnight", a list answers "the 11th and the 18th —
-   * the two Sundays I was away". Only a list can express the second, and a
-   * span is just a list whose days happen to be consecutive.
+   * Always a contiguous span. A list rather than a `CalendarRange` because
+   * every consumer asks "is this day in the filter?", and a list answers
+   * that without re-expanding on each row. Exactly one day means a range
+   * whose end has not been chosen yet, which is also a usable one-day
+   * filter, so there is no third state to represent.
    */
   selected?: string[];
   /** Called with the new set of days. Empty means the filter was cleared. */
@@ -154,51 +172,7 @@ export function Calendar({
     [cells],
   );
 
-  /**
-   * The span being dragged, before it is committed on release.
-   *
-   * Held here rather than pushed up on every pointer move: a drag across a
-   * month fires forty-odd updates and each one would re-filter the list
-   * underneath. The parent hears once, on release.
-   */
-  const [drag, setDrag] = React.useState<{ anchor: string; over: string } | null>(null);
-
-  /**
-   * A pointerup anywhere ends the drag, including outside the grid. Without
-   * this, releasing over the page leaves the calendar stuck mid-drag and
-   * every subsequent hover keeps redrawing a range nobody is choosing.
-   */
-  React.useEffect(() => {
-    if (!drag) return;
-    const finish = () => {
-      const range = normaliseRange(drag.anchor, drag.over);
-      // A press that never moved is a tap, and a tap toggles — which is what
-      // keeps "pick the same day again to clear" working, and what lets the
-      // 11th and the 18th both be chosen without choosing the days between.
-      onSelect?.(
-        range.from === range.to
-          ? toggleDate(selected, range.from)
-          : addRange(selected, range),
-      );
-      setDrag(null);
-    };
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
-    return () => {
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-    };
-  }, [drag, onSelect, selected]);
-
-  /**
-   * What to paint: everything already chosen, plus the span being dragged
-   * right now so the drag is visible before it is committed.
-   */
-  const shown = React.useMemo(() => {
-    const set = new Set(selected);
-    if (drag) for (const d of expandRange(normaliseRange(drag.anchor, drag.over))) set.add(d);
-    return set;
-  }, [selected, drag]);
+  const shown = React.useMemo(() => new Set(selected), [selected]);
 
   const todayKey = toDateKey(new Date());
   const monthLabel = month.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
@@ -317,11 +291,11 @@ export function Calendar({
       </div>
 
       {/*
-        `touch-none` on the grid only: a finger dragging across days must
-        choose days rather than scroll the page. The rest of the page
-        scrolls normally.
+        No `touch-none` here, deliberately. It was needed while a finger
+        could drag across days, and it meant a touch screen could not
+        scroll the page from any of the 42 cells it covers.
       */}
-      <div ref={gridRef} role="grid" aria-label={label} className="touch-none">
+      <div ref={gridRef} role="grid" aria-label={label}>
         <div role="row" className="grid grid-cols-7">
           {WEEKDAY_INITIALS.map((w, i) => (
             <div
@@ -365,39 +339,18 @@ export function Calendar({
                       : '. Nothing recorded'
                   }`}
                   aria-pressed={isChosen}
-                  // Starts a drag. A press with no movement is just a single
-                  // day — the same handler covers both, because the range
-                  // simply never grows.
-                  onPointerDown={(e) => {
-                    // Shift-click extends from the last day chosen, so a
-                    // span can be picked without dragging. A keyboard has no
-                    // drag gesture.
-                    if (e.shiftKey && selected.length > 0) {
-                      e.preventDefault();
-                      const anchor = selected[selected.length - 1]!;
-                      onSelect?.(addRange(selected, normaliseRange(anchor, key)));
-                      return;
-                    }
-                    e.preventDefault();
-                    setDrag({ anchor: key, over: key });
-                  }}
-                  onPointerEnter={() => {
-                    if (drag) setDrag({ ...drag, over: key });
-                  }}
-                  // Keyboard users get a single day; Enter and Space fire
-                  // click, which never carries a drag.
-                  onClick={(e) => {
-                    if (e.detail !== 0) return; // a real pointer click; the drag handled it
-                    onSelect?.(toggleDate(selected, key));
-                  }}
+                  // One handler for every way in. Enter and Space fire click
+                  // as well, so the keyboard walks the same two-step range as
+                  // the mouse, with no second code path to keep in step.
+                  onClick={() => onSelect?.(nextSelection(selected, key))}
                   className={cn(
                     'relative flex h-11 w-full items-center justify-center rounded text-sm transition-colors',
                     'sm:h-10 sm:text-sm',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f8b537]',
                     inMonth ? 'text-foreground' : 'text-muted-foreground/35',
-                    // Every chosen day is solid. Consecutive ones read as a
-                    // span on their own; days apart read as what they are,
-                    // which a tinted "between" fill would have contradicted.
+                    // Every day in the span is solid, so the range reads
+                    // as one block. A lone chosen day is a start waiting
+                    // for its end.
                     isChosen && 'bg-[#5D3FD3] font-semibold text-white',
                     !isChosen && isToday && 'font-bold text-[#5D3FD3] hover:bg-muted',
                     !isChosen && !isToday && 'hover:bg-muted',
