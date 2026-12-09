@@ -24,24 +24,51 @@ import {
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 
 export default function RollcallLanding() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const memberId = user?.id;
+  const caps = useCapabilities();
+  const branchId = user?.homeBranchId;
+
+  // Registers you may TAKE, not fellowships you belong to.
+  //
+  // This screen used to query `{ memberId }` — the fellowships the caller is a
+  // MEMBER of — while the meeting screen it leads to and the API that records
+  // the register both require `fellowship:write`. Three different definitions
+  // of who may take a register, so a member of one fellowship was redirected
+  // into a screen that bounced them straight back, and anyone holding an
+  // unrelated grant (a Membership Admin, a mentor) was shown "No fellowships
+  // to lead". The filter below asks the same question the API asks, per row,
+  // through the one matcher.
+  const canTakeAnyRegister =
+    caps.systemRole === 'admin' ||
+    caps.grantsOf('FellowshipLeader').length > 0 ||
+    (!!branchId && caps.has('branch:write', { kind: 'branch', id: branchId }));
+  useRequireCapability(canTakeAnyRegister);
 
   const fellowships = useQuery({
-    queryKey: ['fellowships', 'mine', memberId],
-    enabled: !!memberId,
+    queryKey: ['fellowships', 'can-register', branchId],
+    enabled: canTakeAnyRegister && !!branchId,
     queryFn: async () => {
-      const res = await api.fellowships.list({ memberId: memberId!, limit: 20 });
+      const res = await api.fellowships.list({ branchId: branchId!, limit: 100 });
       return res.data?.data ?? [];
     },
   });
 
-  const rows = useMemo(() => fellowships.data ?? [], [fellowships.data]);
+  const rows = useMemo(
+    () =>
+      (fellowships.data ?? []).filter(
+        (f) =>
+          caps.systemRole === 'admin' ||
+          caps.has('fellowship:write', { kind: 'fellowship', id: f.id, branchId: f.branchId }) ||
+          caps.has('branch:write', { kind: 'branch', id: f.branchId }),
+      ),
+    [fellowships.data, caps],
+  );
 
   // Single-fellowship users skip straight to the meeting picker.
   useEffect(() => {
@@ -84,8 +111,8 @@ export default function RollcallLanding() {
         {!fellowships.isLoading && rows.length === 0 ? (
           <Card padding="md">
             <EmptyState
-              title="No fellowships to lead"
-              message="Fellowship attendance becomes available once you&apos;re assigned to a fellowship. Leaders and members alike can record attendance for their group."
+              title="No registers to take"
+              message="Taking a register is for a fellowship's leader or co-leader. Ask a branch admin if you should be leading one."
             />
           </Card>
         ) : null}

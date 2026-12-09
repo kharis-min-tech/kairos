@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   Button,
@@ -24,6 +24,7 @@ import {
   type ThemeColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 
 const WEEKDAYS = [
@@ -41,6 +42,25 @@ export default function NewRotaTemplate() {
   const router = useRouter();
   const qc = useQueryClient();
   const { branchDeptId } = useLocalSearchParams<{ branchDeptId: string }>();
+
+  // Mirrors app/rota-admin/[branchDeptId]/index.tsx, which guards every other
+  // screen in this subtree. Only the template-create screen was missed.
+  const dept = useQuery({
+    queryKey: ['departments', branchDeptId],
+    enabled: !!branchDeptId,
+    queryFn: async () => (await api.departments.get(branchDeptId!)).data ?? null,
+  });
+  const caps = useCapabilities();
+  const canAccess = !dept.data
+    ? true // still loading — don't redirect yet
+    : caps.systemRole === 'admin' ||
+      caps.has('department:write', {
+        kind: 'department',
+        id: branchDeptId!,
+        branchId: dept.data.branchId,
+      }) ||
+      caps.has('branch:write', { kind: 'branch', id: dept.data.branchId });
+  useRequireCapability(canAccess);
 
   const [name, setName] = useState('');
   const [weekday, setWeekday] = useState<number>(0);

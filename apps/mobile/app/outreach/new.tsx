@@ -26,6 +26,7 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 
 export default function NewOutreachProgram() {
@@ -112,6 +113,14 @@ export default function NewOutreachProgram() {
       );
     }
   }
+
+  // Mirrors `canCreate` on the outreach list screen.
+  const caps = useCapabilities();
+  const canAccess =
+    caps.systemRole === 'admin' ||
+    (!!user?.homeBranchId && caps.has('branch:write', { kind: 'branch', id: user.homeBranchId }));
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

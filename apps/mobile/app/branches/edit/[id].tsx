@@ -22,6 +22,7 @@ import {
 } from '@kairos/ui-native';
 import type { UpdateBranchRequest } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { BranchForm } from '../_form';
 
 export default function EditBranch() {
@@ -91,6 +92,16 @@ export default function EditBranch() {
       );
     }
   }
+
+  // Editing a branch is gated on branch:write for THAT branch by the API. This
+  // screen had no guard, so it opened by deep link with the branch's details
+  // prefilled and only refused on save — and it carries the link through to
+  // the role-grant screen.
+  const caps = useCapabilities();
+  const canAccess =
+    caps.systemRole === 'admin' || caps.has('branch:write', { kind: 'branch', id });
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   if (branch.isLoading) {
     return (

@@ -13,6 +13,7 @@ import {
 } from '@kairos/ui-native';
 import type { CreateBranchRequest } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { BranchForm } from './_form';
 
 export default function NewBranch() {
@@ -41,6 +42,15 @@ export default function NewBranch() {
       );
     }
   }
+
+  // Creating a branch is platform-admin only — the API gates POST /api/branches
+  // on requireRole('admin'). This screen had no guard, so it was reachable by
+  // deep link and only refused on save.
+  const caps = useCapabilities();
+  const canAccess =
+    caps.systemRole === 'admin';
+  useRequireCapability(canAccess);
+  if (!canAccess) return null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
