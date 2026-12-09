@@ -53,8 +53,14 @@ export {
   DialogTitle,
   DialogDescription,
 } from './components/dialog';
-export { Calendar, toDateKey, monthGrid } from './components/calendar';
-export { normaliseRange } from './components/calendar';
+export {
+  Calendar,
+  toDateKey,
+  monthGrid,
+  normaliseRange,
+  expandRange,
+  nextSelection,
+} from './components/calendar';
 export type { CalendarProps, CalendarDay, CalendarRange } from './components/calendar';
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './components/tabs';
 export type { TabsProps, TabsTriggerProps, TabsContentProps } from './components/tabs';
