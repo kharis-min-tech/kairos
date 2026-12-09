@@ -21,6 +21,22 @@ A **wave3-navigation** flow covers everything shipped in the 2026-08-12 admin CR
 
 Run with `npm run e2e:wave3` or `npm run e2e:wave3:expo-go`. Individual subflows: `50-fellowships-crud`, `51-departments-crud`, `52-members-crud`, `53-branches-regions`, `54-outreach-souls`, `55-security-attendance`. Wave 3 subflows target the "+" header buttons on list screens via `testID` (`new-fellowship-btn`, `new-department-btn`, `new-branch-btn`, `new-member-btn`, `new-outreach-btn`, `new-region-btn`) — keep those testIDs stable when refactoring or the flows will hang on tapOn.
 
+An **RBAC persona** flow covers what the audit of 2026-12 was about: whether the More tab offers a role only what that role can actually use. `60-persona-nav.yaml` logs in as one persona and walks the rows for real.
+
+```bash
+# a member holding no grants — the case most of the audit was about
+npm run e2e:personas -- --env PERSONA=plain \
+  --env EMAIL=alex.johnson@kairos.local --env PASSWORD='Password1!'
+
+# a fellowship leader / branch admin
+npm run e2e:personas -- --env PERSONA=leader \
+  --env EMAIL=sarah.williams@kairos.local --env PASSWORD='Password1!'
+```
+
+Seed accounts come from `npx turbo db:fresh`. Screenshots land in `.maestro-out/` (gitignored).
+
+The exhaustive guard for nav visibility is `__tests__/more-tab-personas.test.tsx`, which renders the real tab against all thirteen functional roles and asserts the exact row set — it is fast and runs in CI. This flow exists for the one thing that test cannot see: a row that renders correctly and then lands on a screen that refuses the caller or shows them an empty list. If you add a row to the More tab, add it to the jest test; add it here only if tapping it is what proves the point.
+
 ## Install Maestro
 
 Maestro is a native CLI (not npm).
