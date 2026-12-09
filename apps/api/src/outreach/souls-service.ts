@@ -17,7 +17,7 @@ import {
   ForbiddenError,
   ValidationError,
 } from '@kairos/utils';
-import { authHasCapability } from '../lib/grants';
+import { authHasCapability, branchIdsWithCapability } from '../lib/grants';
 import { authHasAnyCapability } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import { resolveBranchAuthority } from '../notifications/recipients';
@@ -309,10 +309,20 @@ export async function buildSoulsScopeFilter(
 
   if (effectiveRole === 'admin') return undefined;
 
-  if (authHasCapability(auth, 'branch:read')) {
+  // The branches the caller is actually granted over, not `auth.branchId`.
+  // The scope-less check was true for a grant over any branch and then
+  // filtered by the caller's HOME branch, so a Branch Data Admin granted over
+  // Freetown read London Central — their home — and could not read Freetown.
+  // See `branchIdsWithCapability`.
+  const branchReach = branchIdsWithCapability(auth, 'branch:read');
+  if (branchReach === 'all') return undefined;
+  if (branchReach.length > 0) {
     return or(
-      eq(outreachPrograms.branchId, auth.branchId),
-      eq(members.homeBranchId, auth.branchId),
+      inArray(outreachPrograms.branchId, branchReach),
+      inArray(members.homeBranchId, branchReach),
+      // A soul assigned to you is yours to see wherever it sits. Previously
+      // implicit, because the filter was your own branch.
+      eq(souls.assignedMemberId, auth.memberId),
     );
   }
 
@@ -453,17 +463,25 @@ export async function listSouls(
   const effectiveRole = auth.activeRole ?? auth.systemRole;
   const conditions: SQL[] = [];
 
+  // The branches this caller is GRANTED branch:read over. Not `auth.branchId`
+  // — see `branchIdsWithCapability` for why the scope-less check read the
+  // caller's home branch rather than the one they were given.
+  const branchReach = branchIdsWithCapability(auth, 'branch:read');
+  const readableBranchIds = branchReach === 'all' ? [] : branchReach;
+
   // RBAC Phase 4c filtering: admin → no filter (shim); BSA/BDA → branch-wide;
   // fellowship/dept leader → leader-scoped; everyone else → only assigned.
-  if (effectiveRole === 'admin') {
-    // no scope filter — admin sees everything
-  } else if (authHasCapability(auth, 'branch:read')) {
-    // Branch-tier admins see souls from their branch — via the program OR
-    // via the assignee. (Pre-Phase-4c: 'pastor' systemRole.)
+  if (effectiveRole === 'admin' || branchReach === 'all') {
+    // no scope filter — a platform admin, or a church-scope grant, sees all
+  } else if (readableBranchIds.length > 0) {
+    // Branch-tier admins see souls in the branches they are granted over —
+    // via the program OR via the assignee — plus anything assigned to them,
+    // which was previously implicit because the filter was their own branch.
     conditions.push(
       or(
-        eq(outreachPrograms.branchId, auth.branchId),
-        eq(members.homeBranchId, auth.branchId),
+        inArray(outreachPrograms.branchId, readableBranchIds),
+        inArray(members.homeBranchId, readableBranchIds),
+        eq(souls.assignedMemberId, auth.memberId),
       )!,
     );
   } else if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
