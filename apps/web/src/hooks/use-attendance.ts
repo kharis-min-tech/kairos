@@ -1,6 +1,11 @@
 'use client';
 
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type {
   ServiceListParams,
@@ -53,6 +58,45 @@ export function useServiceRoster(
       return res.data!;
     },
     enabled: (options?.enabled ?? true) && !!serviceId,
+  });
+}
+
+/** How much of the roll the check-in desk fetches at a time. */
+const ROSTER_PAGE_SIZE = 50;
+
+/**
+ * The roll, a page at a time, appended rather than replaced.
+ *
+ * `useServiceRoster` returns one page and the desk asked for 50 with no way
+ * to reach row 51, so a branch with more than 50 active members could not be
+ * fully checked in from the web at all.
+ *
+ * Appending matters here rather than being a preference: the panel holds
+ * unsaved marks keyed by member and saves them in one go, so an usher
+ * sweeping the roll must not have earlier rows swapped out from under them.
+ */
+export function useServiceRosterPages(
+  serviceId: string,
+  params?: { search?: string; limit?: number },
+) {
+  const limit = params?.limit ?? ROSTER_PAGE_SIZE;
+  const search = params?.search;
+  return useInfiniteQuery({
+    // `search` is in the key, so typing starts a fresh set of pages instead
+    // of appending matches to the unsearched roll.
+    queryKey: ['attendance', 'roster', serviceId, { search, limit }],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const res = await api.attendance.roster(serviceId, {
+        page: pageParam,
+        limit,
+        ...(search ? { search } : {}),
+      });
+      return res.data!;
+    },
+    getNextPageParam: (last) =>
+      last.meta.page < last.meta.totalPages ? last.meta.page + 1 : undefined,
+    enabled: !!serviceId,
   });
 }
 
