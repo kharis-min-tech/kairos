@@ -485,10 +485,14 @@ export async function getServiceRoster(
 ) {
   const svc = await getService(db, auth, serviceId);
 
-  const conditions = [
+  // The roll is every active member of the service's branch. `search` and
+  // `page` narrow what comes back; neither may narrow the summary counts
+  // below, which describe the whole roll call.
+  const rollConditions = [
     eq(members.isActive, true),
     eq(members.homeBranchId, svc.branchId),
   ];
+  const conditions = [...rollConditions];
   if (query.search) {
     const term = `%${query.search}%`;
     conditions.push(
@@ -496,9 +500,10 @@ export async function getServiceRoster(
     );
   }
   const where = and(...conditions);
+  const roll = and(...rollConditions);
   const offset = (query.page - 1) * query.limit;
 
-  const [roster, [total]] = await Promise.all([
+  const [roster, [matched], rollCount, [present]] = await Promise.all([
     db
       .select({
         memberId: members.id,
@@ -512,6 +517,20 @@ export async function getServiceRoster(
       .limit(query.limit)
       .offset(offset),
     db.select({ value: count() }).from(members).where(where),
+    // Without a search the matched count IS the roll count, so don't pay
+    // for the same count twice on every page of a roll call.
+    query.search
+      ? db.select({ value: count() }).from(members).where(roll)
+      : Promise.resolve(null),
+    // How many of the roll are already recorded. Joined to `members` with
+    // the same conditions so the numerator and the denominator count the
+    // same population: a recorded row for someone who has since left the
+    // branch must not push "checked in" past "roster".
+    db
+      .select({ value: count() })
+      .from(serviceAttendance)
+      .innerJoin(members, eq(members.id, serviceAttendance.memberId))
+      .where(and(eq(serviceAttendance.serviceId, serviceId), roll)),
   ]);
 
   // Current recorded statuses for these members on this service.
@@ -527,13 +546,28 @@ export async function getServiceRoster(
       : [];
   const statusByMember = new Map(recorded.map((r) => [r.memberId, r.attendanceStatus]));
 
+  const matchedTotal = matched!.value;
+  const rollTotal = rollCount ? rollCount[0]!.value : matchedTotal;
+
   return {
     data: roster.map((r) => ({ ...r, status: statusByMember.get(r.memberId) ?? null })),
     meta: {
       page: query.page,
       limit: query.limit,
-      total: total!.value,
-      totalPages: Math.ceil(total!.value / query.limit),
+      total: matchedTotal,
+      totalPages: Math.ceil(matchedTotal / query.limit),
+    },
+    /**
+     * The whole roll call, independent of `page` and `search`.
+     *
+     * Both check-in desks show these as running totals. Deriving them from
+     * the rows a client happens to have loaded made "Roster" grow as you
+     * scrolled and collapse as you typed, which reads as people appearing
+     * and vanishing mid-roll-call.
+     */
+    summary: {
+      roster: rollTotal,
+      checkedIn: present!.value,
     },
   };
 }

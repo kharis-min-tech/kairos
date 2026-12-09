@@ -13,5 +13,7 @@ export { TimePicker } from './TimePicker';
 export { AddressAutofillInput } from './AddressAutofillInput';
 export type { AddressAutofillValue, AddressAutofillInputProps } from './AddressAutofillInput';
 
+export { useDebounced } from './use-debounced';
+
 export * from './tokens';
 export * from './theme';

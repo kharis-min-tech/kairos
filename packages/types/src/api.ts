@@ -1090,6 +1090,24 @@ export interface RosterEntry {
   status: ServiceAttendanceStatus | null;
 }
 
+/**
+ * The roll call as a whole, independent of `page` and `search`.
+ *
+ * Separate from `meta.total`, which is the number of rows the current
+ * query MATCHED and so moves when somebody types in the search box. These
+ * two are what the desk's running totals are for.
+ */
+export interface RosterSummary {
+  /** Active members of the service's branch. */
+  roster: number;
+  /** How many of them already have a recorded status for this service. */
+  checkedIn: number;
+}
+
+export interface RosterResponse extends PaginatedResponse<RosterEntry> {
+  summary: RosterSummary;
+}
+
 export interface RecordAttendanceExistingEntry {
   memberId: string;
   status: ServiceAttendanceStatus;
