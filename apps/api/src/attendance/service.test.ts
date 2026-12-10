@@ -1,5 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FunctionalRole } from '@kairos/types';
+import { boundValues } from '../test-helpers';
+
+/**
+ * The branch ids / member ids a given `db.select()` call bound in its WHERE.
+ * The Drizzle doubles never build real SQL, so the condition object is the
+ * only artefact there is to assert on. `index` is which select call, in order.
+ */
+function whereArgOfSelect(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
 
 // ── Mock the shared member-shell helper ───────────────────
 const createMemberShellMock = vi.fn();
@@ -827,14 +840,24 @@ describe('getAttendanceSummary', () => {
     expect(result.rate.rate).toBe(0);
   });
 
-  it('is readable by a plain member (branch-scoped, no throw)', async () => {
+  it('is readable by a plain member, and narrowed to that member', async () => {
+    // A caller with no branch grant used to get the branch's figures. Narrowed
+    // on the user's ruling of 10/12/2026: no branch grant, no branch figures,
+    // so the summary is about them. It still must not THROW — a member reading
+    // their own attendance is the point of the surface.
     setupSelectSequence(
       [{ status: 'Present', value: 1 }],
       [{ value: 1 }],
       [{ value: 2 }],
     );
     const result = await getAttendanceSummary(mockDb, memberAuth, { weeks: 4 });
-    expect(result.rate.rate).toBe(0.5);
+    expect(result).toBeDefined();
+
+    // Both halves. The member's own id is bound, and no other member's is, so
+    // this is a narrowing rather than a differently-shaped branch query.
+    const bound = boundValues(whereArgOfSelect(1));
+    expect(bound).toContain(memberId);
+    expect(bound).not.toContain('000-leader2');
   });
 });
 

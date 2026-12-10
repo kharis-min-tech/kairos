@@ -14,9 +14,10 @@ import { authHasCapability, authHasAnyCapability } from './grants';
  * Returns the union of member IDs across all fellowships and departments the
  * caller leads/co-leads in the target branch.
  *
- *   branch:read holders (admin / pastor)  → null  (no narrowing — branch-wide)
+ *   branch:read over THIS branch          → null  (no narrowing — branch-wide)
  *   fellowship:read / department:read     → array (members of led groups)
  *   leader with no active led groups      → empty array (visible scope = nothing)
+ *   neither                               → [auth.memberId] (just themselves)
  *
  * Mirrors the souls dashboard fix: a Youth Fellowship leader's attendance
  * report should be Youth's attendance, not the whole branch's.
@@ -39,18 +40,28 @@ export async function resolveLeaderScopeMemberIds(
   // report on X: they used to get X branch-wide, and now get their own
   // groups within X.
   if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return null;
-  // Plain members (no leadership cap) don't get auto-narrowed — they read
-  // their branch's summary as-is. Only callers holding fellowship/department
-  // read need narrowing because they'd otherwise see branch-wide data.
+  // No branch grant, no branch figures. A caller who holds neither branch read
+  // over the reported branch nor any group capability sees THEMSELVES, not the
+  // branch: their own attendance, their own enrolment, their own records.
   //
-  // NOTE, deliberately left alone: this unconditional `null` is the deeper
-  // question. It hands a branch-wide report to a caller with no branch grant
-  // at all, which is either correct (a branch's attendance summary is not
-  // secret from the branch) or the real defect here. That is a church-process
-  // call, not a code one, and narrowing it would change what every ordinary
-  // member sees on /reports. Flagged, not changed.
+  // This used to `return null`, meaning "no narrowing, show the whole branch",
+  // which handed branch-wide reports to every ordinary member. Narrowed on the
+  // user's ruling of 10/12/2026, and it is a church-process decision rather
+  // than a code one: the alternative, that a branch's own attendance is not
+  // secret from the people in it, was defensible.
+  //
+  // `[auth.memberId]` rather than `[]`: the caller is one of the branch's
+  // members, so the honest answer is "the rows about you", not "nothing". `[]`
+  // would short-circuit the surface to empty and hide a member's own history
+  // from them.
+  //
+  // This also closes a second hole with the same line. The callers it catches
+  // are not only plain members: a Branch Data Admin asking about a branch they
+  // hold nothing over fails the scoped check above, carries no group
+  // capability either, and so used to arrive here and be handed that branch
+  // branch-wide.
   if (!authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
-    return null;
+    return [auth.memberId];
   }
 
   const [ledFellowshipRows, ledDeptRows] = await Promise.all([

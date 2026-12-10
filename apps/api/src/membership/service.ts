@@ -30,7 +30,7 @@ import {
 } from '@kairos/types';
 import { NotFoundError, ForbiddenError, ConflictError, ValidationError } from '@kairos/utils';
 import { logger } from '@kairos/utils';
-import { authHasCapability } from '../lib/grants';
+import { authHasAnyCapability, authHasCapability } from '../lib/grants';
 import { resolveLeaderScopeMemberIds } from '../lib/leader-scope';
 import { setMembershipClassCompleted } from '../members/service';
 import { dispatchNotification } from '../notifications/service';
@@ -1449,10 +1449,20 @@ export async function getBranchMembershipView(db: Database, auth: AuthContext) {
   // The last one is a member-ID narrowing rather than a branch one: a
   // fellowship leader has no branch-wide standing and should not acquire any
   // here, but they do need to know that someone they shepherd is on the
-  // waitlist or part-way through a cohort. Returns null when the caller leads
-  // nothing, which means no sight at all rather than unrestricted sight.
+  // waitlist or part-way through a cohort. Null means no sight at all here,
+  // not unrestricted sight.
+  //
+  // The group-capability check is load-bearing, not belt-and-braces.
+  // `resolveLeaderScopeMemberIds` answers `[auth.memberId]` for a caller who
+  // leads nothing, which is right for a report ("the rows about you") and
+  // wrong here, where a non-empty answer is read as "this caller leads
+  // people" and decides whether the 403 below fires. Asking for the
+  // capability first keeps that inference true: only someone who could lead
+  // a group reaches the call at all.
   const ledMemberIds =
-    admin || branchIds.length > 0
+    admin ||
+    branchIds.length > 0 ||
+    !authHasAnyCapability(auth, 'fellowship:read', 'department:read')
       ? null
       : await resolveLeaderScopeMemberIds(db, auth, auth.branchId);
   const leadsPeople = !!ledMemberIds && ledMemberIds.length > 0;

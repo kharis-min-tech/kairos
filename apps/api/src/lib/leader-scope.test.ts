@@ -80,23 +80,26 @@ describe('resolveLeaderScopeMemberIds: who narrows, and to what', () => {
     expect(mockDb.select).not.toHaveBeenCalled();
   });
 
-  it('does not narrow a church grant, on any branch', async () => {
+  it('narrows a church grant to the holder, because it carries no branch read', async () => {
     const auth = testAuth({
       branchId: HOME,
       grants: [churchGrant(FunctionalRole.SafeguardingHead, HOME)],
     });
-    // SafeguardingHead carries no branch:read, so this falls through the first
-    // check — and through the second, since it carries no group capability.
-    expectBranchWide(await resolveLeaderScopeMemberIds(mockDb, auth, GRANTED));
+    // SafeguardingHead's reach is the safeguarding tab, church-wide. It carries
+    // no `branch:read` and no group capability, so on an ATTENDANCE report it
+    // is in the same position as any other member: their own rows. Church-wide
+    // authority over one subject is not branch authority over another.
+    expectNarrowedTo(await resolveLeaderScopeMemberIds(mockDb, auth, GRANTED), [auth.memberId]);
   });
 
-  it('does not narrow a plain member with no grants at all', async () => {
-    // Pinned deliberately. This is the unconditional `null` flagged in the
-    // source: a caller with no branch grant gets a branch-wide report. Whether
-    // that is right is a church-process question, not a code one, so the
-    // current answer is written down here rather than quietly changed.
+  it('narrows a plain member with no grants at all to themselves', async () => {
+    // The user's ruling, 10/12/2026: no branch grant, no branch figures. This
+    // line used to return `null`, handing every ordinary member a branch-wide
+    // report. `[memberId]` rather than `[]` because the honest answer is "the
+    // rows about you", and `[]` would short-circuit the surface to empty and
+    // hide a member's own history from them.
     const auth = testAuth({ branchId: HOME });
-    expectBranchWide(await resolveLeaderScopeMemberIds(mockDb, auth, HOME));
+    expectNarrowedTo(await resolveLeaderScopeMemberIds(mockDb, auth, HOME), [auth.memberId]);
   });
 
   it('narrows a fellowship leader to the members of the groups they lead', async () => {
