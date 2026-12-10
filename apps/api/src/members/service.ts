@@ -1118,15 +1118,26 @@ export async function deactivateMember(
   memberId: string,
   auth: AuthContext,
 ) {
-  if (!authHasCapability(auth, 'branch:write')) {
+  // Scope-less, then narrowed to `auth.branchId` — the inverted pair this
+  // sweep exists to remove. A Data Admin granted `branch:write` over Chatham
+  // passed the gate, because they hold it SOMEWHERE, and was then narrowed to
+  // their HOME branch. So the grant acted on Bristol and did nothing on
+  // Chatham: the exact opposite of where it was granted.
+  //
+  // `branchIdsWithCapability`, not `branchIdsVisibleFor`: a caller with no
+  // grants must not reach any member here, so the home branch is NOT added
+  // for free. A grant is the only way in.
+  //
+  // Narrowed on `homeBranchId`, matching what this function already did. A
+  // member visiting a secondary branch is still administered from home.
+  const writableBranchIds = branchIdsWithCapability(auth, 'branch:write');
+  if (writableBranchIds !== 'all' && writableBranchIds.length === 0) {
     throw new ForbiddenError('Only branch-tier admins can deactivate members');
   }
 
   const conditions = [eq(members.id, memberId), eq(members.isActive, true)];
-  // RBAC Phase 4b: non-platform-admins are narrowed to members in their
-  // active branch.
-  if (auth.systemRole !== 'admin') {
-    conditions.push(eq(members.homeBranchId, auth.branchId));
+  if (writableBranchIds !== 'all') {
+    conditions.push(inArray(members.homeBranchId, writableBranchIds));
   }
 
   const [member] = await db
@@ -1199,15 +1210,19 @@ export async function createMember(
   },
   auth: AuthContext,
 ) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can create members');
-  }
-
   // The route gate is capability-wide, not branch-bound, and nothing here
   // used to look at `homeBranchId` — so a BranchAdmin for one branch could
   // write members into any other by naming its id (directly, or a cell at a
   // time through the CSV import). Platform admins short-circuit this inside
   // `authHasCapability`.
+  //
+  // This check used to be preceded by a scope-less `branch:read` gate, which
+  // added nothing: every role carrying `branch:read` also carries
+  // `branch:write` (pinned in packages/types/src/rbac.test.ts), so anyone the
+  // scope-less gate admitted either passes the scoped check below or should
+  // not be here. All it changed was which of two 403s you got. Deleted rather
+  // than scoped, because two gates on the same question is how one of them
+  // ends up wrong.
   if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: input.homeBranchId })) {
     throw new ForbiddenError('You cannot create members in this branch');
   }
@@ -1289,13 +1304,15 @@ export async function setMembershipClassCompleted(
   completedAt: Date | null,
   auth: AuthContext,
 ) {
-  if (!authHasCapability(auth, 'branch:write')) {
+  // Same inverted pair as `deactivateMember`; same fix. See the note there.
+  const writableBranchIds = branchIdsWithCapability(auth, 'branch:write');
+  if (writableBranchIds !== 'all' && writableBranchIds.length === 0) {
     throw new ForbiddenError('Only branch-tier admins can certify membership');
   }
 
   const conditions = [eq(members.id, memberId), eq(members.isActive, true)];
-  if (auth.systemRole !== 'admin') {
-    conditions.push(eq(members.homeBranchId, auth.branchId));
+  if (writableBranchIds !== 'all') {
+    conditions.push(inArray(members.homeBranchId, writableBranchIds));
   }
 
   const [member] = await db
@@ -1364,7 +1381,9 @@ export async function reactivateMember(
   memberId: string,
   auth: AuthContext,
 ) {
-  if (!authHasCapability(auth, 'branch:write')) {
+  // Same inverted pair as `deactivateMember`; same fix. See the note there.
+  const writableBranchIds = branchIdsWithCapability(auth, 'branch:write');
+  if (writableBranchIds !== 'all' && writableBranchIds.length === 0) {
     throw new ForbiddenError('Only branch-tier admins can reactivate members');
   }
 
@@ -1372,9 +1391,8 @@ export async function reactivateMember(
     .select({ id: members.id, isActive: members.isActive })
     .from(members)
     .where(
-      // RBAC Phase 4b: non-platform-admins are narrowed to members in their branch.
-      auth.systemRole !== 'admin'
-        ? and(eq(members.id, memberId), eq(members.homeBranchId, auth.branchId))
+      writableBranchIds !== 'all'
+        ? and(eq(members.id, memberId), inArray(members.homeBranchId, writableBranchIds))
         : eq(members.id, memberId),
     );
 

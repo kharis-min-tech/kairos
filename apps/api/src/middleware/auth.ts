@@ -125,7 +125,11 @@ export function requireBranchAdmin(branchIdParam = 'id') {
     }
     const ok =
       auth.systemRole === 'admin' ||
-      (authHasCapability(auth, 'branch:read') && auth.branchId === branchId) ||
+      // Was scope-less AND coupled to the caller's home branch, which is the
+      // inversion this sweep removes: a grant over Chatham admitted the
+      // holder to BRISTOL (their home) and refused them Chatham. Scoped to
+      // the branch in the URL, which is the branch being acted on.
+      authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId }) ||
       auth.branchSystemAdminBranchIds.includes(branchId) ||
       auth.branchDataAdminBranchIds.includes(branchId);
     if (!ok) throw new ForbiddenError('Insufficient permissions');

@@ -724,3 +724,89 @@ describe('getRotaStats: a grant held elsewhere is not branch authority at home',
     ).resolves.toBeDefined();
   });
 });
+
+// ── Group D: the "or a branch lead" arm of a swap request ──────────────────
+//
+// `createSwapRequest` admits the assigned member OR a lead. The lead arm read
+// `authHasCapability(auth, 'branch:write')` with no scope, so a grant over one
+// branch made the holder a "lead" of every department in the church.
+//
+// `enforceBranchScope` at the top of the function already refuses a department
+// in a branch the caller cannot read, so what this arm adds is the caller's
+// OWN branch: a grant elsewhere used to let them act on a swap at home, in a
+// department they lead nothing in. That is the only observable case, which is
+// why a single-grant test passes before and after.
+
+describe('createSwapRequest: a grant elsewhere is not department leadership at home', () => {
+  const SWAP_ASSIGNMENT = '770e8400-0000-0000-0000-0000000000f1';
+  const SWAP_INSTANCE = '770e8400-0000-0000-0000-0000000000f2';
+
+  function swapBdIn(branch: string) {
+    return {
+      ...sampleBd,
+      branchId: branch,
+      leadMemberId: NOT_THE_CALLER,
+      deputyMemberId: null,
+    };
+  }
+
+  it('refuses a department in the caller home branch, where the grant does not reach', async () => {
+    setupSelectSequence(
+      [swapBdIn(HOME_BRANCH)],
+      [{ id: SWAP_ASSIGNMENT, instanceId: SWAP_INSTANCE, memberId: NOT_THE_CALLER }],
+      [],
+    );
+    await expect(
+      createSwapRequest(
+        mockDb,
+        grantElsewhereAuth,
+        branchDeptId,
+        SWAP_INSTANCE,
+        SWAP_ASSIGNMENT,
+        {},
+      ),
+    ).rejects.toThrow('Only the assigned member or a department lead');
+  });
+
+  it('allows a department in the branch the grant names', async () => {
+    // Non-vacuity: the same caller, the same assignment, a different branch.
+    // Without this the test above would also pass if the arm simply refused
+    // everyone.
+    setupSelectSequence(
+      [swapBdIn(GRANTED_BRANCH)],
+      [{ id: SWAP_ASSIGNMENT, instanceId: SWAP_INSTANCE, memberId: NOT_THE_CALLER }],
+      [],
+    );
+    setupInsertSequence([{ id: swapRequestId, status: 'pending' }]);
+    await expect(
+      createSwapRequest(
+        mockDb,
+        grantElsewhereAuth,
+        branchDeptId,
+        SWAP_INSTANCE,
+        SWAP_ASSIGNMENT,
+        {},
+      ),
+    ).resolves.toBeDefined();
+  });
+
+  it('still lets the assigned member swap their own shift with no grant anywhere', async () => {
+    // The owner arm must stay independent of branch authority.
+    setupSelectSequence(
+      [swapBdIn(HOME_BRANCH)],
+      [{ id: SWAP_ASSIGNMENT, instanceId: SWAP_INSTANCE, memberId: grantElsewhereAuth.memberId }],
+      [],
+    );
+    setupInsertSequence([{ id: swapRequestId, status: 'pending' }]);
+    await expect(
+      createSwapRequest(
+        mockDb,
+        grantElsewhereAuth,
+        branchDeptId,
+        SWAP_INSTANCE,
+        SWAP_ASSIGNMENT,
+        {},
+      ),
+    ).resolves.toBeDefined();
+  });
+});

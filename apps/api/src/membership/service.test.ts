@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CHURCH_SCOPE, FunctionalRole } from '@kairos/types';
+import { boundValues } from '../test-helpers';
 
 // ── Flexible Drizzle mock builder ─────────────────────────
 function createChain(result: unknown = []) {
@@ -883,5 +884,132 @@ describe('getBranchMembershipView: a plain member cannot open the champion view'
     setupSelectSequence([]);
     const { getBranchMembershipView } = await import('./service');
     await expect(getBranchMembershipView(mockDb, membershipAdminAuth)).resolves.toBeDefined();
+  });
+});
+
+// ── Group D: a membership grant reaches the branches it names ──────────────
+//
+// Both sites shared the inverted pair. `listEnrollments` gated on a
+// scope-less `branch:write` and then narrowed the roster to `auth.branchId`,
+// so a leader granted over Chatham was shown BRISTOL's enrolments and never
+// Chatham's. `getEnrollmentDetail` went further and hard-coded the home-branch
+// coupling into the condition itself.
+
+const MD_HOME = '220e8400-0000-0000-0000-0000000000e1';
+const MD_GRANTED = '220e8400-0000-0000-0000-0000000000e2';
+
+const mdLeaderElsewhere = {
+  memberId: '000-md-leader',
+  email: 'mdl@t.com',
+  systemRole: 'member' as const,
+  branchId: MD_HOME,
+  branchSystemAdminBranchIds: [],
+  branchDataAdminBranchIds: [],
+  grants: [
+    {
+      role: FunctionalRole.BranchDataAdmin,
+      scope: { kind: 'branch' as const, id: MD_GRANTED },
+      branchId: MD_GRANTED,
+    },
+  ],
+};
+
+function mdBoundValues(selectIndex = 0): unknown[] {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[selectIndex]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return boundValues(chain?.where.mock.calls[0]?.[0]);
+}
+
+/**
+ * Did this call get past the branch gate? Both functions do more work after
+ * the gate than a partial-mock DB can satisfy, and that work is not what is
+ * under test: `getEnrollmentDetail` calls `requireEnrollment` a second time
+ * through `readinessFor`. So assert on the GATE's own message, which is the
+ * only thing these sites changed.
+ */
+async function refusedByBranchGate(run: () => Promise<unknown>, message: RegExp): Promise<boolean> {
+  try {
+    await run();
+    return false;
+  } catch (e) {
+    return message.test((e as Error).message);
+  }
+}
+
+describe('listEnrollments: the roster narrows to the granted branch', () => {
+  const cohortId = '660e8400-0000-0000-0000-0000000000e9';
+
+  it('binds the granted branch, not the home branch', async () => {
+    // select 1 is requireCohort, select 2 is the roster.
+    setupSelectSequence([{ id: cohortId, name: 'Autumn' }], [], [{ value: 0 }]);
+    const { listEnrollments } = await import('./service');
+    await listEnrollments(mockDb, mdLeaderElsewhere, cohortId, {}).catch(
+      () => {},
+    );
+    const bound = mdBoundValues(1);
+    expect(bound).toContain(MD_GRANTED);
+    expect(bound, 'the home branch has no grant over it').not.toContain(MD_HOME);
+  });
+
+  it('refuses a caller with no grants at all', async () => {
+    setupSelectSequence([{ id: cohortId, name: 'Autumn' }], [], [{ value: 0 }]);
+    const { listEnrollments } = await import('./service');
+    expect(
+      await refusedByBranchGate(
+        () => listEnrollments(mockDb, memberAuth, cohortId, {}),
+        /You do not have access to this cohort roster/,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('getEnrollmentDetail: checked against the enrolment, not the caller home', () => {
+  const enrollmentId = '550e8400-0000-0000-0000-0000000000ea';
+  const DENIED = /You do not have access to this enrolment/;
+
+  function enrolmentIn(branch: string, memberId = '000-somebody-else') {
+    return {
+      id: enrollmentId,
+      memberId,
+      branchId: branch,
+      cohortId: '660e8400-0000-0000-0000-0000000000e9',
+      inductionAttended: false,
+    };
+  }
+
+  it('opens an enrolment in the branch the grant names', async () => {
+    setupSelectSequence([enrolmentIn(MD_GRANTED)]);
+    const { getEnrollmentDetail } = await import('./service');
+    expect(
+      await refusedByBranchGate(
+        () => getEnrollmentDetail(mockDb, mdLeaderElsewhere, enrollmentId),
+        DENIED,
+      ),
+    ).toBe(false);
+  });
+
+  it('refuses an enrolment in the caller home branch, where they hold nothing', async () => {
+    // The case the old code ALLOWED. With the one above, the pair is the
+    // inversion being corrected rather than a stricter rule: the previous
+    // version allowed this and refused that.
+    setupSelectSequence([enrolmentIn(MD_HOME)]);
+    const { getEnrollmentDetail } = await import('./service');
+    expect(
+      await refusedByBranchGate(
+        () => getEnrollmentDetail(mockDb, mdLeaderElsewhere, enrollmentId),
+        DENIED,
+      ),
+    ).toBe(true);
+  });
+
+  it('still lets the subject read their own enrolment, grant or no grant', async () => {
+    // The one path that must never narrow: reading your own progress needs no
+    // branch authority anywhere.
+    setupSelectSequence([enrolmentIn(MD_HOME, memberAuth.memberId)]);
+    const { getEnrollmentDetail } = await import('./service');
+    expect(
+      await refusedByBranchGate(() => getEnrollmentDetail(mockDb, memberAuth, enrollmentId), DENIED),
+    ).toBe(false);
   });
 });

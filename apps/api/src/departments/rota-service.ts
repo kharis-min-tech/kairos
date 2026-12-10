@@ -907,8 +907,10 @@ export async function createSwapRequest(
   // Only the assigned member, leader+, can request a swap.
   // RBAC Phase 4b: leadership comes from grants.
   const isOwner = assignment.memberId === auth.memberId;
+  // The branch arm was scope-less, so `branch:write` over any branch let a
+  // caller act on a swap request in a department they hold nothing over.
   const isLead =
-    authHasCapability(auth, 'branch:write') ||
+    authHasCapability(auth, 'branch:write', { kind: 'branch', id: bd.branchId }) ||
     authHasCapability(auth, 'department:write', { kind: 'department', id: bd.id });
   if (!isOwner && !isLead) {
     throw new ForbiddenError('Only the assigned member or a department lead can request a swap');
