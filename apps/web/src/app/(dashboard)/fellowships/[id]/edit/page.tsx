@@ -241,18 +241,26 @@ export default function EditFellowshipPage() {
             </div>
 
             {isAdmin && (
+              /* Read-only, not a picker. A fellowship cannot change branch: it
+                 is a group of people who meet in one place, so the same
+                 fellowship in a different branch names nothing real. The API
+                 refuses a differing branchId outright, so offering a select
+                 here would offer a choice nobody can take. Shown rather than
+                 hidden because which branch a fellowship belongs to is worth
+                 seeing while editing it. */
               <div className="space-y-2">
-                <Label htmlFor="branchId">Branch *</Label>
-                <CustomSelect
+                <Label htmlFor="branchId">Branch</Label>
+                <p
                   id="branchId"
-                  value={watch('branchId') ?? ''}
-                  onValueChange={(v) => setValue('branchId', v)}
-                  placeholder={branchesLoading ? 'Loading branches...' : 'Select a branch...'}
-                  options={(branches ?? []).map((branch) => ({ value: branch.id, label: branch.branchName }))}
-                />
-                {errors.branchId && (
-                  <p className="text-sm text-destructive">{errors.branchId.message}</p>
-                )}
+                  className="rounded-md border border-input bg-muted/40 px-3 py-2 text-sm"
+                >
+                  {(branches ?? []).find((branch) => branch.id === watch('branchId'))?.branchName ??
+                    (branchesLoading ? 'Loading branches...' : 'Unknown branch')}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  A fellowship cannot be moved to another branch. Close this one and create a new
+                  fellowship in the other branch.
+                </p>
               </div>
             )}
 

@@ -366,21 +366,28 @@ export async function updateFellowship(
   const existing = await getFellowship(db, auth, id);
   enforceBranchWrite(auth, existing.branchId);
 
-  // `updateFellowshipSchema` is `createFellowshipSchema.partial()`, so it
-  // carries an optional `branchId` and this endpoint can re-parent a
-  // fellowship into another branch. Authority over where it is now says
-  // nothing about authority over where it is going, so a move needs both
-  // ends. Not a judgement about whether fellowships should move between
-  // branches — only that a one-sided move is not a thing anyone can do.
+  // A fellowship cannot change branch. It is not a cross-branch move that
+  // needs more authority, it is not a thing that happens: a fellowship is a
+  // group of people who meet in one place, so "the same fellowship, in a
+  // different branch" names nothing real. Close one and open another.
+  //
+  // `updateFellowshipSchema` is `createFellowshipSchema.partial()`, so the
+  // request still CARRIES an optional `branchId`, and both edit forms send
+  // the current one back as part of the whole object. So an identical value
+  // is a no-op and only a DIFFERENT one is refused. `branchId` is then
+  // stripped from the write, so the column cannot be touched even if a
+  // future caller slips past the check above.
   if (typeof data.branchId === 'string' && data.branchId !== existing.branchId) {
-    if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: data.branchId })) {
-      throw new ForbiddenError('You can only move a fellowship into a branch you administer');
-    }
+    throw new ValidationError(
+      'A fellowship cannot be moved to another branch. Close this one and create a new fellowship in the other branch.',
+    );
   }
+  const writable: Record<string, unknown> = { ...data };
+  delete writable.branchId;
 
   const [updated] = await db
     .update(fellowships)
-    .set({ ...data, updatedAt: new Date() })
+    .set({ ...writable, updatedAt: new Date() })
     .where(eq(fellowships.id, existing.id))
     .returning();
 

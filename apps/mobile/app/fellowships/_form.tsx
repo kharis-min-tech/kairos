@@ -80,6 +80,13 @@ interface FellowshipFormProps {
   onSubmit: (payload: CreateFellowshipRequest) => void | Promise<void>;
   /** Optional footer content — e.g. a destructive Delete row on the edit form. */
   footer?: React.ReactNode;
+  /**
+   * Shows the branch as read-only instead of a picker. Set on the edit form: a
+   * fellowship cannot change branch (it is a group of people who meet in one
+   * place), and the API refuses a differing `branchId` outright, so a picker
+   * here would offer a choice nobody can take.
+   */
+  branchLocked?: boolean;
 }
 
 export function FellowshipForm({
@@ -90,6 +97,7 @@ export function FellowshipForm({
   serverError,
   onSubmit,
   footer,
+  branchLocked = false,
 }: FellowshipFormProps) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
@@ -186,13 +194,23 @@ export function FellowshipForm({
             error={errors['name']}
           />
 
-          <FieldLabel label="Branch" required />
-          <PickerField
-            value={branchLabel}
-            placeholder="Choose a branch"
-            onPress={() => setOpenPicker('branch')}
-            error={errors['branchId']}
-          />
+          <FieldLabel label="Branch" required={!branchLocked} />
+          {branchLocked ? (
+            <>
+              <Text style={styles.readOnlyValue}>{branchLabel || 'Unknown branch'}</Text>
+              <Text style={styles.hint}>
+                A fellowship cannot be moved to another branch. Close this one and create a new
+                fellowship in the other branch.
+              </Text>
+            </>
+          ) : (
+            <PickerField
+              value={branchLabel}
+              placeholder="Choose a branch"
+              onPress={() => setOpenPicker('branch')}
+              error={errors['branchId']}
+            />
+          )}
 
           <FieldLabel label="Type" required />
           <PickerField
@@ -460,6 +478,19 @@ function makeStyles(c: ThemeColors) {
   pickerFieldError: {
     borderColor: c.danger,
     borderWidth: 1.5,
+  },
+  // Same frame as `pickerField` but muted and inert, so a locked field reads
+  // as "this is the value" rather than as a control that failed to respond.
+  readOnlyValue: {
+    ...typography.body,
+    color: c.ink,
+    backgroundColor: c.subtle,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    minHeight: 44,
   },
   pickerValue: { ...typography.body, color: c.ink, flex: 1 },
   pickerPlaceholder: {
