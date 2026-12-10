@@ -171,6 +171,7 @@ export default function EditFellowship() {
 
       <FellowshipForm
         initial={initial}
+        branchLocked
         submitLabel="Save changes"
         submitPendingLabel="Saving…"
         submitting={update.isPending}

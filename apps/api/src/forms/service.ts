@@ -120,11 +120,20 @@ const MEMBER_SEARCH_LIMIT = 10;
 // ── Helpers ────────────────────────────────────────────────
 
 /** Admin/pastor bypass; everyone else must match their own branch. */
+/**
+ * This used to have no grant path at all: a platform admin passed, and
+ * everyone else was pinned to `auth.branchId`. Cross-branch reach therefore
+ * came entirely from the scope-less checks above it, which is why a Branch
+ * Data Admin for one branch could read forms for every branch — the gate that
+ * should have caught it had never heard of grants.
+ *
+ * The admin early-return is gone because `matchesCapability` short-circuits on
+ * `systemRole === 'admin'` itself, so there is now one path rather than two.
+ */
 function enforceBranchScope(auth: AuthContext, branchId?: string) {
-  if (auth.systemRole === 'admin') return;
-  if (branchId && branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only access forms data for your branch');
-  }
+  if (!branchId || branchId === auth.branchId) return;
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
+  throw new ForbiddenError('You can only access forms data for your branch');
 }
 
 // ── Persona-scope helpers (Phase 1: per-form visibility matrix) ──
@@ -265,13 +274,21 @@ async function canSeeAttendees(
   return isAdminDeptLeader(db, auth.memberId, branchId);
 }
 
-/** Resolve the branch admins/pastors may target via query, else the caller's own. */
+/**
+ * The branch a forms read targets: the one asked for, else the caller's own,
+ * and the scope check runs against whichever it resolved to.
+ *
+ * The one site in the sweep with a genuinely optional target, so the policy is
+ * worth stating. Absent means "mine" — not "any branch", which is what the
+ * scope-less check amounted to, and not "throw", because an unscoped forms
+ * read is the ordinary case. Resolving absent to the caller's single grant
+ * would be worse than either: it would silently re-point every unscoped forms
+ * read at a branch the caller is not standing in.
+ */
 function resolveScopedBranchId(auth: AuthContext, branchId?: string): string {
-  if (authHasCapability(auth, 'branch:read')) {
-    return branchId ?? auth.branchId;
-  }
-  enforceBranchScope(auth, branchId);
-  return auth.branchId;
+  const target = branchId ?? auth.branchId;
+  enforceBranchScope(auth, target);
+  return target;
 }
 
 /**
@@ -462,11 +479,20 @@ export async function submitForm(
   }
   const payload = parsed.data;
 
-  // Phase 3 — admin + pastor can capture for any branch via body.branchId;
-  // everyone else is pinned to their own branch (body value is ignored).
-  const isCrossBranchCapable = authHasCapability(auth, 'branch:read');
+  // A caller may capture for another branch via `body.branchId`, but only one
+  // they can actually read. Anyone else is pinned to their own branch and the
+  // body value is ignored rather than refused — this is a capture path, and
+  // silently recording the submission where the person actually is beats
+  // failing a visitor's form over a field the client filled in.
+  //
+  // The capability is checked against the branch ASKED FOR. Scope-less, it
+  // asked "do you administer anything", so one branch's admin could file a
+  // submission against any branch in the church.
+  const requested = body.branchId;
   const branchId =
-    isCrossBranchCapable && body.branchId ? body.branchId : auth.branchId;
+    requested && authHasCapability(auth, 'branch:read', { kind: 'branch', id: requested })
+      ? requested
+      : auth.branchId;
   enforceBranchScope(auth, branchId);
 
   const row = await submitFormByType(db, auth, branchId, formType, body, payload);

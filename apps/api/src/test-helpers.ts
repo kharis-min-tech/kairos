@@ -148,3 +148,33 @@ export function grantedElsewhere({
 }): AuthContext & { grants: readonly Grant[] } {
   return testAuth({ branchId: home, grants: [bdaOver(granted), ...alsoHolding] });
 }
+
+/**
+ * The branch ids (and any other bound parameters) a Drizzle condition carries.
+ *
+ * Lifted here from outreach/souls-service.test.ts, where it was written for
+ * the measured souls leak. The mocked Drizzle doubles never build real SQL, so
+ * the condition object is the only artefact a scope test has to look at — and
+ * asserting on generated SQL would couple every test to Drizzle's formatting
+ * and break on any harmless rewrite. The branch ids a query BINDS are what
+ * matter, and they are the whole bug.
+ *
+ * Use it with both halves of the assertion. `toContain(GRANTED)` alone passes
+ * on code that binds every branch in the church; it is `not.toContain(HOME)`
+ * that catches the leak.
+ */
+export function boundValues(node: unknown, out: unknown[] = []): unknown[] {
+  if (node === null || node === undefined) return out;
+  if (Array.isArray(node)) {
+    for (const n of node) boundValues(n, out);
+    return out;
+  }
+  if (typeof node === 'object') {
+    const o = node as Record<string, unknown>;
+    if ('value' in o && !('queryChunks' in o)) out.push(o['value']);
+    if (Array.isArray(o['queryChunks'])) boundValues(o['queryChunks'], out);
+    if (Array.isArray(o['value'])) boundValues(o['value'], out);
+    return out;
+  }
+  return out;
+}

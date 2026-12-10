@@ -27,7 +27,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncDepartmentLeadGrants, syncDepartmentDeputyGrants } from '../lib/role-sync';
-import { authHasAnyCapability } from '../lib/grants';
+import { authHasAnyCapability, branchIdsVisibleFor } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -95,9 +95,16 @@ export type RosterAccess = 'full' | 'peer' | 'none';
 export async function resolveDepartmentRosterAccess(
   db: Database,
   auth: AuthContext,
-  bd: { id: string; leadMemberId: string | null; deputyMemberId: string | null },
+  bd: { id: string; branchId: string; leadMemberId: string | null; deputyMemberId: string | null },
 ): Promise<RosterAccess> {
-  if (authHasCapability(auth, 'branch:read') || isLead(auth, bd)) return 'full';
+  // `branch:read` scoped to THIS department's branch. Scope-less, a grant
+  // over one branch opened every roster in the church.
+  if (
+    authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId }) ||
+    isLead(auth, bd)
+  ) {
+    return 'full';
+  }
 
   const [active] = await db
     .select({ id: departmentMembers.id })
@@ -255,9 +262,20 @@ export async function listBranchDepartments(
 ) {
   const conditions = [eq(branchDepartments.isActive, true)];
 
-  if (authHasCapability(auth, 'branch:read')) {
+  // The set, not the gate — see the matching block in fellowships/service.ts.
+  // `branchIdsVisibleFor` because this is a directory members browse, so a
+  // grant adds branches rather than replacing the caller's own.
+  const visible = branchIdsVisibleFor(auth, 'branch:read');
+  if (visible === 'all' || visible.length > 1) {
     if (query.branchId) {
+      if (visible !== 'all' && !visible.includes(query.branchId)) {
+        throw new ForbiddenError(
+          'This department belongs to a different branch. You can only join departments in your own branch.',
+        );
+      }
       conditions.push(eq(branchDepartments.branchId, query.branchId));
+    } else if (visible !== 'all') {
+      conditions.push(inArray(branchDepartments.branchId, visible));
     }
   } else if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
     // Leaders see only departments they lead or co-lead, scoped to their branch.

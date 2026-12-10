@@ -253,6 +253,34 @@ export function authHasAnyCapability(auth: AuthContext, ...caps: Capability[]): 
  * branch at all, and the caller should narrow to whatever its lowest tier is
  * rather than treating the emptiness as "no restriction".
  */
+/**
+ * The branches a read may cover on a surface an ordinary member also browses:
+ * every branch the caller holds `cap` over, PLUS their own.
+ *
+ * `branchIdsWithCapability` is the right answer for an administrative read —
+ * a souls pipeline, a safeguarding queue — where holding no grant means
+ * seeing nothing, so narrowing to the granted set takes nothing away.
+ *
+ * It is the wrong answer for a list that a member with NO grants already sees
+ * their own branch's rows in: the fellowship and department directories, which
+ * people browse to find somewhere to join. Narrowing a Branch Data Admin for
+ * Chatham to Chatham alone would take away the fellowships at Bristol that
+ * they could see the day before they were given the grant. A grant widens
+ * what you can reach; it never relocates you.
+ *
+ * Which of the two a call site wants is decided by one question: does a
+ * caller with no grants at all already see rows here? If yes, use this. If
+ * no, use `branchIdsWithCapability`.
+ */
+export function branchIdsVisibleFor(
+  auth: AuthContext & { grants?: readonly Grant[] },
+  cap: Capability,
+): string[] | 'all' {
+  const granted = branchIdsWithCapability(auth, cap);
+  if (granted === 'all') return 'all';
+  return granted.includes(auth.branchId) ? granted : [...granted, auth.branchId];
+}
+
 export function branchIdsWithCapability(
   auth: AuthContext & { grants?: readonly Grant[] },
   cap: Capability,

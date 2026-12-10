@@ -1085,8 +1085,12 @@ export async function getRotaStats(
   enforceBranchScope(auth, bd);
   const isLeadOrDeputy =
     bd.leadMemberId === auth.memberId || bd.deputyMemberId === auth.memberId;
+  // `enforceBranchScope` above already refuses a department in a branch the
+  // caller cannot read, so what this adds is the caller's OWN branch: a grant
+  // over somewhere else used to open the rota stats of a department at home
+  // that they lead nothing in.
   if (
-    !authHasCapability(auth, 'branch:read') &&
+    !authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId }) &&
     !isLeadOrDeputy
   ) {
     throw new ForbiddenError('Only the department lead/deputy or branch admin can view this');

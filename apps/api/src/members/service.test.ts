@@ -2554,3 +2554,63 @@ describe('approveMember: scoped to the branch the signup belongs to', () => {
     );
   });
 });
+
+// ── Group B: enforceMemberAccess ───────────────────────────────────────────
+//
+// The riskiest guard in the sweep. Its comment said "branch-tier admins can
+// read members in branches they admin"; the scope-less check it sat on read
+// "anyone who administers ANY branch can read ANY member in the church". It
+// took no branch, so it could not express the right answer at all.
+
+const ACCESS_HOME = '220e8400-0000-0000-0000-0000000000d1';
+const ACCESS_GRANTED = '220e8400-0000-0000-0000-0000000000d2';
+
+const readerElsewhere = {
+  ...grantedElsewhere({ home: ACCESS_HOME, granted: ACCESS_GRANTED }),
+  memberId: '000-reader',
+};
+
+function memberBranchRow(branch: string) {
+  return { homeBranchId: branch, secondaryBranchId: null, isAtSecondaryBranch: false };
+}
+
+describe('enforceMemberAccess: a grant reaches the members of the branches it names', () => {
+  it("refuses a member in the reader's own branch when the grant is elsewhere", async () => {
+    setupSelectSequence([memberBranchRow(ACCESS_HOME)], []);
+    await expect(getMemberRoles(mockDb, memberId, readerElsewhere)).rejects.toThrow(
+      'You can only access members in a branch you administer',
+    );
+  });
+
+  it('allows a member in the branch the grant names', async () => {
+    setupSelectSequence([memberBranchRow(ACCESS_GRANTED)], []);
+    await expect(getMemberRoles(mockDb, memberId, readerElsewhere)).resolves.toEqual([]);
+  });
+
+  it('lets anyone read their own record without reading a branch at all', async () => {
+    // Self-access is checked before the capability, so the common case never
+    // touches the database for a branch it does not need.
+    setupSelectSequence([]);
+    await expect(getMemberRoles(mockDb, memberId, memberAuth)).resolves.toEqual([]);
+    expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
+  });
+
+  it('refuses a stranger with no grants before touching the database', async () => {
+    setupSelectSequence([memberBranchRow(ACCESS_HOME)], []);
+    const stranger = { ...memberAuth, memberId: '000-stranger' };
+    await expect(getMemberRoles(mockDb, memberId, stranger)).rejects.toThrow(
+      'You can only access your own profile',
+    );
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an unknown member id, where it used to answer an empty list', async () => {
+    // The one behaviour this reorders, pinned. `getMemberRoles` returned `[]`
+    // for a member that does not exist, which is a lie about a member that
+    // does not exist; `updateMember` already answered 404, so it is unchanged.
+    setupSelectSequence([], []);
+    await expect(getMemberRoles(mockDb, memberId, readerElsewhere)).rejects.toThrow(
+      'Member not found',
+    );
+  });
+});

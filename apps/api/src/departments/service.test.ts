@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
-import { bdaOver, grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
+import { bdaOver, boundValues, grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3d: stub the lead/deputy-grant sync. Sync behavior covered in
@@ -179,6 +179,7 @@ import {
   updateBranchDepartment,
   deactivateBranchDepartment,
   listDepartmentMembers,
+  resolveDepartmentRosterAccess,
   addDepartmentMember,
   removeDepartmentMember,
   createJoinRequest,
@@ -1341,5 +1342,65 @@ describe('departments: a branch-tier write is checked against the branch it targ
     await expect(
       updateBranchDepartment(mockDb, leadHereAdminThere, branchDeptId, { description: 'new' }),
     ).resolves.toBeDefined();
+  });
+});
+
+// ── Group B: read widening ─────────────────────────────────────────────────
+//
+// Same shape as listFellowships — see the note there for why the set is
+// `branchIdsVisibleFor` and not `branchIdsWithCapability`.
+
+/** The condition the Nth `db.select(...)` of a call was handed. */
+function whereArgOfSelect(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
+
+describe('listBranchDepartments: binds a branch set, not every branch', () => {
+  it('binds the granted branch AND the caller\'s own, and nothing else', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(FOREIGN_BRANCH);
+  });
+
+  it('refuses an explicit branchId the caller holds no grant over', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listBranchDepartments(mockDb, grantElsewhereAuth, {
+        page: 1,
+        limit: 20,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).rejects.toThrow('This department belongs to a different branch');
+  });
+});
+
+describe('resolveDepartmentRosterAccess scoped to the department\'s own branch', () => {
+  it('gives a grant held elsewhere no roster', async () => {
+    setupSelect([]);
+    await expect(
+      resolveDepartmentRosterAccess(mockDb, grantElsewhereAuth, {
+        id: branchDeptId,
+        branchId: FOREIGN_BRANCH,
+        leadMemberId: null,
+        deputyMemberId: null,
+      }),
+    ).resolves.toBe('none');
+  });
+
+  it('gives the granted branch the full roster', async () => {
+    await expect(
+      resolveDepartmentRosterAccess(mockDb, grantElsewhereAuth, {
+        id: branchDeptId,
+        branchId: GRANTED_BRANCH,
+        leadMemberId: null,
+        deputyMemberId: null,
+      }),
+    ).resolves.toBe('full');
   });
 });

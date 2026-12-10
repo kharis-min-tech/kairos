@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { FORM_TYPES } from '@kairos/types';
+import { FORM_TYPES, FunctionalRole } from '@kairos/types';
+import { boundValues } from '../test-helpers';
 
 // ── Flexible Drizzle mock builder ─────────────────────────
 function createChain(result: unknown = []) {
@@ -2194,5 +2195,129 @@ describe('exportSubmissionsToCSV audit coverage', () => {
       exportSubmissionsToCSV(mockDb, leaderAuth, { formType: 'first_time_visitor' }),
     ).rejects.toThrow('You do not have access to export this form type');
     expect(auditRow()).toBeUndefined();
+  });
+});
+
+// ── Group B: the one site with a genuinely optional target ─────────────────
+//
+// `resolveScopedBranchId(auth, query.branchId)` returned `branchId ??
+// auth.branchId` to anyone holding `branch:read` over ANY branch, so a Branch
+// Data Admin for one branch could read forms data for every branch simply by
+// naming it. And the gate underneath it, this module's `enforceBranchScope`,
+// had never heard of grants: a platform admin passed and everybody else was
+// pinned to their own branch, which is why the scope-less check was the only
+// cross-branch path and was doing all the work.
+//
+// Policy, now written in one place: absent means MINE. Not "any branch", which
+// is what the old check amounted to, and not "throw", because an unscoped
+// forms read is the ordinary case. Resolving absent to the caller's single
+// grant would be worse than either — it would silently re-point every
+// unscoped forms read at a branch the caller is not standing in.
+
+const FORMS_HOME = '220e8400-0000-0000-0000-0000000000e1';
+const FORMS_GRANTED = '220e8400-0000-0000-0000-0000000000e2';
+const FORMS_FOREIGN = '220e8400-0000-0000-0000-0000000000e3';
+
+const formsReaderElsewhere = {
+  memberId: '000-forms-reader',
+  email: 'f@x',
+  systemRole: 'member' as const,
+  branchId: FORMS_HOME,
+  branchSystemAdminBranchIds: [],
+  branchDataAdminBranchIds: [],
+  grants: [
+    {
+      role: FunctionalRole.BranchDataAdmin,
+      scope: { kind: 'branch' as const, id: FORMS_GRANTED },
+      branchId: FORMS_GRANTED,
+    },
+  ],
+};
+
+/** The condition the Nth `db.select(...)` of a call was handed. */
+function formsWhereArg(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
+
+describe('resolveScopedBranchId: absent means mine, named means checked', () => {
+  it('resolves an absent branchId to the caller\'s own branch', async () => {
+    setupSelectSequence([]);
+    const { searchMembers } = await import('./service');
+    await searchMembers(mockDb, formsReaderElsewhere, { q: 'gr' } as never);
+
+    const bound = boundValues(formsWhereArg(0));
+    expect(bound).toContain(FORMS_HOME);
+    expect(bound).not.toContain(FORMS_GRANTED);
+  });
+
+  it('honours a named branch the caller holds a grant over', async () => {
+    setupSelectSequence([]);
+    const { searchMembers } = await import('./service');
+    await searchMembers(mockDb, formsReaderElsewhere, {
+      q: 'gr',
+      branchId: FORMS_GRANTED,
+    } as never);
+
+    const bound = boundValues(formsWhereArg(0));
+    expect(bound).toContain(FORMS_GRANTED);
+    expect(bound).not.toContain(FORMS_HOME);
+  });
+
+  it('refuses a named branch the caller holds no grant over', async () => {
+    setupSelectSequence([]);
+    const { searchMembers } = await import('./service');
+    const { ForbiddenError } = await import('@kairos/utils');
+    await expect(
+      searchMembers(mockDb, formsReaderElsewhere, {
+        q: 'gr',
+        branchId: FORMS_FOREIGN,
+      } as never),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+});
+
+describe('submitForm: a capture is filed against a branch the caller can reach', () => {
+  it('files against the named branch when the caller holds a grant over it', async () => {
+    setupSelectSequence(
+      [],                                      // no phone match
+      [{ id: subjectId }],                     // minted shell
+      [{ id: submissionId, status: 'pending' }],
+    );
+    setupInsert([{ id: subjectId }], [{ id: submissionId }]);
+    const { submitForm } = await import('./service');
+    await submitForm(mockDb, formsReaderElsewhere, 'testimony', {
+      branchId: FORMS_GRANTED,
+      payload: testimonyPayload,
+    });
+
+    const submission = insertValuesArgs[insertValuesArgs.length - 1] as Record<string, unknown>;
+    expect(submission.branchId).toBe(FORMS_GRANTED);
+  });
+
+  it('ignores a named branch the caller cannot reach and files at home', async () => {
+    // Pinned on purpose. This is a capture path — often a visitor's form, often
+    // filled in by somebody else's client — so silently recording it where the
+    // person actually is beats failing the submission over a field the client
+    // sent. The capability is checked against the branch ASKED FOR; failing
+    // that check demotes to the caller's own branch rather than throwing.
+    setupSelectSequence(
+      [],
+      [{ id: subjectId }],
+      [{ id: submissionId, status: 'pending' }],
+    );
+    setupInsert([{ id: subjectId }], [{ id: submissionId }]);
+    const { submitForm } = await import('./service');
+    await submitForm(mockDb, formsReaderElsewhere, 'testimony', {
+      branchId: FORMS_FOREIGN,
+      payload: testimonyPayload,
+    });
+
+    const submission = insertValuesArgs[insertValuesArgs.length - 1] as Record<string, unknown>;
+    expect(submission.branchId).toBe(FORMS_HOME);
+    expect(submission.branchId).not.toBe(FORMS_FOREIGN);
   });
 });

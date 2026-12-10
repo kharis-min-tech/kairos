@@ -35,12 +35,52 @@ import {
 } from '@kairos/utils';
 import { importMemberRowSchema } from './schemas';
 
-function enforceMemberAccess(auth: AuthContext, memberId: string) {
+/**
+ * The riskiest guard in the RBAC sweep, because its old signature could not
+ * express the right answer: it took no branch, and the comment claimed
+ * "branch-tier admins can read members in branches they admin" while the
+ * scope-less check actually read "anyone who administers ANY branch can read
+ * ANY member in the church".
+ *
+ * Now async, and it loads the one fact it needs. The alternative — deferring
+ * the call until after each caller's own load — was rejected because the two
+ * callers load different things (`updateMember` loads a wide row,
+ * `getMemberRoles` loads no member at all), so the guard would have run
+ * before the load in one place and after it in the other, and a reader could
+ * no longer tell at a glance whether a function was guarded.
+ *
+ * The cost is one extra SELECT on an admin-edit path, and only when the
+ * caller is neither the subject nor a platform admin. Self-access is checked
+ * first precisely so the common case never touches the database.
+ *
+ * Error ordering: a member id that does not exist now answers 404 from in
+ * here. `updateMember` already answered 404 for one, so it is unchanged;
+ * `getMemberRoles` used to answer an empty list, which was a lie about a
+ * member that does not exist. Both are pinned by tests.
+ */
+async function enforceMemberAccess(db: Database, auth: AuthContext, memberId: string) {
   if (auth.systemRole === 'admin') return;
-  // RBAC Phase 4b: branch-tier admins can read members in branches they admin.
-  if (authHasCapability(auth, 'branch:read')) return;
   if (auth.memberId === memberId) return;
-  throw new ForbiddenError('You can only access your own profile');
+
+  const readable = branchIdsWithCapability(auth, 'branch:read');
+  if (readable === 'all') return;
+  if (readable.length === 0) {
+    throw new ForbiddenError('You can only access your own profile');
+  }
+
+  const [row] = await db
+    .select({
+      homeBranchId: members.homeBranchId,
+      secondaryBranchId: members.secondaryBranchId,
+      isAtSecondaryBranch: members.isAtSecondaryBranch,
+    })
+    .from(members)
+    .where(eq(members.id, memberId));
+  if (!row) throw new NotFoundError('Member not found');
+
+  if (!readable.includes(getActiveBranchId(row))) {
+    throw new ForbiddenError('You can only access members in a branch you administer');
+  }
 }
 
 // ── Minor data protection ─────────────────────────────────
@@ -615,7 +655,7 @@ export async function updateMember(
   ctx?: RequestContext,
   cfImages?: CfImagesConfig | null,
 ) {
-  enforceMemberAccess(auth, memberId);
+  await enforceMemberAccess(db, auth, memberId);
 
   // Pull the watched fields alongside id so we can diff before-vs-after when
   // an admin edits on someone else's behalf.
@@ -1053,7 +1093,7 @@ async function dispatchRoleNotification(
 }
 
 export async function getMemberRoles(db: Database, memberId: string, auth: AuthContext) {
-  enforceMemberAccess(auth, memberId);
+  await enforceMemberAccess(db, auth, memberId);
 
   return db
     .select({

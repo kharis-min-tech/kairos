@@ -833,3 +833,55 @@ describe('listCohorts access', () => {
     expect(result).toBeDefined();
   });
 });
+
+// ── getBranchMembershipView: who may open it at all ────────────────────────
+//
+// This surface had no tests, which is how it nearly widened by accident. It
+// decides who may read it from `resolveLeaderScopeMemberIds`: a non-empty
+// answer is taken as "this caller leads people". When that function was
+// narrowed so a caller with no grants gets `[themselves]` rather than
+// branch-wide, "non-empty" stopped meaning "leads people" and the 403 below
+// would have stopped firing for every member in the church.
+//
+// The fix is a group-capability check at the call site. These tests are what
+// hold it in place, so they assert the GATE, not the rows.
+
+describe('getBranchMembershipView: a plain member cannot open the champion view', () => {
+  it('refuses a member with no grants at all', async () => {
+    setupSelectSequence([]);
+    const { getBranchMembershipView } = await import('./service');
+    await expect(getBranchMembershipView(mockDb, memberAuth)).rejects.toThrow(
+      /not a Membership Champion of any branch, and you lead no group/i,
+    );
+  });
+
+  it('refuses a church-scoped grant that is not membership authority', async () => {
+    // Church-wide reach over one subject is not reach over another. A
+    // Safeguarding Head carries no branch read and no group capability, so on
+    // this surface they stand where any other member stands.
+    setupSelectSequence([]);
+    const safeguardingHeadAuth = {
+      memberId: '000-sg-head',
+      email: 'sg@t.com',
+      systemRole: 'member' as const,
+      branchId,
+      branchSystemAdminBranchIds: [],
+      branchDataAdminBranchIds: [],
+      grants: [
+        { role: FunctionalRole.SafeguardingHead, scope: CHURCH_SCOPE, branchId },
+      ],
+    };
+    const { getBranchMembershipView } = await import('./service');
+    await expect(getBranchMembershipView(mockDb, safeguardingHeadAuth)).rejects.toThrow(
+      /not a Membership Champion of any branch, and you lead no group/i,
+    );
+  });
+
+  it('still lets a membership admin through', async () => {
+    // Non-vacuity: the gate above refuses two callers, so this proves it is a
+    // gate and not a blanket throw.
+    setupSelectSequence([]);
+    const { getBranchMembershipView } = await import('./service');
+    await expect(getBranchMembershipView(mockDb, membershipAdminAuth)).resolves.toBeDefined();
+  });
+});

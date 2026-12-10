@@ -1,5 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FunctionalRole } from '@kairos/types';
+import { boundValues } from '../test-helpers';
+
+/**
+ * The branch ids / member ids a given `db.select()` call bound in its WHERE.
+ * The Drizzle doubles never build real SQL, so the condition object is the
+ * only artefact there is to assert on. `index` is which select call, in order.
+ */
+function whereArgOfSelect(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
 
 // ── Mock the shared member-shell helper ───────────────────
 const createMemberShellMock = vi.fn();
@@ -134,6 +147,7 @@ import {
   listAttendance,
   getMissingMembers,
   getAttendanceByBranch,
+  getAttendanceTrends,
   getAttendanceSummary,
   canRecordAttendance,
   getCohortDiff,
@@ -826,14 +840,24 @@ describe('getAttendanceSummary', () => {
     expect(result.rate.rate).toBe(0);
   });
 
-  it('is readable by a plain member (branch-scoped, no throw)', async () => {
+  it('is readable by a plain member, and narrowed to that member', async () => {
+    // A caller with no branch grant used to get the branch's figures. Narrowed
+    // on the user's ruling of 10/12/2026: no branch grant, no branch figures,
+    // so the summary is about them. It still must not THROW — a member reading
+    // their own attendance is the point of the surface.
     setupSelectSequence(
       [{ status: 'Present', value: 1 }],
       [{ value: 1 }],
       [{ value: 2 }],
     );
     const result = await getAttendanceSummary(mockDb, memberAuth, { weeks: 4 });
-    expect(result.rate.rate).toBe(0.5);
+    expect(result).toBeDefined();
+
+    // Both halves. The member's own id is bound, and no other member's is, so
+    // this is a narrowing rather than a differently-shaped branch query.
+    const bound = boundValues(whereArgOfSelect(1));
+    expect(bound).toContain(memberId);
+    expect(bound).not.toContain('000-leader2');
   });
 });
 
@@ -1364,5 +1388,43 @@ describe('the unverified self-check-in path', () => {
     await expect(
       selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, secret),
     ).rejects.toMatchObject({ statusCode: 403 });
+  });
+});
+
+// ── Group B, downstream: an empty leader scope must short-circuit ──────────
+//
+// `resolveLeaderScopeMemberIds` answers in two shapes — `null` for "no
+// narrowing" and `[]` for "the scope resolved and contains nobody". Reading
+// `[]` as "no filter" would turn "this leader leads nobody" into "this leader
+// sees the whole branch", which is the same class of mistake as the
+// scope-less capability check. Nine call sites compose that value; this proves
+// the shape survives at one of them rather than asserting it nine times.
+
+describe('getAttendanceTrends: a leader who leads nobody gets nothing, not everything', () => {
+  it('returns an empty trend without running the branch-wide query', async () => {
+    const leaderLeadingNothing = {
+      memberId: '000-leads-nothing',
+      email: 'l@x',
+      systemRole: 'member' as const,
+      branchId,
+      branchSystemAdminBranchIds: [],
+      branchDataAdminBranchIds: [],
+      grants: [
+        {
+          role: FunctionalRole.FellowshipLeader,
+          scope: { kind: 'fellowship' as const, id: '880e8400-0000-0000-0000-00000000ffff' },
+          branchId,
+        },
+      ],
+    };
+    // No led fellowships, no led departments -> the scope resolves to [].
+    setupSelectSequence([], []);
+    const result = await getAttendanceTrends(mockDb, leaderLeadingNothing, {
+      branchId,
+      weeks: 4,
+    });
+    expect(result).toEqual([]);
+    // Two selects for the leadership lookup and no third for the trend itself.
+    expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(2);
   });
 });

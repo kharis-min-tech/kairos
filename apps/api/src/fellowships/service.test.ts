@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
-import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
+import { boundValues, grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3c: stub the leader-grant sync so service tests don't need to
@@ -123,6 +123,7 @@ import {
   getMeetingAttendance,
   getAttendanceSummary,
   getFellowshipStats,
+  resolveFellowshipRosterAccess,
   createJoinRequest,
   listJoinRequests,
   listMyJoinRequests,
@@ -947,16 +948,158 @@ describe('fellowships: a branch-tier write is checked against the branch it targ
     ).resolves.toBeDefined();
   });
 
-  it('refuses to re-parent a fellowship into a branch the caller does not administer', async () => {
-    // `updateFellowshipSchema` is `createFellowshipSchema.partial()`, so it
-    // carries `branchId` and this endpoint can move a fellowship between
-    // branches. Authority over where it is now says nothing about authority
-    // over where it is going.
-    setupSelect([fellowshipIn(GRANTED_BRANCH)]);
-    setupUpdate([fellowshipIn(FOREIGN_BRANCH)]);
+  // A fellowship cannot change branch at all. Not "needs authority over both
+  // ends" — not possible. A fellowship is a group of people who meet in one
+  // place, so the same fellowship in a different branch names nothing real.
+  //
+  // The request still carries `branchId`, because the update schema is the
+  // create schema partialled and both edit forms send the whole object back.
+  // So these three cases are the whole contract: an identical value passes
+  // through, a different one is refused, and the column is never written.
+  describe('a fellowship cannot be moved between branches', () => {
+    it('refuses a different branchId, whoever is asking', async () => {
+      setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+      setupUpdate([fellowshipIn(FOREIGN_BRANCH)]);
+      await expect(
+        updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, { branchId: FOREIGN_BRANCH }),
+      ).rejects.toThrow('A fellowship cannot be moved to another branch');
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a platform admin too, because this is not a permissions question', async () => {
+      // The one case that proves the rule is structural rather than RBAC: a
+      // system admin can write anything anywhere and still cannot do this.
+      setupSelect([fellowshipIn(HOME_BRANCH)]);
+      setupUpdate([fellowshipIn(FOREIGN_BRANCH)]);
+      await expect(
+        updateFellowship(
+          mockDb,
+          testAuth({ systemRole: 'admin', branchId: HOME_BRANCH }),
+          fellowshipId,
+          { branchId: FOREIGN_BRANCH },
+        ),
+      ).rejects.toThrow('A fellowship cannot be moved to another branch');
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it('lets the current branchId through as a no-op, because both edit forms send it', async () => {
+      setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+      setupUpdate([fellowshipIn(GRANTED_BRANCH)]);
+      await expect(
+        updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, {
+          branchId: GRANTED_BRANCH,
+          fellowshipName: 'Renamed',
+        }),
+      ).resolves.toBeDefined();
+    });
+
+    it('never writes branchId, even when it matches', async () => {
+      // Belt and braces: the check above is the gate, this pins that the
+      // column is stripped from the write regardless, so a future caller that
+      // slips past the gate still cannot move anything.
+      setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+      setupUpdate([fellowshipIn(GRANTED_BRANCH)]);
+      await updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, {
+        branchId: GRANTED_BRANCH,
+        fellowshipName: 'Renamed',
+      });
+      const setArg = (mockDb.update as ReturnType<typeof vi.fn>).mock.results[0]?.value.set.mock
+        .calls[0][0] as Record<string, unknown>;
+      expect(setArg).not.toHaveProperty('branchId');
+      expect(setArg).toHaveProperty('fellowshipName', 'Renamed');
+    });
+  });
+});
+
+// ── Group B: read widening ─────────────────────────────────────────────────
+//
+// `listFellowships` asked "may I read any branch?" and then answered a
+// different question: it dropped the branch filter entirely, so one branch's
+// Data Admin saw every fellowship in the church, and honoured `?branchId=` for
+// a branch they held nothing over. The question a list has to ask is "WHICH
+// branches may I see", and the answer is a set.
+//
+// The set is `branchIdsVisibleFor`, not `branchIdsWithCapability`: this is a
+// directory members browse to find somewhere to join, so a grant has to ADD
+// branches without taking the caller's own away.
+
+/** The condition the Nth `db.select(...)` of a call was handed. */
+function whereArgOfSelect(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
+
+describe('listFellowships: binds a branch set, not every branch', () => {
+  it('binds the granted branch AND the caller\'s own, and nothing else', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(FOREIGN_BRANCH);
+  });
+
+  it('refuses an explicit branchId the caller holds no grant over', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
     await expect(
-      updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, { branchId: FOREIGN_BRANCH }),
-    ).rejects.toThrow('You can only move a fellowship into a branch you administer');
-    expect(mockDb.update).not.toHaveBeenCalled();
+      listFellowships(mockDb, grantElsewhereAuth, {
+        page: 1,
+        limit: 20,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).rejects.toThrow('You can only access fellowships in your branch');
+  });
+
+  it('honours an explicit branchId inside the set', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, grantElsewhereAuth, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('still binds no branch at all for a platform admin', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, adminAuth, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).not.toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+});
+
+describe('fellowship reads scoped to the fellowship\'s own branch', () => {
+  it('resolveFellowshipRosterAccess gives a grant held elsewhere no roster', async () => {
+    // Names, phone numbers and membership status. Scope-less, a grant over one
+    // branch opened every roster in the church.
+    setupSelect([]);
+    await expect(
+      resolveFellowshipRosterAccess(mockDb, grantElsewhereAuth, {
+        id: fellowshipId,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).resolves.toBe('none');
+  });
+
+  it('resolveFellowshipRosterAccess gives the granted branch the full roster', async () => {
+    await expect(
+      resolveFellowshipRosterAccess(mockDb, grantElsewhereAuth, {
+        id: fellowshipId,
+        branchId: GRANTED_BRANCH,
+      }),
+    ).resolves.toBe('full');
+  });
+
+  it('getFellowshipStats refuses a fellowship in the caller\'s own branch', async () => {
+    setupSelect([fellowshipIn(HOME_BRANCH)]);
+    await expect(
+      getFellowshipStats(mockDb, grantElsewhereAuth, fellowshipId),
+    ).rejects.toThrow('Only the fellowship lead/co-lead or branch admin can view this');
   });
 });
