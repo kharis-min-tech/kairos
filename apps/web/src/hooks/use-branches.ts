@@ -14,11 +14,34 @@ import type {
 
 // ── Branch queries ─────────────────────────────────────────
 
+/**
+ * The branches the caller can see: their own, plus every branch they hold a
+ * grant over. For list filters and for looking up a branch's name.
+ */
 export function useBranches() {
   return useQuery({
     queryKey: ['branches'],
     queryFn: async () => {
       const res = await api.branches.list();
+      return res.data!;
+    },
+  });
+}
+
+/**
+ * The branches the caller may write in. For any picker that feeds a create or
+ * an edit.
+ *
+ * The difference from `useBranches` is the caller's own branch, which the
+ * visible list adds for free: a member with no grants browses their own
+ * branch's fellowships, but must not be offered it in a "create a fellowship"
+ * picker and then refused by the server.
+ */
+export function useWritableBranches() {
+  return useQuery({
+    queryKey: ['branches', 'writable'],
+    queryFn: async () => {
+      const res = await api.branches.listWritable();
       return res.data!;
     },
   });

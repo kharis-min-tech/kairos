@@ -227,6 +227,54 @@ describe('DELETE /api/branches/regions/:id', () => {
 
 // ── GET /api/branches ──────────────────────────────────────
 
+describe('GET /api/branches/writable', () => {
+  it('is routed as its own path and not read as a branch id', async () => {
+    // The whole risk of this route. Hono matches in order, so if it were
+    // declared after '/:id' then 'writable' would be taken as a branch id and
+    // the request would 404 or 403 from getBranch instead of listing.
+    mockDb.select.mockReturnValueOnce(chainTo([sampleBranch]));
+
+    const res = await app.request('/api/branches/writable', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.success).toBe(true);
+    expect(body.data).toHaveLength(1);
+  });
+
+  it('returns an empty list for a member who holds no grant, without a query', async () => {
+    const res = await app.request('/api/branches/writable', {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data).toEqual([]);
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  it('lists the branch a grant names for a member whose home branch is elsewhere', async () => {
+    resolveGrantsMock.mockResolvedValueOnce([
+      {
+        role: FunctionalRole.BranchDataAdmin,
+        scope: { kind: 'branch', id: TEST_IDS.branch2Id },
+        branchId: TEST_IDS.branch2Id,
+      },
+    ]);
+    mockDb.select.mockReturnValueOnce(chainTo([sampleBranch]));
+
+    const res = await app.request('/api/branches/writable', {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data).toHaveLength(1);
+  });
+});
+
 describe('GET /api/branches', () => {
   it('should return all branches for admin', async () => {
     mockDb.select.mockReturnValueOnce(chainTo([sampleBranch]));

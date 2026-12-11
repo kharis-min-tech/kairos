@@ -10,7 +10,7 @@ import { useMember, useMemberRoles, useRemoveRole, useDeactivateMember, useAppro
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useMyChildren } from '@/hooks/use-me';
 import { useFellowships, useAddFellowshipMember } from '@/hooks/use-fellowships';
-import { useBranches } from '@/hooks/use-branches';
+import { useWritableBranches } from '@/hooks/use-branches';
 import { Button, CustomSelect, Badge } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
@@ -46,7 +46,7 @@ export default function MemberDetailPage() {
   const [selectedRoleId, setSelectedRoleId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const { data: allRoles } = useAllRoles();
-  const { data: branchesData } = useBranches();
+  const { data: branchesData } = useWritableBranches();
   const { data: currentFellowshipsData, isLoading: currentFellowshipsLoading } = useFellowships(
     member ? { branchId: member.homeBranchId, memberId: member.id, limit: 20 } : undefined
   );

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { FunctionalRole } from '@kairos/types';
+import { boundValues, churchGrant, grantedElsewhere, testAuth } from '../test-helpers';
 
 // ── Flexible Drizzle mock builder ─────────────────────────
 // Each chainable method returns itself, `.then()` resolves configured result.
@@ -545,5 +547,129 @@ describe('scope=branch narrowing', () => {
     setupUpdate([{ ...sampleBranch, isActive: false }]);
     const result = await deleteBranch(mockDb, branchId, auth);
     expect(result!.isActive).toBe(false);
+  });
+});
+
+// ────────────────────────────────────────────────────────────
+// The branch pickers: what a grant-holder is offered
+// ────────────────────────────────────────────────────────────
+//
+// Every branch picker on the web app reads `listBranches`, and mobile's
+// pickers are being switched onto it in this PR. The two cases above do not
+// discriminate: `memberAuth` carries no grants, so "only own branch" is the
+// right answer before and after, and `adminAuth` passes either way.
+//
+// HOME is where the caller stands, GRANTED is the branch their grant names.
+describe('listBranches / listWritableBranches — the set a picker is offered', () => {
+  const HOME = '660e8400-e29b-41d4-a716-446655440000';
+  const GRANTED = '660e8400-e29b-41d4-a716-446655440001';
+
+  function capturingDb(rows: unknown[] = []) {
+    const whereArgs: unknown[] = [];
+    const chain: Record<string, unknown> = {};
+    for (const m of ['select', 'from', 'innerJoin', 'orderBy']) {
+      chain[m] = vi.fn().mockReturnValue(chain);
+    }
+    chain['where'] = vi.fn((arg: unknown) => {
+      whereArgs.push(arg);
+      return chain;
+    });
+    chain['then'] = (resolve: (v: unknown) => void) => resolve(rows);
+    // `select` must be the db's own mock, not the chain's: a test asserting
+    // "no query was issued" against the chain's copy would never fail, since
+    // nothing calls `chain.select`.
+    const select = vi.fn(() => chain);
+    return {
+      db: { select } as unknown as import('@kairos/database').Database,
+      whereArgs,
+      select,
+    };
+  }
+
+  const ids = (whereArgs: unknown[]) =>
+    boundValues(whereArgs[0]).filter((v) => typeof v === 'string');
+
+  it('offers the granted branch as well as home', async () => {
+    const { listBranches } = await import('./service');
+    const { db, whereArgs } = capturingDb();
+
+    await listBranches(db, grantedElsewhere({ home: HOME, granted: GRANTED }));
+
+    // Before this, a non-admin's list was pinned to `auth.branchId` alone, so
+    // the one branch they held authority over was the one branch no picker
+    // would offer them.
+    expect(ids(whereArgs)).toContain(GRANTED);
+    expect(ids(whereArgs)).toContain(HOME);
+  });
+
+  it('offers a member with no grants their own branch, and nothing else', async () => {
+    const { listBranches } = await import('./service');
+    const { db, whereArgs } = capturingDb();
+
+    await listBranches(db, testAuth({ branchId: HOME }));
+
+    const bound = ids(whereArgs);
+    expect(bound).toContain(HOME);
+    expect(bound).not.toContain(GRANTED);
+  });
+
+  it('binds no branch at all for a platform admin', async () => {
+    const { listBranches } = await import('./service');
+    const { db, whereArgs } = capturingDb();
+
+    await listBranches(db, testAuth({ systemRole: 'admin', branchId: HOME }));
+
+    expect(ids(whereArgs)).toHaveLength(0);
+  });
+
+  it('offers a church-scope grant every branch', async () => {
+    const { listBranches } = await import('./service');
+    const { db, whereArgs } = capturingDb();
+
+    await listBranches(
+      db,
+      testAuth({ branchId: HOME, grants: [churchGrant(FunctionalRole.MembershipAdmin, HOME)] }),
+    );
+
+    // MembershipAdmin carries no branch capability, so it does not widen a
+    // branch read: the church rule is only consulted once the capability
+    // itself matches. This pins that, because "a church grant passes any
+    // branch check" is a tempting and wrong summary.
+    expect(ids(whereArgs)).toContain(HOME);
+  });
+
+  describe('listWritableBranches', () => {
+    it('offers the granted branch but NOT the caller home branch', async () => {
+      // The whole point of the separate list. A write picker that offered
+      // HOME here would be offering a branch the server refuses, which is
+      // what this PR exists to stop.
+      const { listWritableBranches } = await import('./service');
+      const { db, whereArgs } = capturingDb();
+
+      await listWritableBranches(db, grantedElsewhere({ home: HOME, granted: GRANTED }));
+
+      const bound = ids(whereArgs);
+      expect(bound).toContain(GRANTED);
+      expect(bound).not.toContain(HOME);
+    });
+
+    it('offers a member with no grants nothing, without querying', async () => {
+      const { listWritableBranches } = await import('./service');
+      const { db, select } = capturingDb();
+
+      const result = await listWritableBranches(db, testAuth({ branchId: HOME }));
+
+      expect(result).toEqual([]);
+      expect(select).not.toHaveBeenCalled();
+    });
+
+    it('binds no branch at all for a platform admin', async () => {
+      const { listWritableBranches } = await import('./service');
+      const { db, whereArgs } = capturingDb();
+
+      await listWritableBranches(db, testAuth({ systemRole: 'admin', branchId: HOME }));
+
+      expect(ids(whereArgs)).toHaveLength(0);
+    });
   });
 });

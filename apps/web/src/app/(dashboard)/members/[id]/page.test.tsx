@@ -47,6 +47,7 @@ vi.mock('@/hooks/use-fellowships', () => ({
 
 vi.mock('@/hooks/use-branches', () => ({
   useBranches: () => ({ data: [] }),
+  useWritableBranches: () => ({ data: [] }),
 }));
 
 // Guardianship: a parent holds no grant at all, so the safeguarding section's

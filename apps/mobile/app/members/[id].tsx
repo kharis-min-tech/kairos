@@ -762,9 +762,9 @@ function RolePickerSheet({
     staleTime: 5 * 60 * 1000,
   });
   const branches = useQuery({
-    queryKey: ['branches', 'listPublic'],
+    queryKey: ['branches', 'writable'],
     enabled: open,
-    queryFn: async () => (await api.branches.listPublic()).data ?? [],
+    queryFn: async () => (await api.branches.listWritable()).data ?? [],
     staleTime: 5 * 60 * 1000,
   });
 

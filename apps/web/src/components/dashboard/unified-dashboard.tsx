@@ -957,7 +957,7 @@ export function UnifiedDashboard({
                       )}
                       
                       {soul.ragReason && (
-                        <div className="mt-2 p-2 bg-muted rounded border-l-2 border-muted-foreground">
+                        <div className="mt-2 p-2 bg-muted rounded">
                           <p className="text-muted-foreground text-xs italic">
                             {soul.ragReason}
                           </p>
@@ -1035,7 +1035,7 @@ export function UnifiedDashboard({
                       </div>
                       
                       {followUp.ragReason && (
-                        <div className="mt-2 p-2 bg-muted rounded border-l-2 border-muted-foreground">
+                        <div className="mt-2 p-2 bg-muted rounded">
                           <p className="text-muted-foreground text-xs italic">
                             {followUp.ragReason}
                           </p>

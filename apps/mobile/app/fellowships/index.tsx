@@ -330,15 +330,6 @@ function TypeChip({
   );
 }
 
-// Preload branches — used by the create form (co-located here so the query
-// warms up before navigation). Also exported so the create page can reuse it.
-export function useBranchOptions() {
-  return useQuery({
-    queryKey: ['branches', 'listPublic'],
-    queryFn: async () => (await api.branches.listPublic()).data ?? [],
-    staleTime: 5 * 60 * 1000,
-  });
-}
 
 function makeStyles(c: ThemeColors) {
   return StyleSheet.create({

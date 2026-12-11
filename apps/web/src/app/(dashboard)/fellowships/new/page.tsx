@@ -8,7 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useCreateFellowship } from '@/hooks/use-fellowships';
 import { useCapabilities } from '@/hooks/use-capabilities';
-import { useBranches } from '@/hooks/use-branches';
+import { useWritableBranches } from '@/hooks/use-branches';
 import { useMembers } from '@/hooks/use-members';
 import { useAuthStore } from '@/lib/auth-store';
 import { AddressAutofillGroup, Button, Input, Label, Card, CardContent, CardHeader, CardTitle, CardDescription, CustomSelect } from '@kairos/ui';
@@ -74,7 +74,7 @@ export default function NewFellowshipPage() {
   }, [user, canCreate, router]);
 
   const createFellowship = useCreateFellowship();
-  const { data: branches, isLoading: branchesLoading } = useBranches();
+  const { data: branches, isLoading: branchesLoading } = useWritableBranches();
 
   const defaultBranchId = !isAdmin ? (user?.homeBranchId ?? '') : '';
 

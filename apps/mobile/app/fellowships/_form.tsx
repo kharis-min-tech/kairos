@@ -102,8 +102,8 @@ export function FellowshipForm({
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const branches = useQuery({
-    queryKey: ['branches', 'listPublic'],
-    queryFn: async () => (await api.branches.listPublic()).data ?? [],
+    queryKey: ['branches', 'writable'],
+    queryFn: async () => (await api.branches.listWritable()).data ?? [],
     staleTime: 5 * 60 * 1000,
   });
 

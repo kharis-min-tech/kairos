@@ -85,8 +85,8 @@ export default function Profile() {
   }
 
   const branches = useQuery({
-    queryKey: ['branches', 'public'],
-    queryFn: async () => (await api.branches.listPublic()).data ?? [],
+    queryKey: ['branches'],
+    queryFn: async () => (await api.branches.list()).data ?? [],
     enabled: !!user,
   });
 

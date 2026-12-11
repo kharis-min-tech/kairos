@@ -430,10 +430,25 @@ export function createApiClient(
     },
 
     branches: {
+      /**
+       * Every active branch, with no grant filtering and no auth. For the two
+       * screens that genuinely precede a session: signup, and
+       * complete-profile. Anywhere inside the app, use `list` or
+       * `listWritable` — a picker fed from here offers branches the server
+       * will refuse.
+       */
       listPublic: () =>
         client.get<ApiResponse<BranchWithRegion[]>>('/api/public/branches'),
+      /** The branches the caller can see: their own, plus any they hold. */
       list: () =>
         client.get<ApiResponse<BranchWithRegion[]>>('/api/branches'),
+      /**
+       * The branches the caller may write in. For any picker that feeds a
+       * create or an edit, so an ungranted member is not offered their own
+       * branch and then refused by the server.
+       */
+      listWritable: () =>
+        client.get<ApiResponse<BranchWithRegion[]>>('/api/branches/writable'),
       get: (id: string) =>
         client.get<ApiResponse<Branch>>(`/api/branches/${encodeURIComponent(id)}`),
       create: (data: CreateBranchRequest) =>
