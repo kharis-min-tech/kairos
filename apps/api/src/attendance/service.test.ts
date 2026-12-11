@@ -1428,3 +1428,212 @@ describe('getAttendanceTrends: a leader who leads nobody gets nothing, not every
     expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(2);
   });
 });
+
+// ── Group D: the "or branch admin" arm on the two group reports ────────────
+//
+// `getDepartmentAttendance` and `getFellowshipAttendance` both read
+// `authHasCapability(auth, 'branch:read')` with NO scope as their "or a branch
+// admin" arm. `enforceBranchScope` runs first and already refuses a group in a
+// branch the caller cannot read, so the arm's only reach is the caller's OWN
+// branch: a grant held somewhere else opened the attendance of a group at home
+// they lead nothing in.
+//
+// That is the ONLY observable case, which is why a single-grant test passes
+// before and after and why these need a caller holding a grant elsewhere.
+
+const AD_GRANTED = otherBranchId;
+
+/** Home branch `branchId`, one grant, over `otherBranchId`. */
+const adGrantElsewhere = {
+  memberId: '000-ad-admin',
+  email: 'ada@test.com',
+  systemRole: 'member' as const,
+  branchId,
+  branchSystemAdminBranchIds: [],
+  branchDataAdminBranchIds: [],
+  grants: [
+    {
+      role: FunctionalRole.BranchDataAdmin,
+      scope: { kind: 'branch' as const, id: AD_GRANTED },
+      branchId: AD_GRANTED,
+    },
+  ],
+};
+
+describe('group reports: a grant elsewhere is not branch authority at home', () => {
+  const NOBODY = '000-not-the-caller';
+
+  const cases: Array<[string, (branch: string) => unknown[], (auth: typeof adGrantElsewhere) => Promise<unknown>]> = [
+    [
+      'getDepartmentAttendance',
+      (branch) => [
+        {
+          id: 'bd-1',
+          branchId: branch,
+          leadMemberId: NOBODY,
+          deputyMemberId: null,
+          isActive: true,
+          departmentName: 'Ushers',
+          branchName: 'B',
+        },
+      ],
+      (auth) => getDepartmentAttendance(mockDb, auth, 'bd-1', { weeks: 4 }),
+    ],
+    [
+      'getFellowshipAttendance',
+      (branch) => [
+        {
+          id: 'f-1',
+          branchId: branch,
+          fellowshipName: 'Youth',
+          leaderId: NOBODY,
+          coLeaderId: null,
+          isActive: true,
+          branchName: 'B',
+        },
+      ],
+      (auth) => getFellowshipAttendance(mockDb, auth, 'f-1', { weeks: 4 }),
+    ],
+  ];
+
+  it.each(cases)(
+    '%s refuses a group in the caller own branch, where the grant does not reach',
+    async (_name, rowIn, run) => {
+      setupSelectSequence(rowIn(branchId), [], []);
+      await expect(run(adGrantElsewhere)).rejects.toThrow(/can view this/);
+    },
+  );
+
+  it.each(cases)('%s allows a group in the branch the grant names', async (_name, rowIn, run) => {
+    // Non-vacuity. Same caller, same group, different branch: without this the
+    // test above would pass against an arm that refused everyone.
+    setupSelectSequence(rowIn(AD_GRANTED), [], []);
+    await run(adGrantElsewhere).catch((e: Error) => {
+      expect(e.message, 'must fail on the mock DB, not on the branch gate').not.toMatch(
+        /can view this/,
+      );
+    });
+  });
+});
+
+// ── getCohortDiff: "must you name a branch" is a question about the SET ────
+
+describe('getCohortDiff: who has to name a branch', () => {
+  const diffQuery = {
+    presentInServiceIds: [],
+    absentFromServiceIds: [],
+    presentMode: 'any' as const,
+    absentMode: 'any' as const,
+  };
+
+  it('requires an explicit branchId from a caller who can reach more than one branch', async () => {
+    setupSelectSequence([], []);
+    await expect(getCohortDiff(mockDb, adGrantElsewhere, diffQuery)).rejects.toThrow(
+      'branchId is required',
+    );
+  });
+
+  it('does not ask a caller who can only reach their own branch', async () => {
+    // A plain member reaches exactly one branch, so there is nothing to pick
+    // between and demanding a choice would be a bug, not a safeguard.
+    setupSelectSequence([], []);
+    await getCohortDiff(mockDb, memberAuth, diffQuery).catch((e: Error) => {
+      expect(e.message).not.toMatch(/branchId is required/);
+    });
+  });
+
+  it('does not ask a branch admin whose only grant is over their own branch', async () => {
+    // THE case this change is observable through, and the reason the fix is
+    // the set rather than the gate. `pastorAuth` holds BranchAdmin over
+    // `branchId`, which is also their home branch, so they reach exactly one
+    // branch and there is nothing to choose between. Scope-less, the old check
+    // was true for them and demanded a `branchId` they had no alternative to.
+    setupSelectSequence([], []);
+    await getCohortDiff(mockDb, pastorAuth, diffQuery).catch((e: Error) => {
+      expect(e.message, 'a single-branch admin has nothing to pick between').not.toMatch(
+        /branchId is required/,
+      );
+    });
+  });
+});
+
+// ── Pinned open on purpose: self check-in crosses branches ─────────────────
+
+describe('self check-in stays open across branches, deliberately', () => {
+  const now = new Date('2026-05-24T09:15:00Z');
+  const QR_SECRET = 'test-self-check-in-qr-secret';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+
+  it('lets a caller holding a grant over ONE branch check in at a THIRD', async () => {
+    // Confirmed by the user: self check-in is open across branches. This
+    // writes exactly one row, the caller's own attendance, for a service they
+    // are standing in front of with its rotating QR code.
+    //
+    // Pinned so a later sweep does not "fix" it. The caller's grant names
+    // `otherBranchId` and the service is in neither that branch nor their
+    // home branch, so the check being scope-less is the only reason this
+    // passes. If someone scopes it, this test says so.
+    const thirdBranch = '660e8400-e29b-41d4-a716-4466554400ff';
+    setupSelectSequence(
+      [
+        {
+          serviceId,
+          serviceDate: new Date('2026-05-24T09:00:00Z'),
+          isActive: true,
+          branchId: thirdBranch,
+          enabled: true,
+          openBefore: 30,
+          closeAfter: 90,
+          lateAfter: 30,
+        },
+      ],
+      [],
+      [],
+    );
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { selfCheckInWithQrToken } = await import('./service');
+    const { token } = await signQrToken(QR_SECRET, serviceId);
+    await selfCheckInWithQrToken(
+      mockDb,
+      adGrantElsewhere,
+      serviceId,
+      token,
+      QR_SECRET,
+    ).catch((e: Error) => {
+      expect(e.message, 'the branch gate must not be what stops this').not.toMatch(
+        /self-check-in at your home branch/,
+      );
+    });
+  });
+
+  it('still refuses a caller with no branch grant anywhere', async () => {
+    // Non-vacuity: the bypass is a grant-holder bypass, not an open door.
+    const thirdBranch = '660e8400-e29b-41d4-a716-4466554400ff';
+    setupSelectSequence(
+      [
+        {
+          serviceId,
+          serviceDate: new Date('2026-05-24T09:00:00Z'),
+          isActive: true,
+          branchId: thirdBranch,
+          enabled: true,
+          openBefore: 30,
+          closeAfter: 90,
+          lateAfter: 30,
+        },
+      ],
+      [],
+      [],
+    );
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { selfCheckInWithQrToken } = await import('./service');
+    const { token } = await signQrToken(QR_SECRET, serviceId);
+    await expect(
+      selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, QR_SECRET),
+    ).rejects.toThrow('You can only self-check-in at your home branch');
+  });
+});

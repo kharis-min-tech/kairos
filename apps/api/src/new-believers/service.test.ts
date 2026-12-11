@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { FunctionalRole } from '@kairos/types';
 
 // ── Flexible Drizzle mock builder ─────────────────────────
 function createChain(result: unknown = []) {
@@ -78,14 +79,22 @@ beforeEach(() => {
 // ── listEnrollments ───────────────────────────────────────
 
 describe('listEnrollments', () => {
-  it('silently scopes non-admin queries to the caller branch (cross-branch request is ignored)', async () => {
-    // The service forces non-admins to `auth.branchId`; the result returns only the caller's rows.
+  it('refuses a non-admin query for a branch they hold nothing over', async () => {
+    // BEHAVIOUR CHANGE, deliberate, and the same one made in
+    // `getHealthSummary`. This used to DISCARD `query.branchId` for every
+    // non-admin and answer with their own branch's rows instead. Two problems
+    // in one line: you were handed a different branch's data than the one you
+    // asked for, with nothing saying so, and a Data Admin granted over
+    // Chatham could never list Chatham because their own request was thrown
+    // away before it was ever checked.
+    //
+    // Named means checked, absent means mine — the house rule from
+    // `forms/service.ts` and `attendance`.
     setupSelectSequence([], [{ total: 0 }]);
-
     const { listEnrollments } = await import('./service');
-    // A leader from `branchId` requesting `otherBranchId` resolves with their own branch's data, not the other branch's.
-    const result = await listEnrollments(mockDb, leaderAuth, { branchId: otherBranchId, page: 1, limit: 20 });
-    expect(result.total).toBe(0);
+    await expect(
+      listEnrollments(mockDb, leaderAuth, { branchId: otherBranchId, page: 1, limit: 20 }),
+    ).rejects.toThrow('You can only access new believers data for your branch');
   });
 
   it('honors sortBy=date-added (default) by ordering on enrolledAt desc', async () => {
@@ -104,20 +113,30 @@ describe('listEnrollments', () => {
     expect(lastOrderByArgs.length).toBe(2);
   });
 
-  it('scopes non-admin sortBy=name requests to the caller branch (no leak via member join)', async () => {
-    // sortBy=name runs the member inner-join — confirm a leader requesting a foreign
-    // branchId still resolves only their own branch's rows even on the join code-path.
+  it('refuses a foreign branch on the name-sort path too, before the join runs', async () => {
+    // The join-driven path has its own query builder, so it gets its own
+    // assertion: the refusal happens before any of it, not inside one branch
+    // of the sort logic.
     setupSelectSequence([], [{ total: 0 }]);
     const { listEnrollments } = await import('./service');
-    const result = await listEnrollments(mockDb, leaderAuth, {
-      branchId: otherBranchId,
-      sortBy: 'name',
-      page: 1,
-      limit: 20,
-    });
-    // Two orderBy columns prove the join-driven name-sort path executed.
+    await expect(
+      listEnrollments(mockDb, leaderAuth, {
+        branchId: otherBranchId,
+        sortBy: 'name',
+        page: 1,
+        limit: 20,
+      }),
+    ).rejects.toThrow('You can only access new believers data for your branch');
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  it('still runs the name-sort join for a branch the caller can reach', async () => {
+    // Non-vacuity for the above: the name-sort path itself still works, so
+    // the refusal is about the branch and not about the sort.
+    setupSelectSequence([], [{ total: 0 }]);
+    const { listEnrollments } = await import('./service');
+    await listEnrollments(mockDb, leaderAuth, { sortBy: 'name', page: 1, limit: 20 });
     expect(lastOrderByArgs.length).toBe(2);
-    expect(result.total).toBe(0);
   });
 
   it('honors sortBy=last-activity by ordering on updatedAt desc', async () => {
@@ -195,7 +214,10 @@ describe('listEnrollments', () => {
     const result = await listEnrollments(mockDb, memberNoBranch, { page: 1, limit: 20 });
     expect(result.total).toBe(0);
     expect(result.data).toEqual([]);
-    // No DB calls — short-circuit before persona ladder
+    // No DB calls — short-circuit before the persona ladder. Kept when branch
+    // resolution changed: with no branch on either side there is nothing to
+    // authorise against, and letting `undefined` through would have had
+    // `enforceBranchScope` compare undefined to undefined and pass.
     expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
   });
 });
@@ -695,18 +717,37 @@ describe('getHealthSummary', () => {
     expect(result.summary.avgAttendanceRate).toBe(0);
   });
 
-  it('silently scopes a leader request that targets a foreign branch (no leak)', async () => {
-    // Service must coerce non-admin/non-pastor queries to auth.branchId before running anything.
-    setupSelectSequence(
-      [],
-      [],
-      [{ staleCount: 0, activeCount: 0 }],
-    );
+  it('refuses a leader request that targets a branch they hold nothing over', async () => {
+    // BEHAVIOUR CHANGE, deliberate. This used to silently coerce the query to
+    // `auth.branchId` and return that branch's figures instead. Not a leak,
+    // but a lie: you asked about Chatham and were handed Bristol's numbers
+    // under Chatham's name, with nothing saying so.
+    //
+    // Every other branch-scoped read in the codebase refuses instead —
+    // `forms/service.ts` `resolveScopedBranchId` and `attendance`'s
+    // `resolveBranchId` both throw — and the sweep's own acceptance check is
+    // that an explicit `?branchId=` the caller cannot reach returns 403. A
+    // report that quietly answers a different question than the one asked is
+    // worse than one that says no.
+    setupSelectSequence([], [], [{ staleCount: 0, activeCount: 0 }]);
 
     const { getHealthSummary } = await import('./service');
-    // Leader of `branchId` requests data for `otherBranchId` — silently scoped to their own.
-    const result = await getHealthSummary(mockDb, leaderAuth, { branchId: otherBranchId });
-    expect(result.summary.activeEnrollments).toBe(0);
+    await expect(
+      getHealthSummary(mockDb, leaderAuth, { branchId: otherBranchId }),
+    ).rejects.toThrow('You can only access new believers data for your branch');
+  });
+
+  it('still answers a leader who names their own branch, and one who names none', async () => {
+    // Non-vacuity for the above: the refusal is about the branch asked for,
+    // not about the caller.
+    setupSelectSequence([], [], [{ staleCount: 0, activeCount: 0 }]);
+    const { getHealthSummary } = await import('./service');
+    await expect(
+      getHealthSummary(mockDb, leaderAuth, { branchId: branchId }),
+    ).resolves.toBeDefined();
+
+    setupSelectSequence([], [], [{ staleCount: 0, activeCount: 0 }]);
+    await expect(getHealthSummary(mockDb, leaderAuth, {})).resolves.toBeDefined();
   });
 
   it('allows an admin to query any branch', async () => {
@@ -802,3 +843,153 @@ describe('removeFromPipeline', () => {
 
 // passthrough to prevent unused var
 void teacherId;
+
+// ── Group D: the whole module was inverted ─────────────────────────────────
+//
+// New believers carried BOTH halves of the bug, which is why it was held back
+// from the read-widening PR and done in one piece here:
+//
+//   `enforceBranchScope` admitted the caller's HOME branch and nothing else,
+//   with no grant awareness at all. Fourteen call sites.
+//
+//   The capability checks beside it were scope-less, so holding `branch:read`
+//   over any branch skipped every persona narrowing in the module.
+//
+// Composed, a Branch Data Admin granted over Chatham read every new believer
+// in BRISTOL, their home branch, and could not reach Chatham's at all.
+//
+// A third branch held by nobody is required: with only HOME and GRANTED the
+// old code reached HOME and the new code reaches GRANTED, and a test that
+// looks at one branch is green either way.
+
+const NB_FOREIGN = '440e8400-0000-0000-0000-00000000000f';
+
+/** Home branch `branchId`; one grant, over `otherBranchId`. */
+const nbGrantElsewhere = {
+  memberId: '000-nb-admin',
+  email: 'nba@test.com',
+  systemRole: 'member' as const,
+  branchId,
+  branchSystemAdminBranchIds: [],
+  branchDataAdminBranchIds: [],
+  grants: [
+    {
+      role: FunctionalRole.BranchDataAdmin,
+      scope: { kind: 'branch' as const, id: otherBranchId },
+      branchId: otherBranchId,
+    },
+  ],
+};
+
+const NB_BRANCH_REFUSAL = /only access new believers data for your branch/;
+
+describe('new believers: a grant reaches the branch it names, and only that', () => {
+  it('enforceBranchScope now admits the granted branch', async () => {
+    // The half that was impossible before: the grant's own branch.
+    setupSelectSequence([], [], [{ staleCount: 0, activeCount: 0 }]);
+    const { getHealthSummary } = await import('./service');
+    await expect(
+      getHealthSummary(mockDb, nbGrantElsewhere, { branchId: otherBranchId }),
+    ).resolves.toBeDefined();
+  });
+
+  it('enforceBranchScope still refuses a branch nobody granted', async () => {
+    setupSelectSequence([], [], [{ staleCount: 0, activeCount: 0 }]);
+    const { getHealthSummary } = await import('./service');
+    await expect(
+      getHealthSummary(mockDb, nbGrantElsewhere, { branchId: NB_FOREIGN }),
+    ).rejects.toThrow(NB_BRANCH_REFUSAL);
+  });
+
+  it('createEnrollment refuses the home branch, where the grant does not reach', async () => {
+    // `enforceAdminOrPastor` is now scoped. Creating an enrolment is a write,
+    // so unlike a read it must NOT fall back to "my own branch is fine".
+    const { createEnrollment } = await import('./service');
+    setupSelectSequence([], [], []);
+    await expect(
+      createEnrollment(mockDb, nbGrantElsewhere, {
+        memberId,
+        branchId,
+        enrolledDate: '2026-01-01',
+      } as never),
+    ).rejects.toThrow('Only admins or pastors can perform this action');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('getEnrollment narrows by persona in the caller home branch', async () => {
+    // Scope-less, the capability check short-circuited the persona test for
+    // every branch, so this enrolment — not theirs, not taught or mentored by
+    // them, in a branch they hold nothing over — used to open.
+    const { getEnrollment } = await import('./service');
+    setupSelectSequence(
+      [
+        {
+          id: enrollmentId,
+          branchId,
+          memberId: '000-somebody-else',
+          teacherId: null,
+          mentorId: null,
+        },
+      ],
+      [],
+      [],
+    );
+    await expect(getEnrollment(mockDb, nbGrantElsewhere, enrollmentId)).rejects.toThrow();
+  });
+
+  it('getEnrollment opens an enrolment in the granted branch', async () => {
+    // Non-vacuity for the case above: same caller, same persona, different
+    // branch. Without this the test above would pass against a module that
+    // refused everyone.
+    const { getEnrollment } = await import('./service');
+    setupSelectSequence(
+      [
+        {
+          id: enrollmentId,
+          branchId: otherBranchId,
+          memberId: '000-somebody-else',
+          teacherId: null,
+          mentorId: null,
+        },
+      ],
+      [],
+      [],
+    );
+    await getEnrollment(mockDb, nbGrantElsewhere, enrollmentId).catch((e: Error) => {
+      expect(e.message, 'must not fail on the branch or persona gate').not.toMatch(
+        /only access new believers|can only|Forbidden/i,
+      );
+    });
+  });
+
+  it('listEnrollments applies persona narrowing where the grant does not reach', async () => {
+    // Asserted RELATIVELY, against the same caller reading the branch their
+    // grant does cover. A magic select-count threshold is not discriminating
+    // here: the short-circuited path also makes two calls.
+    //
+    // Granted branch  → operator, no persona narrowing, fewer lookups.
+    // Home branch     → no grant there, persona narrowing, extra lookups for
+    //                   NB-leader and the teacher role.
+    //
+    // Scope-less, both took the operator path and the counts were equal.
+    const { listEnrollments } = await import('./service');
+
+    setupSelectSequence([], [], [{ value: 0 }]);
+    await listEnrollments(mockDb, nbGrantElsewhere, {
+      page: 1,
+      limit: 20,
+      branchId: otherBranchId,
+    } as never);
+    const asOperator = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length;
+
+    vi.clearAllMocks();
+    setupSelectSequence([], [], [{ value: 0 }]);
+    await listEnrollments(mockDb, nbGrantElsewhere, { page: 1, limit: 20 } as never);
+    const atHome = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length;
+
+    expect(
+      atHome,
+      'the home branch has no grant over it, so persona narrowing must run there and not in the granted branch',
+    ).toBeGreaterThan(asOperator);
+  });
+});

@@ -30,6 +30,13 @@ mediaRouter.post(
     const { purpose } = c.req.valid('json');
 
     if (purpose === 'uniform-outfit') {
+      // Deliberately UNSCOPED. Minting an upload URL is not a branch action:
+      // it returns a one-shot URL keyed to the caller, and the image is inert
+      // until `POST /departments/:id/uniform/outfits` attaches it, which DOES
+      // check `department:write` against that branch department. Scoping here
+      // would need a department id the request does not carry yet.
+      //
+      // Marked for `ANY_SCOPE` when the third argument becomes required.
       const allowed =
         auth.systemRole === 'admin' ||
         authHasCapability(auth, 'department:write');

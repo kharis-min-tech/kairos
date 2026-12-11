@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { grantedElsewhere } from '../test-helpers';
+import { boundValues, grantedElsewhere } from '../test-helpers';
 import type { AuthSecrets } from '../lib/auth-secrets';
 
 const TEST_SECRETS: AuthSecrets = {
@@ -695,8 +695,12 @@ describe('createMember', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
+    // The message changed when the redundant scope-less `branch:read` gate
+    // above the scoped `branch:write` check was deleted. Same 403, same
+    // caller refused, one gate instead of two.
     await expect(createMember(mockDb, createInput, memberAuth))
-      .rejects.toThrow('Only admins and pastors can create members');
+      .rejects.toThrow('You cannot create members in this branch');
+    expect(mockDb.insert).not.toHaveBeenCalled();
   });
 
   it('throws ConflictError for duplicate email', async () => {
@@ -2612,5 +2616,75 @@ describe('enforceMemberAccess: a grant reaches the members of the branches it na
     await expect(getMemberRoles(mockDb, memberId, readerElsewhere)).rejects.toThrow(
       'Member not found',
     );
+  });
+});
+
+// ── Group D: gate scope-lessly, then narrow to the WRONG branch ────────────
+//
+// Three writes shared one shape: check the capability with no scope, then
+// narrow the query to `auth.branchId`. For a caller whose grant is elsewhere
+// that composes into the exact inversion of the rule — a Chatham grant acting
+// on Bristol and powerless on Chatham.
+//
+// These need a THIRD branch held by nobody. With only HOME and GRANTED every
+// case is green before and after, because the old code reached HOME and the
+// new code reaches GRANTED, and a single-branch test only ever looks at one.
+
+const GD_HOME = '220e8400-0000-0000-0000-0000000000d1';
+const GD_GRANTED = '220e8400-0000-0000-0000-0000000000d2';
+const GD_FOREIGN = '220e8400-0000-0000-0000-0000000000d3';
+
+const gdGrantElsewhere = {
+  ...grantedElsewhere({ home: GD_HOME, granted: GD_GRANTED }),
+  memberId: '000-gd-admin',
+};
+const gdNoGrants = {
+  ...gdGrantElsewhere,
+  grants: [] as never[],
+  branchDataAdminBranchIds: [] as string[],
+  branchSystemAdminBranchIds: [] as string[],
+};
+
+/** The branch ids a given select bound, as an array of leaf values. */
+function gdBoundBranchIds(selectIndex = 0): unknown[] {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[selectIndex]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return boundValues(chain?.where.mock.calls[0]?.[0]);
+}
+
+describe('group D: a write narrows to the branches the grant NAMES', () => {
+  // Each of the three is the same assertion against a different export, so
+  // the table IS the list of writes that share the shape. Adding a fourth
+  // without adding a row here shows up in review.
+  const writes: Array<[string, (auth: typeof gdGrantElsewhere) => Promise<unknown>]> = [
+    ['deactivateMember', (auth) => deactivateMember(mockDb, memberId, auth)],
+    ['reactivateMember', (auth) => reactivateMember(mockDb, memberId, auth)],
+    [
+      'setMembershipClassCompleted',
+      (auth) => setMembershipClassCompleted(mockDb, memberId, new Date(), auth),
+    ],
+  ];
+
+  it.each(writes)('%s binds the granted branch and not the home branch', async (_name, run) => {
+    setupSelect([{ id: memberId, isActive: false }]);
+    setupUpdate([{ id: memberId }]);
+    await run(gdGrantElsewhere).catch(() => {
+      // Some of the three throw further down on the partial-mock DB. The
+      // assertion is on the branch ids BOUND, which happens before that.
+    });
+    const bound = gdBoundBranchIds();
+    expect(bound, 'the branch the grant names must be bound').toContain(GD_GRANTED);
+    expect(bound, 'the home branch must NOT be bound — no grant there').not.toContain(GD_HOME);
+    expect(bound).not.toContain(GD_FOREIGN);
+  });
+
+  it.each(writes)('%s refuses a caller with no grants at all', async (_name, run) => {
+    // `branchIdsWithCapability`, not `branchIdsVisibleFor`: the home branch is
+    // not added for free here, so no grant means no member is reachable.
+    setupSelect([{ id: memberId, isActive: false }]);
+    setupUpdate([{ id: memberId }]);
+    await expect(run(gdNoGrants)).rejects.toThrow(/Only branch-tier admins/);
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 });
