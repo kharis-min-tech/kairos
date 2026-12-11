@@ -19,6 +19,7 @@ import {
   reassignSoul,
   bulkReassignSouls,
   exportSoulsToCSV,
+  enforceSoulsExport,
 } from './souls-service';
 import { logFollowUp, getFollowUpHistory } from './follow-ups-service';
 import { convertSoulToMember } from './conversion-service';
@@ -72,11 +73,7 @@ app.get(
  */
 app.get('/export', async (c) => {
   const auth = c.get('auth');
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
-
-  if (!['admin', 'pastor', 'leader'].includes(effectiveRole)) {
-    return c.json({ error: 'Only Admin, Pastor, and Leader can export souls' }, 403);
-  }
+  enforceSoulsExport(auth);
 
   const csv = await exportSoulsToCSV(db, auth);
 
@@ -124,12 +121,6 @@ app.put(
   zValidator('json', reassignSoulSchema),
   async (c) => {
     const auth = c.get('auth');
-    const effectiveRole = auth.activeRole ?? auth.systemRole;
-
-    if (!['admin', 'pastor', 'leader'].includes(effectiveRole)) {
-      return c.json({ error: 'Only Admin, Pastor, and Leader can reassign souls' }, 403);
-    }
-
     const soulId = c.req.param('id');
     const input = c.req.valid('json');
 
@@ -148,12 +139,6 @@ app.post(
   zValidator('json', bulkReassignSoulsSchema),
   async (c) => {
     const auth = c.get('auth');
-    const effectiveRole = auth.activeRole ?? auth.systemRole;
-
-    if (!['admin', 'pastor', 'leader'].includes(effectiveRole)) {
-      return c.json({ error: 'Only Admin, Pastor, and Leader can bulk reassign souls' }, 403);
-    }
-
     const input = c.req.valid('json');
 
     const result = await bulkReassignSouls(db, input, auth);

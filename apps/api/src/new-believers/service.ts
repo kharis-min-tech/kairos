@@ -26,17 +26,36 @@ function enrollmentPortalUrl(enrollmentId: string): string {
 
 // ── Helpers ────────────────────────────────────────────────
 
-function enforceAdminOrPastor(auth: AuthContext) {
-  if (!authHasCapability(auth, 'branch:read')) {
+/**
+ * "May this caller act on this branch's new-believers data at all."
+ *
+ * Takes the target branch, because the answer depends on it. The old version
+ * took none: it asked `authHasCapability(auth, 'branch:read')` with no scope,
+ * so holding the capability over ANY branch answered yes for every branch.
+ * Paired with `enforceBranchScope`, which only admitted the caller's HOME
+ * branch, that composed into the inversion: a grant over Chatham let you
+ * create a Bristol enrolment and refused you a Chatham one.
+ */
+function enforceAdminOrPastor(auth: AuthContext, branchId: string) {
+  if (!authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) {
     throw new ForbiddenError('Only admins or pastors can perform this action');
   }
 }
 
+/**
+ * Grant-aware, which it was not. This runs at fourteen call sites and used to
+ * admit the caller's home branch and nothing else, so a Branch Data Admin
+ * granted over Chatham could not reach Chatham's new believers at all while
+ * the scope-less capability checks below handed them Bristol's.
+ *
+ * Home branch still passes without a grant: these are reads a member of the
+ * branch may make, and each call site applies its own persona narrowing
+ * afterwards. What changes is that a grant now reaches the branch it names.
+ */
 function enforceBranchScope(auth: AuthContext, branchId: string) {
-  if (auth.systemRole === 'admin') return;
-  if (auth.branchId !== branchId) {
-    throw new ForbiddenError('You can only access new believers data for your branch');
-  }
+  if (auth.branchId === branchId) return;
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
+  throw new ForbiddenError('You can only access new believers data for your branch');
 }
 
 async function isNewBelieverTeacher(db: Database, memberId: string, branchId: string): Promise<boolean> {
@@ -136,7 +155,9 @@ export async function getNewBelieverHats(
 }
 
 async function enforceTeacherOrAbove(db: Database, auth: AuthContext, branchId: string) {
-  if (authHasCapability(auth, 'branch:read')) return;
+  // Scoped to the branch being acted on. Scope-less, a grant anywhere made
+  // the holder a "teacher or above" in every branch.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
   const isTeacher = await isNewBelieverTeacher(db, auth.memberId, branchId);
   if (!isTeacher) {
     throw new ForbiddenError('Only New Believers Teachers, pastors, or admins can perform this action');
@@ -227,12 +248,22 @@ export async function listEnrollments(
     limit: number;
   }
 ) {
-  // Resolve branch scope
-  const scopedBranchId = auth.systemRole === 'admin'
-    ? query.branchId
-    : auth.branchId;
-
-  if (scopedBranchId) enforceBranchScope(auth, scopedBranchId);
+  // Resolve branch scope. This DISCARDED `query.branchId` for every non-admin,
+  // so a Branch Data Admin granted over Chatham was silently pinned to their
+  // home branch and could never list the branch they were actually granted.
+  // The capability check below then compounded it by being scope-less.
+  //
+  // Named means checked, absent means mine, same as `forms/service.ts`
+  // `resolveScopedBranchId` and `attendance`'s `resolveBranchId`.
+  const scopedBranchId = query.branchId ?? auth.branchId;
+  // Defensive. A real token always carries a branch, but if neither is present
+  // there is no branch to authorise against, and letting `undefined` flow into
+  // a scope object would make `enforceBranchScope` compare undefined to
+  // undefined and pass. Answer nothing instead.
+  if (!scopedBranchId) {
+    return { data: [], total: 0, page: query.page, limit: query.limit, totalPages: 0 };
+  }
+  enforceBranchScope(auth, scopedBranchId);
 
   // Persona scope on the row set:
   //   admin / pastor → full branch
@@ -240,11 +271,13 @@ export async function listEnrollments(
   //   "New Believers Teacher" named role → full branch (operator)
   //   otherwise → only enrollments where the caller is student / teacher-on-row / mentor-on-row
   const personaConditions: Array<ReturnType<typeof eq> | ReturnType<typeof or>> = [];
-  if (!authHasCapability(auth, 'branch:read')) {
-    if (!scopedBranchId) {
-      // No branch context for a non-admin/non-pastor → return empty rather than leak.
-      return { data: [], total: 0, page: query.page, limit: query.limit, totalPages: 0 };
-    }
+  // Scoped to the branch being listed. Scope-less, a grant over one branch
+  // skipped persona narrowing everywhere, so one branch's Data Admin read
+  // every new believer in the church.
+  // `scopedBranchId` is always set now, so the old "no branch context → return
+  // empty" arm is gone with it: there is no longer a path that reaches here
+  // without a branch.
+  if (!authHasCapability(auth, 'branch:read', { kind: 'branch', id: scopedBranchId })) {
     const [isNbLeader, hasTeacherRole, ledMemberIds] = await Promise.all([
       isNewBelieversDeptLeader(db, auth.memberId, scopedBranchId),
       isNewBelieverTeacher(db, auth.memberId, scopedBranchId),
@@ -389,7 +422,7 @@ export async function getEnrollment(db: Database, auth: AuthContext, enrollmentI
   // if they are: the student on it, the teacher on it, the mentor on it,
   // the NB-dept leader for the branch, or hold the "New Believers Teacher" role.
   // Admin + pastor short-circuit.
-  if (!authHasCapability(auth, 'branch:read')) {
+  if (!authHasCapability(auth, 'branch:read', { kind: 'branch', id: enrollment.branchId })) {
     const isOwn =
       enrollment.memberId === auth.memberId ||
       enrollment.teacherId === auth.memberId ||
@@ -429,8 +462,12 @@ export async function createEnrollment(
   auth: AuthContext,
   data: { memberId: string; branchId: string; teacherId?: string; mentorId?: string; notes?: string }
 ) {
-  enforceAdminOrPastor(auth);
-  enforceBranchScope(auth, data.branchId);
+  // `enforceAdminOrPastor` is now scoped to the target branch, which is
+  // strictly stronger than `enforceBranchScope` (that one also admits a
+  // member's own branch with no grant, which is right for a read and wrong
+  // for creating an enrolment). So the second call was removed rather than
+  // left as a weaker duplicate of the first.
+  enforceAdminOrPastor(auth, data.branchId);
   return createEnrollmentInternal(db, data);
 }
 
@@ -859,8 +896,8 @@ export async function updateSession(
 
   enforceBranchScope(auth, session.branchId);
 
-  // Only the session’s teacher, or admin/pastor, can update
-  if (!authHasCapability(auth, 'branch:read')) {
+  // Only the session's teacher, or an admin/pastor OF THIS BRANCH, can update
+  if (!authHasCapability(auth, 'branch:read', { kind: 'branch', id: session.branchId })) {
     if (!session.teacherId || session.teacherId !== auth.memberId) {
       throw new ForbiddenError('Only the session teacher, a pastor, or admin can update this session');
     }
@@ -1027,14 +1064,11 @@ export async function getHealthSummary(
   auth: AuthContext,
   query: { branchId?: string },
 ): Promise<HealthSummary> {
-  const scopedBranchId =
-    authHasCapability(auth, 'branch:read')
-      ? query.branchId
-      : auth.branchId;
-
-  if (scopedBranchId && !authHasCapability(auth, 'branch:read')) {
-    enforceBranchScope(auth, scopedBranchId);
-  }
+  // A named branch is checked; an absent one means the caller's own. Both
+  // arms used to turn on a scope-less `branch:read`, which meant a grant over
+  // one branch honoured `?branchId=` for any branch in the church.
+  const scopedBranchId = query.branchId ?? auth.branchId;
+  enforceBranchScope(auth, scopedBranchId);
 
   const trendConditions = scopedBranchId
     ? [eq(newBelieverSessions.branchId, scopedBranchId)]
@@ -1197,7 +1231,7 @@ async function enforceMentorFollowupWrite(
   enrollment: { id: string; branchId: string; mentorId: string | null },
 ) {
   enforceBranchScope(auth, enrollment.branchId);
-  if (authHasCapability(auth, 'branch:read')) return;
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: enrollment.branchId })) return;
   if (enrollment.mentorId === auth.memberId) return;
   const [isNbLeader, hasTeacherRole] = await Promise.all([
     isNewBelieversDeptLeader(db, auth.memberId, enrollment.branchId),
@@ -1305,7 +1339,10 @@ export async function deleteMentorFollowup(
   enforceBranchScope(auth, enrollment.branchId);
 
   // Only the author, NB-dept leader, pastor, or admin can soft-delete.
-  if (!authHasCapability(auth, 'branch:read') && row.createdBy !== auth.memberId) {
+  if (
+    !authHasCapability(auth, 'branch:read', { kind: 'branch', id: enrollment.branchId }) &&
+    row.createdBy !== auth.memberId
+  ) {
     const isNbLeader = await isNewBelieversDeptLeader(db, auth.memberId, enrollment.branchId);
     if (!isNbLeader) {
       throw new ForbiddenError('Only the author, NB leader, or pastor/admin can delete this follow-up');

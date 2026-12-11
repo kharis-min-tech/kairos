@@ -301,13 +301,176 @@ export async function updateSoulStatus(
  * Async because the leader-scoped branch queries the DB to resolve the
  * caller's led fellowships and departments.
  */
+/** The fellowships and departments this caller leads or co-leads. */
+export type LedGroups = { fellowshipIds: string[]; departmentIds: string[] };
+
+/**
+ * Lifted out of `buildSoulsScopeFilter` and `listSouls`, which each held a
+ * byte-identical copy, and now also feeds reassignment.
+ */
+export async function ledGroupIds(db: Database, auth: AuthContext): Promise<LedGroups> {
+  const [fellowshipRows, departmentRows] = await Promise.all([
+    db
+      .select({ id: fellowships.id })
+      .from(fellowships)
+      .where(
+        and(
+          eq(fellowships.isActive, true),
+          or(eq(fellowships.leaderId, auth.memberId), eq(fellowships.coLeaderId, auth.memberId))!,
+        ),
+      ),
+    db
+      .select({ id: branchDepartments.id })
+      .from(branchDepartments)
+      .where(
+        and(
+          eq(branchDepartments.isActive, true),
+          or(
+            eq(branchDepartments.leadMemberId, auth.memberId),
+            eq(branchDepartments.deputyMemberId, auth.memberId),
+          )!,
+        ),
+      ),
+  ]);
+  return {
+    fellowshipIds: fellowshipRows.map((r) => r.id),
+    departmentIds: departmentRows.map((r) => r.id),
+  };
+}
+
+export function leadsNothing(led: LedGroups): boolean {
+  return led.fellowshipIds.length === 0 && led.departmentIds.length === 0;
+}
+
+/**
+ * Which of these souls the caller can see, decided by the list's own filter.
+ *
+ * One query for the whole set, so the caller's reach is established without a
+ * second copy of the rule living anywhere. The joins match what
+ * `buildSoulsScopeFilter` assumes.
+ */
+async function reachableSoulIds(
+  db: Database,
+  auth: AuthContext,
+  soulIds: string[],
+): Promise<Set<string>> {
+  if (soulIds.length === 0) return new Set();
+
+  // No filter means a platform admin or a church-scope grant: everything is
+  // reachable, so there is nothing to ask the database.
+  const scopeFilter = await buildSoulsScopeFilter(db, auth);
+  if (!scopeFilter) return new Set(soulIds);
+
+  const rows = await db
+    .select({ id: souls.id })
+    .from(souls)
+    .leftJoin(outreachPrograms, eq(souls.outreachId, outreachPrograms.id))
+    .leftJoin(members, eq(souls.assignedMemberId, members.id))
+    .where(and(inArray(souls.id, soulIds), scopeFilter));
+
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Is this member an active member of one of the groups the caller leads? */
+async function memberIsInLedGroup(
+  db: Database,
+  memberId: string,
+  led: LedGroups,
+): Promise<boolean> {
+  if (led.fellowshipIds.length > 0) {
+    const [row] = await db
+      .select({ id: fellowshipMembers.id })
+      .from(fellowshipMembers)
+      .where(
+        and(
+          eq(fellowshipMembers.memberId, memberId),
+          eq(fellowshipMembers.isActive, true),
+          inArray(fellowshipMembers.fellowshipId, led.fellowshipIds),
+        ),
+      );
+    if (row) return true;
+  }
+  if (led.departmentIds.length > 0) {
+    const [row] = await db
+      .select({ id: departmentMembers.id })
+      .from(departmentMembers)
+      .where(
+        and(
+          eq(departmentMembers.memberId, memberId),
+          eq(departmentMembers.isActive, true),
+          inArray(departmentMembers.branchDepartmentId, led.departmentIds),
+        ),
+      );
+    if (row) return true;
+  }
+  return false;
+}
+
+/**
+ * Reassignment, for a fellowship or department lead rather than branch
+ * leadership (the user's decision, 11/12/2026).
+ *
+ * The bound is the TARGET, not the source. A lead may hand a soul they can
+ * already see to one of their own people, and nowhere else, so the power
+ * cannot be used to move a soul out of anyone's reach — only to spread the
+ * follow-up around the group that is already carrying it. That matches the
+ * standing rule that being assigned a person is what lets you follow them
+ * up: this is how a lead of fifty puts a name in front of someone who can
+ * actually ring it.
+ *
+ * Converting a soul into an attendee record stays with branch leadership,
+ * because it mints a login and skips the signup approval queue.
+ */
+async function enforceGroupLeadReassign(
+  db: Database,
+  auth: AuthContext,
+  soulIds: string[],
+  assignedMemberId: string,
+): Promise<void> {
+  const led = await ledGroupIds(db, auth);
+  if (leadsNothing(led)) {
+    throw new ForbiddenError('You can only reassign souls from a branch you administer');
+  }
+
+  const reachable = await reachableSoulIds(db, auth, soulIds);
+  if (soulIds.some((id) => !reachable.has(id))) {
+    throw new ForbiddenError('You can only reassign souls connected to your own group');
+  }
+
+  if (!(await memberIsInLedGroup(db, assignedMemberId, led))) {
+    throw new ForbiddenError(
+      'You can only assign souls to members of your own fellowship or department',
+    );
+  }
+}
+
+/**
+ * Does this caller administer the branch a soul sits in?
+ *
+ * Souls are an administrative pipeline: a caller holding no grant sees
+ * nothing here except what is assigned to them, so the reach is
+ * `branchIdsWithCapability` and NOT `branchIdsVisibleFor` — standing in a
+ * branch earns you nothing over its souls, and a grant over another branch
+ * does not relocate you.
+ *
+ * `branchId` is nullable because an ad-hoc soul has no outreach programme and
+ * so no programme branch. A null branch is never "reachable": those souls are
+ * held by their assignee.
+ */
+export function reachesSoulBranch(
+  auth: AuthContext,
+  branchId: string | null | undefined,
+): boolean {
+  const reach = branchIdsWithCapability(auth, 'branch:read');
+  return reach === 'all' || (!!branchId && reach.includes(branchId));
+}
+
 export async function buildSoulsScopeFilter(
   db: Database,
   auth: AuthContext,
 ): Promise<SQL | undefined> {
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
 
-  if (effectiveRole === 'admin') return undefined;
+  if (auth.systemRole === 'admin') return undefined;
 
   // The branches the caller is actually granted over, not `auth.branchId`.
   // The scope-less check was true for a grant over any branch and then
@@ -327,35 +490,8 @@ export async function buildSoulsScopeFilter(
   }
 
   if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
-    const ledFellowshipIds = (
-      await db
-        .select({ id: fellowships.id })
-        .from(fellowships)
-        .where(
-          and(
-            eq(fellowships.isActive, true),
-            or(
-              eq(fellowships.leaderId, auth.memberId),
-              eq(fellowships.coLeaderId, auth.memberId),
-            )!,
-          ),
-        )
-    ).map((r) => r.id);
-
-    const ledDepartmentIds = (
-      await db
-        .select({ id: branchDepartments.id })
-        .from(branchDepartments)
-        .where(
-          and(
-            eq(branchDepartments.isActive, true),
-            or(
-              eq(branchDepartments.leadMemberId, auth.memberId),
-              eq(branchDepartments.deputyMemberId, auth.memberId),
-            )!,
-          ),
-        )
-    ).map((r) => r.id);
+    const { fellowshipIds: ledFellowshipIds, departmentIds: ledDepartmentIds } =
+      await ledGroupIds(db, auth);
 
     if (ledFellowshipIds.length === 0 && ledDepartmentIds.length === 0) {
       return eq(souls.assignedMemberId, auth.memberId);
@@ -460,7 +596,6 @@ export async function listSouls(
     branchDepartmentId?: string;
   },
 ) {
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
   const conditions: SQL[] = [];
 
   // The branches this caller is GRANTED branch:read over. Not `auth.branchId`
@@ -471,7 +606,7 @@ export async function listSouls(
 
   // RBAC Phase 4c filtering: admin → no filter (shim); BSA/BDA → branch-wide;
   // fellowship/dept leader → leader-scoped; everyone else → only assigned.
-  if (effectiveRole === 'admin' || branchReach === 'all') {
+  if (auth.systemRole === 'admin' || branchReach === 'all') {
     // no scope filter — a platform admin, or a church-scope grant, sees all
   } else if (readableBranchIds.length > 0) {
     // Branch-tier admins see souls in the branches they are granted over —
@@ -492,35 +627,8 @@ export async function listSouls(
     //   3. The soul's outreach program coordinator is a member of one of MY groups.
     //   4. The soul's outreach program has a participant who is a member of one of MY groups.
     //   5. The outreach program OR the soul itself is directly attributed to one of MY groups.
-    const ledFellowshipIds = (
-      await db
-        .select({ id: fellowships.id })
-        .from(fellowships)
-        .where(
-          and(
-            eq(fellowships.isActive, true),
-            or(
-              eq(fellowships.leaderId, auth.memberId),
-              eq(fellowships.coLeaderId, auth.memberId),
-            )!,
-          ),
-        )
-    ).map((r) => r.id);
-
-    const ledDepartmentIds = (
-      await db
-        .select({ id: branchDepartments.id })
-        .from(branchDepartments)
-        .where(
-          and(
-            eq(branchDepartments.isActive, true),
-            or(
-              eq(branchDepartments.leadMemberId, auth.memberId),
-              eq(branchDepartments.deputyMemberId, auth.memberId),
-            )!,
-          ),
-        )
-    ).map((r) => r.id);
+    const { fellowshipIds: ledFellowshipIds, departmentIds: ledDepartmentIds } =
+      await ledGroupIds(db, auth);
 
     if (ledFellowshipIds.length === 0 && ledDepartmentIds.length === 0) {
       // Leader doesn't lead any group — fall back to own-assigned souls.
@@ -764,7 +872,6 @@ export async function getSoul(
   soulId: string,
   auth: AuthContext,
 ) {
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
   const [soul] = await db
     .select({
       id: souls.id,
@@ -805,29 +912,25 @@ export async function getSoul(
     throw new NotFoundError('Soul not found');
   }
 
-  // Access control
-  if (effectiveRole === 'member' && soul.assignedMemberId !== auth.memberId) {
-    throw new ForbiddenError('You can only access souls assigned to you');
-  }
-
-  // Branch isolation for pastor/leader — they must not see souls outside their branch,
-  // either via the soul's outreach program OR via an assignee from another branch.
-  if (effectiveRole !== 'admin' && authHasAnyCapability(auth, 'branch:read', 'fellowship:read', 'department:read')) {
-    // Need branchIds for both the program and the assignee.
-    const [scope] = await db
-      .select({
-        programBranchId: outreachPrograms.branchId,
-        assigneeBranchId: members.homeBranchId,
-      })
-      .from(souls)
-      .leftJoin(outreachPrograms, eq(souls.outreachId, outreachPrograms.id))
-      .leftJoin(members, eq(souls.assignedMemberId, members.id))
-      .where(eq(souls.id, soulId));
-    const inBranch =
-      scope?.programBranchId === auth.branchId || scope?.assigneeBranchId === auth.branchId;
-    if (!inBranch) {
-      throw new ForbiddenError('You can only access souls from your branch');
-    }
+  // Access control, decided by the SAME filter the list uses, so a soul can
+  // never appear in someone's list and then 403 when they open it.
+  //
+  // What was here did the opposite, twice over:
+  //   - `effectiveRole === 'member'` is true for everyone who is not a
+  //     platform admin, so a Branch Data Admin or a fellowship leader was
+  //     refused every soul not personally assigned to them, while the list
+  //     showed them their whole branch or their whole group.
+  //   - the branch check that followed compared the soul's branch with
+  //     `auth.branchId`, so the one branch a grant-holder was granted over
+  //     was the one branch whose souls they could not open.
+  //
+  // This query carries the same joins the filter assumes, which is why it can
+  // be applied here unchanged.
+  const reachable = await reachableSoulIds(db, auth, [soulId]);
+  if (!reachable.has(soulId)) {
+    throw new ForbiddenError(
+      'You can only access souls assigned to you or in a branch you administer',
+    );
   }
 
   return { ...soul, lastFollowUpDate: toIsoOrNull(soul.lastFollowUpDate) };
@@ -845,7 +948,6 @@ export async function reassignSoul(
   input: { assignedMemberId: string },
   auth: AuthContext,
 ) {
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
   // Get soul with branch info
   const [soul] = await db
     .select({
@@ -863,10 +965,18 @@ export async function reassignSoul(
     throw new NotFoundError('Soul not found');
   }
 
-  // Branch isolation for Pastor/Leader
-  if ((effectiveRole !== 'admin' && authHasAnyCapability(auth, 'branch:read', 'fellowship:read', 'department:read')) && soul.branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only reassign souls from your own branch');
-  }
+  // Two ways to reassign. Branch leadership over the soul's branch may move
+  // it anywhere in that branch; a fellowship or department lead may hand a
+  // soul they can already see to one of their OWN members, and nowhere else.
+  //
+  // Both ends are checked against the branches the caller is GRANTED over,
+  // never the branch they happen to stand in. Note what the old condition did
+  // to a caller with no grants at all: `effectiveRole !== 'admin'` was true
+  // and `authHasAnyCapability` was false, so both checks were skipped
+  // entirely. The router's own gate was what stopped an ordinary member
+  // reassigning any soul in the church, and that gate is replaced by this
+  // one, so the check has to hold on its own now.
+  const branchLed = reachesSoulBranch(auth, soul.branchId);
 
   // Validate new member
   const [newMember] = await db
@@ -878,9 +988,14 @@ export async function reassignSoul(
     throw new ValidationError('New assigned member not found or inactive');
   }
 
-  // For Pastor/Leader, ensure new member is from same branch
-  if ((effectiveRole !== 'admin' && authHasAnyCapability(auth, 'branch:read', 'fellowship:read', 'department:read')) && newMember.homeBranchId !== auth.branchId) {
-    throw new ForbiddenError('You can only assign souls to members from your own branch');
+  if (branchLed) {
+    if (!reachesSoulBranch(auth, newMember.homeBranchId)) {
+      throw new ForbiddenError(
+        'You can only assign souls to members from a branch you administer',
+      );
+    }
+  } else {
+    await enforceGroupLeadReassign(db, auth, [soulId], input.assignedMemberId);
   }
 
   // Update assignment
@@ -962,7 +1077,6 @@ export async function bulkReassignSouls(
   },
   auth: AuthContext,
 ) {
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
   if (!input.soulIds || input.soulIds.length === 0) {
     throw new ValidationError('At least one soul ID is required');
   }
@@ -975,11 +1089,6 @@ export async function bulkReassignSouls(
 
   if (!newMember) {
     throw new ValidationError('New assigned member not found or inactive');
-  }
-
-  // For Pastor/Leader, ensure new member is from same branch
-  if ((effectiveRole !== 'admin' && authHasAnyCapability(auth, 'branch:read', 'fellowship:read', 'department:read')) && newMember.homeBranchId !== auth.branchId) {
-    throw new ForbiddenError('You can only assign souls to members from your own branch');
   }
 
   // Get all souls with branch info
@@ -998,14 +1107,36 @@ export async function bulkReassignSouls(
     throw new NotFoundError('No souls found with provided IDs');
   }
 
-  // Branch isolation check for Pastor/Leader
-  if (effectiveRole !== 'admin' && authHasAnyCapability(auth, 'branch:read', 'fellowship:read', 'department:read')) {
-    const invalidSouls = soulsList.filter(
-      (soul) => soul.branchId !== auth.branchId && soul.assignedMemberBranchId !== auth.branchId
-    );
-    if (invalidSouls.length > 0) {
-      throw new ForbiddenError('You can only reassign souls from your own branch');
+  // Every soul in the batch must be one the caller may move: in a branch they
+  // administer, reached through its programme or its current assignee, or
+  // else connected to a group they lead with the target inside that group.
+  //
+  // One soul outside that set fails the whole call rather than being skipped
+  // silently, which is the existing behaviour and the right one: a bulk
+  // reassign that quietly dropped rows would look like it had worked.
+  const outsideBranchReach = soulsList.filter(
+    (soul) =>
+      !reachesSoulBranch(auth, soul.branchId) &&
+      !reachesSoulBranch(auth, soul.assignedMemberBranchId),
+  );
+
+  if (outsideBranchReach.length === 0) {
+    if (!reachesSoulBranch(auth, newMember.homeBranchId)) {
+      throw new ForbiddenError(
+        'You can only assign souls to members from a branch you administer',
+      );
     }
+  } else {
+    // The group-lead path has to vouch for the WHOLE batch, not just the
+    // souls that fell outside the branch reach: a lead may only ever hand
+    // souls to their own members, so a mixed batch is still bounded by the
+    // target check.
+    await enforceGroupLeadReassign(
+      db,
+      auth,
+      soulsList.map((soul) => soul.id),
+      input.assignedMemberId,
+    );
   }
 
   // Bulk update
@@ -1027,6 +1158,29 @@ export async function bulkReassignSouls(
 /**
  * Export souls to CSV
  */
+/**
+ * Exporting is for leadership of some tier, and the rows are then scoped by
+ * `buildSoulsScopeFilter` to exactly what the caller could already read.
+ *
+ * The capability check here is deliberately UNSCOPED: the question is "are
+ * you any kind of leader", not "over which branch", because the branch answer
+ * is the filter's job. Marked for `ANY_SCOPE` when PR 7 makes the third
+ * argument required.
+ *
+ * It replaces a router check reading
+ *     ['admin', 'pastor', 'leader'].includes(effectiveRole)
+ * which refused everyone but a platform admin, since `effectiveRole` is only
+ * ever 'admin' or 'member'.
+ */
+export function enforceSoulsExport(auth: AuthContext): void {
+  if (
+    auth.systemRole !== 'admin' &&
+    !authHasAnyCapability(auth, 'branch:read', 'fellowship:read', 'department:read')
+  ) {
+    throw new ForbiddenError('Only branch or group leadership can export souls');
+  }
+}
+
 export async function exportSoulsToCSV(
   db: Database,
   auth: AuthContext,

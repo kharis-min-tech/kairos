@@ -30,7 +30,11 @@ import {
 } from '@kairos/types';
 import { NotFoundError, ForbiddenError, ConflictError, ValidationError } from '@kairos/utils';
 import { logger } from '@kairos/utils';
-import { authHasAnyCapability, authHasCapability } from '../lib/grants';
+import {
+  authHasAnyCapability,
+  authHasCapability,
+  branchIdsWithCapability,
+} from '../lib/grants';
 import { resolveLeaderScopeMemberIds } from '../lib/leader-scope';
 import { setMembershipClassCompleted } from '../members/service';
 import { dispatchNotification } from '../notifications/service';
@@ -970,10 +974,17 @@ export async function listEnrollments(
   // A branch leader may see their own people on it and nobody else's, which is
   // what the branch filter below narrows them to.
   if (!isMembershipAdmin(auth)) {
-    if (!authHasCapability(auth, 'branch:write')) {
+    // Scope-less, then narrowed to `auth.branchId`. A leader granted
+    // `branch:write` over Chatham passed the gate and was then shown
+    // BRISTOL's enrolments, their home branch, while Chatham's stayed
+    // invisible. The branches a grant names are the branches it reaches.
+    const writableBranchIds = branchIdsWithCapability(auth, 'branch:write');
+    if (writableBranchIds !== 'all' && writableBranchIds.length === 0) {
       throw new ForbiddenError('You do not have access to this cohort roster');
     }
-    conditions.push(eq(membershipEnrollments.branchId, auth.branchId));
+    if (writableBranchIds !== 'all') {
+      conditions.push(inArray(membershipEnrollments.branchId, writableBranchIds));
+    }
   }
 
   const rows = await db
@@ -1235,8 +1246,14 @@ export async function getEnrollmentDetail(
   // A member may always see their own progress. Everyone else needs to be a
   // membership admin, or a leader over that member's home branch.
   if (enrollment.memberId !== auth.memberId && !isMembershipAdmin(auth)) {
-    const sameBranch = !!enrollment.branchId && enrollment.branchId === auth.branchId;
-    if (!sameBranch || !authHasCapability(auth, 'branch:write')) {
+    // Was `enrollment.branchId === auth.branchId` AND a scope-less
+    // capability check: the home-branch coupling meant a leader granted
+    // `branch:write` over Chatham could open BRISTOL's enrolments and not
+    // Chatham's. One scoped check asks the real question instead.
+    if (
+      !enrollment.branchId ||
+      !authHasCapability(auth, 'branch:write', { kind: 'branch', id: enrollment.branchId })
+    ) {
       throw new ForbiddenError('You do not have access to this enrolment');
     }
   }
