@@ -45,7 +45,6 @@ interface ProgramDetail {
   isCompleted: boolean;
   isOpenToAllBranches?: boolean;
   createdBy?: string;
-  creatorRole?: string;
   participants?: ProgramParticipant[];
   souls?: ProgramSoul[];
   statistics?: {

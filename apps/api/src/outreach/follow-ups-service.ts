@@ -1,7 +1,6 @@
 import { eq, and, desc, count, sql, type SQL } from 'drizzle-orm';
 import { toIsoOrNull } from '../lib/sql-dates';
-import { authHasAnyCapability } from '../lib/grants';
-import { authHasCapability } from '../lib/grants';
+import { reachesSoulBranch } from './souls-service';
 import type { Database } from '@kairos/database';
 import { followUps, souls, members, outreachPrograms } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
@@ -33,7 +32,6 @@ export async function logFollowUp(
   },
   auth: AuthContext,
 ) {
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
 
   // Verify soul exists and get current status
   const [soul] = await db
@@ -49,8 +47,18 @@ export async function logFollowUp(
     throw new NotFoundError('Soul not found');
   }
 
-  // Access control: only assigned member can log follow-ups
-  if (effectiveRole === 'member' && soul.assignedMemberId !== auth.memberId) {
+  // Only the soul's assignee logs follow-ups on it, platform admins aside.
+  //
+  // Deliberately NOT widened to branch leadership, even though reading a
+  // soul's history is. Being assigned the person is what confers the right to
+  // follow them up, not a role (the user's ruling): a Branch Data Admin is an
+  // ops role and should not be recording pastoral contact. Reassign the soul
+  // first, which is the auditable way to change who holds it.
+  //
+  // This is what the code already did. `effectiveRole === 'member'` was true
+  // for every caller who is not a platform admin, so the rule above is stated
+  // here rather than changed.
+  if (auth.systemRole !== 'admin' && soul.assignedMemberId !== auth.memberId) {
     throw new ForbiddenError('You can only log follow-ups for souls assigned to you');
   }
 
@@ -104,7 +112,6 @@ export async function getFollowUpHistory(
     limit: number;
   },
 ) {
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
 
   // Verify soul exists and user has access
   const [soul] = await db
@@ -121,11 +128,17 @@ export async function getFollowUpHistory(
     throw new NotFoundError('Soul not found');
   }
 
-  // Access control
-  // Members can view follow-ups for:
-  // 1. Souls assigned to them
-  // 2. Souls from programs they're participating in (for collaboration)
-  if (effectiveRole === 'member') {
+  // Access control. Three ways in:
+  //   - you administer the soul's branch;
+  //   - the soul is assigned to you;
+  //   - you went out on the programme the soul came from.
+  //
+  // `effectiveRole === 'member'` was true for everyone who is not a platform
+  // admin, so a Branch Data Admin had to be personally assigned a soul to
+  // read its follow-ups, and the branch check that used to follow this block
+  // then compared the soul's branch with the one they stand in rather than
+  // the one they hold.
+  if (!reachesSoulBranch(auth, soul.branchId)) {
     // Check if soul is assigned to them
     const isAssigned = soul.assignedMemberId === auth.memberId;
     
@@ -149,10 +162,6 @@ export async function getFollowUpHistory(
     if (!isAssigned && !isParticipant) {
       throw new ForbiddenError('You can only view follow-ups for souls assigned to you or from programs you participate in');
     }
-  }
-
-  if ((authHasCapability(auth, 'branch:read') || authHasAnyCapability(auth, 'fellowship:read', 'department:read')) && soul.branchId && soul.branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only view follow-ups for souls from your branch');
   }
 
   const offset = (query.page - 1) * query.limit;
