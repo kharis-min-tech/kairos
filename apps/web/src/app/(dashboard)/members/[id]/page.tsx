@@ -11,6 +11,7 @@ import { useCapabilities } from '@/hooks/use-capabilities';
 import { useMyChildren } from '@/hooks/use-me';
 import { useFellowships, useAddFellowshipMember } from '@/hooks/use-fellowships';
 import { useWritableBranches } from '@/hooks/use-branches';
+import { CHURCH_SCOPE_LABEL, roleScopeLabel } from '@kairos/core';
 import { Button, CustomSelect, Badge } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
@@ -47,6 +48,34 @@ export default function MemberDetailPage() {
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const { data: allRoles } = useAllRoles();
   const { data: branchesData } = useWritableBranches();
+
+  // Role assignment is no longer platform-admin only: a Branch System Admin
+  // may assign in the branch they administer, which is what `branch:rbac`
+  // means. This page showed the controls to nobody else, so a branch admin had
+  // to ask head office to make someone an usher.
+  const canManageRoles =
+    isAdmin || caps.has('branch:rbac', { kind: 'branch', id: member?.homeBranchId ?? '' });
+
+  // The branches this caller may actually assign in. `useWritableBranches` is
+  // `branch:write`, which a Branch DATA Admin holds without holding
+  // `branch:rbac`, so offering that list unfiltered would put branches in the
+  // picker that the server refuses. Platform admins hold everything, so the
+  // filter is a no-op for them.
+  const assignableBranches = (branchesData ?? []).filter(
+    (b) => isAdmin || caps.has('branch:rbac', { kind: 'branch', id: b.id }),
+  );
+
+  // A church-scoped role (Safeguarding Head, Membership Admin, Gift Aid
+  // Admin) reaches every branch, so there is no branch to ask for. The picker
+  // used to be mandatory for every role, which meant granting Gift Aid Admin
+  // required naming a branch the grant then ignored: a required question with
+  // no right answer, and an answer that silently did nothing.
+  //
+  // Those three are also head-office only, so a branch administrator is not
+  // offered them at all rather than offered them and refused.
+  const assignableRoles = (allRoles ?? []).filter((r) => isAdmin || r.scopeKind !== 'church');
+  const selectedRole = assignableRoles.find((r) => r.id === selectedRoleId);
+  const selectedRoleIsChurchWide = selectedRole?.scopeKind === 'church';
   const { data: currentFellowshipsData, isLoading: currentFellowshipsLoading } = useFellowships(
     member ? { branchId: member.homeBranchId, memberId: member.id, limit: 20 } : undefined
   );
@@ -427,10 +456,10 @@ export default function MemberDetailPage() {
                   <div>
                     <p className="font-medium">{role.roleName}</p>
                     <p className="text-sm text-muted-foreground">
-                      {role.branchName} &middot; Since {role.assignedDate}
+                      {roleScopeLabel(role)} &middot; Since {role.assignedDate}
                     </p>
                   </div>
-                  {isAdmin && (
+                  {canManageRoles && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -438,7 +467,10 @@ export default function MemberDetailPage() {
                       onClick={async () => {
                         const ok = await confirm({
                           title: `Remove "${role.roleName}"?`,
-                          description: `This will revoke the ${role.roleName} role from ${member.firstName} ${member.lastName} at ${role.branchName}.`,
+                          description:
+                            role.scopeKind === 'church'
+                              ? `This will revoke the ${role.roleName} role from ${member.firstName} ${member.lastName} across the whole church, not just one branch.`
+                              : `This will revoke the ${role.roleName} role from ${member.firstName} ${member.lastName} at ${role.branchName}.`,
                           confirmLabel: 'Remove role',
                           variant: 'destructive',
                         });
@@ -459,7 +491,7 @@ export default function MemberDetailPage() {
               ))}
             </div>
           )}
-          {isAdmin && (
+          {canManageRoles && (
             <div className="mt-4 border-t pt-4">
               <p className="mb-2 text-sm font-medium">Assign Role</p>
               {assignRole.error && (
@@ -472,19 +504,39 @@ export default function MemberDetailPage() {
                   value={selectedRoleId}
                   onValueChange={setSelectedRoleId}
                   placeholder="Select role…"
-                  options={(allRoles ?? []).map((r) => ({ value: r.id, label: r.roleName }))}
+                  options={assignableRoles.map((r) => ({ value: r.id, label: r.roleName }))}
                 />
-                <CustomSelect
-                  value={selectedBranchId}
-                  onValueChange={setSelectedBranchId}
-                  placeholder="Select branch…"
-                  options={(branchesData ?? []).map((b) => ({ value: b.id, label: b.branchName }))}
-                />
+                {selectedRoleIsChurchWide ? (
+                  <div className="flex min-w-[180px] items-center rounded-lg border border-dashed border-muted-foreground/40 px-3 py-2 text-sm text-muted-foreground">
+                    {CHURCH_SCOPE_LABEL}
+                  </div>
+                ) : (
+                  <CustomSelect
+                    value={selectedBranchId}
+                    onValueChange={setSelectedBranchId}
+                    placeholder="Select branch…"
+                    options={assignableBranches.map((b) => ({ value: b.id, label: b.branchName }))}
+                  />
+                )}
                 <button
-                  disabled={!selectedRoleId || !selectedBranchId || assignRole.isPending}
+                  disabled={
+                    !selectedRoleId ||
+                    (!selectedRoleIsChurchWide && !selectedBranchId) ||
+                    assignRole.isPending
+                  }
                   onClick={() => {
                     assignRole.mutate(
-                      { memberId: id, data: { roleId: selectedRoleId, branchId: selectedBranchId } },
+                      {
+                        memberId: id,
+                        data: selectedRoleIsChurchWide
+                          // No branchId at all, rather than the branch left
+                          // over in state. The server files a church row under
+                          // the member's home branch; sending whatever branch
+                          // was last picked would put the filing handle
+                          // somewhere arbitrary.
+                          ? { roleId: selectedRoleId }
+                          : { roleId: selectedRoleId, branchId: selectedBranchId },
+                      },
                       { onSuccess: () => { setSelectedRoleId(''); setSelectedBranchId(''); } }
                     );
                   }}

@@ -603,6 +603,105 @@ describe('GET /api/members/:id/roles', () => {
   });
 });
 
+// ── The roles routes ───────────────────────────────────────
+
+/**
+ * Three of the four roles routes had no router test at all, which is how
+ * `GET /roles` came to be mounted correctly by luck: it is declared above
+ * `/:id` in router.ts, and nothing held that in place.
+ */
+
+describe('GET /api/members/roles', () => {
+  it('returns the catalogue to an admin, and is not captured by /:id', async () => {
+    // "roles" is a valid-looking path segment. If this route were declared
+    // after `/:id`, Hono would route it to the member detail handler with
+    // id="roles", and the picker would get a member-shaped 404 instead of the
+    // catalogue. The assertion that matters is the shape, not the status.
+    mockDb.select.mockReturnValueOnce(
+      chainTo([{ id: TEST_IDS.roleId, roleName: 'Gift Aid Admin', description: null }]),
+    );
+
+    const res = await app.request('/api/members/roles', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data[0].roleName).toBe('Gift Aid Admin');
+    // Derived in the service, so a picker can stop asking for a branch the
+    // grant would ignore.
+    expect(body.data[0].scopeKind).toBe('church');
+  });
+
+  it('returns 403 to a plain member', async () => {
+    const res = await app.request('/api/members/roles', {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('POST /api/members/:id/roles', () => {
+  it('accepts a body with no branchId, for a church-scoped role', async () => {
+    // The schema required `branchId` until church scopes existed. A client
+    // that correctly omits it for Gift Aid Admin got a 400 from Zod before
+    // the service could file the row under the member home branch, so the
+    // only way to grant a church role through the API was to send a branch
+    // the grant then ignored.
+    mockDb.select
+      .mockReturnValueOnce(chainTo([{ id: TEST_IDS.memberId, homeBranchId: TEST_IDS.branchId }]))
+      .mockReturnValueOnce(chainTo([{ id: TEST_IDS.roleId, roleName: 'Gift Aid Admin' }]))
+      .mockReturnValueOnce(chainTo([{ id: TEST_IDS.branchId }]))
+      .mockReturnValueOnce(chainTo([]))
+      // dispatchRoleNotification's role lookup, then whatever the notification
+      // layer reads.
+      .mockReturnValue(chainTo([]));
+    mockDb.insert.mockReturnValue(chainTo([{ id: TEST_IDS.roleId }]));
+
+    const res = await app.request(`/api/members/${TEST_IDS.memberId}/roles`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roleId: TEST_IDS.roleId }),
+    });
+
+    expect(res.status).toBe(201);
+  });
+
+  it('still rejects a malformed branchId rather than ignoring it', async () => {
+    // Optional, not unvalidated.
+    const res = await app.request(`/api/members/${TEST_IDS.memberId}/roles`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roleId: TEST_IDS.roleId, branchId: 'not-a-uuid' }),
+    });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('returns 403 to a plain member', async () => {
+    const res = await app.request(`/api/members/${TEST_IDS.memberId}/roles`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${memberToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roleId: TEST_IDS.roleId, branchId: TEST_IDS.branchId }),
+    });
+
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('DELETE /api/members/:id/roles/:roleAssignmentId', () => {
+  it('returns 403 to a plain member', async () => {
+    const res = await app.request(
+      `/api/members/${TEST_IDS.memberId}/roles/${TEST_IDS.roleId}`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${memberToken}` } },
+    );
+    expect(res.status).toBe(403);
+    // The gate runs before anything is read, so a refused revoke cannot leak
+    // whether the assignment exists.
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+});
+
 // ── POST /api/members/:id/mfa-reset ────────────────────────
 
 /**

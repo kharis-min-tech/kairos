@@ -25,6 +25,13 @@ import type {
   ServiceAttendanceStatus,
 } from './enums';
 
+// `RoleScope` lives in api.ts, which imports from this file. A type-only
+// import is erased at compile time, so the cycle never exists at runtime and
+// the alternative, hand-copying the four scope kinds, is the thing the RBAC
+// notes warn about: `matchesCapability` had three copies before the church
+// scope arrived and two of them were wrong.
+import type { RoleScope } from './api';
+
 // ── Base ───────────────────────────────────────────────────
 
 interface BaseEntity {
@@ -158,7 +165,28 @@ export interface Role extends BaseEntity {
 export interface MemberRole extends BaseEntity {
   memberId: string;
   roleId: string;
+  /**
+   * The branch the row is FILED under, which is not the same thing as the
+   * authority's reach.
+   *
+   * For a branch-scoped grant the two coincide. For a church-scoped grant
+   * (Safeguarding Head, Membership Admin, Gift Aid Admin) this is only a
+   * query handle, "whose grants are in branch B", and the reach is the whole
+   * church. Read `scopeKind` to tell which, and never present this column as
+   * the answer to "where does this role apply?".
+   *
+   * This interface lagged the table for three scopes' worth of migrations,
+   * which is how two UIs came to render `branchName` as the scope of a
+   * church-wide role.
+   */
   branchId: string;
+  scopeKind: RoleScope['kind'];
+  /**
+   * The entity the grant names. `CHURCH_SCOPE_ID` (the nil UUID) when
+   * `scopeKind` is `'church'`: a church scope names no entity, so this is a
+   * sentinel and must never be dereferenced.
+   */
+  scopeId: string;
   assignedDate: string; // ISO date string
   endDate: string | null;
   isActive: boolean;
@@ -168,6 +196,21 @@ export interface MemberRole extends BaseEntity {
 export interface MemberRoleWithDetails extends MemberRole {
   roleName: string;
   branchName: string;
+}
+
+/**
+ * One row of the assignable-roles catalogue (`GET /api/members/roles`).
+ *
+ * `scopeKind` is what lets a client ask the branch question only when the
+ * branch question has an answer. Without it both member-detail screens showed
+ * a mandatory branch picker for a church-wide role, so the admin had to name
+ * a branch that the grant would then ignore.
+ */
+export interface RoleCatalogEntry {
+  id: string;
+  roleName: string;
+  description: string | null;
+  scopeKind: RoleScope['kind'];
 }
 
 // ── Fellowship ─────────────────────────────────────────────

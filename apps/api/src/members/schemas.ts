@@ -35,9 +35,14 @@ export const setMembershipClassSchema = z.object({
   completedAt: z.string().datetime({ offset: true }).nullable(),
 });
 
+// `branchId` is optional at the schema and required by the service for a
+// branch-scoped role. The split is deliberate: whether a branch is needed
+// depends on the role's scope kind, which is only known after the role row is
+// loaded, so Zod cannot decide it. A church-scoped role sent with no branch
+// is valid here and filed under the member's home branch.
 export const assignRoleSchema = z.object({
   roleId: z.string().uuid('Invalid role ID'),
-  branchId: z.string().uuid('Invalid branch ID'),
+  branchId: z.string().uuid('Invalid branch ID').optional(),
   notes: z.string().optional(),
 });
 

@@ -311,7 +311,15 @@ export interface ApproveMemberRequest {
 
 export interface AssignRoleRequest {
   roleId: string;
-  branchId: string;
+  /**
+   * Required for a branch-scoped role, meaningless for a church-scoped one.
+   *
+   * Optional because a church grant has no branch to name: the server files
+   * the row under the member's home branch purely so the column stays NOT
+   * NULL, and the grant's reach is the whole church either way. Send it for a
+   * branch role or the server refuses the assignment.
+   */
+  branchId?: string;
   notes?: string;
 }
 

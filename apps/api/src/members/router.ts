@@ -132,7 +132,14 @@ membersRouter.get('/export', requireCapability('branch:write'), async (c) => {
 
 // ── Roles Catalog ──────────────────────────────────────────
 
-membersRouter.get('/roles', requireRole('admin'), async (c) => {
+// Scope-less on purpose, and one of the few places that is right: this is the
+// static catalogue of role names, with no branch data in it at all. The caller
+// needs it to populate a picker, and which branches they may then assign in is
+// decided by `assignRole`, against the branch the grant names.
+//
+// Marked for the ANY_SCOPE pass, which makes the third argument required so
+// that a deliberately unscoped check reads as one.
+membersRouter.get('/roles', requireCapability('branch:rbac'), async (c) => {
   const allRoles = await listRoles(db);
   return c.json(successResponse(allRoles));
 });
@@ -304,13 +311,20 @@ membersRouter.get('/:id/roles', async (c) => {
   return c.json(successResponse(roles));
 });
 
-membersRouter.post('/:id/roles', requireRole('admin'), zValidator('json', assignRoleSchema), async (c) => {
+// No route-level gate on either of these two. The authority depends on the
+// branch the grant is scoped to, which for an assign is only known after the
+// role row is read (its scope kind decides whether the branch in the body is
+// even used) and for a revoke is only on the assignment row. A closure can see
+// the URL and the body and nothing else, and gating on `auth.branchId` instead
+// is the exact inversion this sweep exists to remove. The check lives in the
+// service, as it does for the guardian routes below.
+membersRouter.post('/:id/roles', zValidator('json', assignRoleSchema), async (c) => {
   const auth = getAuth(c);
   const assignment = await assignRole(db, c.req.param('id'), c.req.valid('json'), auth);
   return c.json(successResponse(assignment), 201);
 });
 
-membersRouter.delete('/:id/roles/:roleAssignmentId', requireRole('admin'), async (c) => {
+membersRouter.delete('/:id/roles/:roleAssignmentId', async (c) => {
   const auth = getAuth(c);
   const result = await removeRole(db, c.req.param('id')!, c.req.param('roleAssignmentId')!, auth);
   return c.json(successResponse(result, 'Role removed'));

@@ -5,12 +5,13 @@ import { members, memberRoles, memberGuardians, roles, branches, fellowshipMembe
 import type { AuthContext } from '@kairos/types';
 import type { SwitchActiveBranchResponse, MemberHealthRecord } from '@kairos/types';
 import { isMinorMember, MINOR_AGE_THRESHOLD, CHURCH_SCOPE_ID, RoleScopeKind } from '@kairos/types';
-import type { Grant } from '@kairos/types';
+import type { Grant, RoleScope } from '@kairos/types';
 import { getActiveBranchId, generateTokenPair, revokeSessions } from '../auth/service';
 import type { AuthSecrets } from '../lib/auth-secrets';
 import { enforceScopeAllows } from '../lib/scope';
 import { memberIdsInGroupsLedBy } from '../lib/leader-scope';
 import {
+  asRoleScopeKind,
   authHasCapability,
   branchIdsWithCapability,
   DB_ROLE_NAME_TO_FUNCTIONAL,
@@ -306,12 +307,97 @@ function applyMinorProtection<T extends Record<string, unknown>>(
   return { ...(redacted as T), isMinor: true, redacted: true };
 }
 
+/**
+ * Who may hand out or take away a role.
+ *
+ * A Branch System Admin administers their branch, and deciding who holds
+ * authority IN that branch is part of administering it. `branch:rbac` is the
+ * capability whose whole purpose is to say so, and BranchAdmin is the only
+ * role that carries it.
+ *
+ * Until this change every roles route was `requireRole('admin')`, so a new
+ * usher at London Central had to be made one by head office. Mobile offered a
+ * branch admin the button anyway and the server refused it, so the affordance
+ * was there and did not work.
+ *
+ * Two things this is NOT:
+ *
+ * - It is not scope-less. The check is against the branch the grant is scoped
+ *   to, so a London admin cannot grant Bristol authority. That is the same
+ *   rule as everywhere else: a grant is effective only where it was granted.
+ * - It does not reach the church-wide roles. Safeguarding Head, Membership
+ *   Admin and Gift Aid Admin are authority over the charity, which no branch
+ *   contains, so no branch administrator can confer them. `branch:rbac` would
+ *   not match a church target anyway (the church contains every branch, not
+ *   the reverse), but a named refusal says why rather than reading as a
+ *   missing grant.
+ */
+function enforceRoleAdmin(
+  auth: AuthContext,
+  scopeKind: RoleScope['kind'],
+  branchId: string,
+): void {
+  if (auth.systemRole === 'admin') return;
+  if (scopeKind === 'church') {
+    throw new ForbiddenError(
+      'A church-wide role covers every branch, so only a church administrator can grant it',
+    );
+  }
+  if (!authHasCapability(auth, 'branch:rbac', { kind: 'branch', id: branchId })) {
+    throw new ForbiddenError('You can only manage roles in a branch you administer');
+  }
+}
+
+/**
+ * The cheap half of `enforceRoleAdmin`, for running before any row is read.
+ *
+ * The precise check needs the role's scope kind and target branch, which are
+ * only known after two reads. Without this a caller with no authority at all
+ * would get "Role not found" for a bad id instead of a refusal, which is the
+ * wrong order: a 403 should not depend on the rest of the request being
+ * well-formed.
+ */
+function enforceHoldsRoleAdminSomewhere(auth: AuthContext): void {
+  const rbacBranchIds = branchIdsWithCapability(auth, 'branch:rbac');
+  if (rbacBranchIds !== 'all' && rbacBranchIds.length === 0) {
+    throw new ForbiddenError('Only branch administrators can manage roles');
+  }
+}
+
+/**
+ * The assignable-roles catalogue, each row carrying the scope shape it takes.
+ *
+ * `scopeKind` is derived, not stored: `roles` is a flat name/description
+ * table and the scope shape lives in the `FunctionalRole` catalogue in
+ * `@kairos/types`. Deriving it here is the same arithmetic `assignRole` does
+ * one function down, so the picker and the writer cannot disagree about which
+ * roles need a branch.
+ *
+ * Without it both member-detail screens showed a mandatory branch picker for
+ * every role, so granting Gift Aid Admin meant naming a branch the grant then
+ * ignored: the admin was asked a question with no answer and told nothing
+ * about what their answer did.
+ */
 export async function listRoles(db: Database) {
-  return db
+  const rows = await db
     .select({ id: roles.id, roleName: roles.roleName, description: roles.description })
     .from(roles)
     .where(eq(roles.isActive, true))
     .orderBy(roles.roleName);
+
+  return rows.map((row) => ({ ...row, scopeKind: scopeKindForRoleName(row.roleName) }));
+}
+
+/**
+ * The scope shape a DB role name takes.
+ *
+ * Unmapped names are operational roles (Worship Lead, Media Team) that carry
+ * no authority at all. They have always been filed as branch rows and stay
+ * that way: a branch is the only sensible place to file "ushers at London".
+ */
+export function scopeKindForRoleName(roleName: string): RoleScope['kind'] {
+  const functionalRole = DB_ROLE_NAME_TO_FUNCTIONAL[roleName];
+  return functionalRole ? RoleScopeKind[functionalRole] : 'branch';
 }
 
 /**
@@ -884,21 +970,34 @@ export async function approveMember(
 export async function assignRole(
   db: Database,
   memberId: string,
-  input: { roleId: string; branchId: string; notes?: string },
+  input: { roleId: string; branchId?: string; notes?: string },
   auth: AuthContext,
 ) {
-  if (auth.systemRole !== 'admin') {
-    throw new ForbiddenError('Only admins can assign roles');
-  }
+  // Refused here if the caller administers no branch at all, and again below
+  // against the branch the grant actually names, once the role row says what
+  // scope it takes.
+  enforceHoldsRoleAdminSomewhere(auth);
 
   // Phase 5 hardening: a system admin who logged in scoped to a single branch
   // (e.g. "Branch System Admin — London") cannot assign roles in a different
   // branch without first switching role. The scope is the load-bearing intent.
-  enforceScopeAllows(auth, 'branch', input.branchId);
+  //
+  // Dormant in practice: nothing mints `auth.scope` since the role switcher
+  // was removed, so `enforceScopeAllows` is a no-op for every real session.
+  // Left in place because it is the correct check if a scoped session ever
+  // returns, and because it still has tests that construct `scope` by hand.
+  //
+  // Runs on `input.branchId` rather than the resolved one. A church grant is
+  // not a branch assignment, so a branch-bound session has nothing to be
+  // out of scope OF, and resolving first would invent a branch target and
+  // then check it: a scoped admin would be refused a church-wide grant on the
+  // strength of where the member happens to live.
+  if (input.branchId) enforceScopeAllows(auth, 'branch', input.branchId);
 
-  // Verify member exists
+  // Verify member exists. `homeBranchId` comes back because a church-scoped
+  // grant needs somewhere to file the row and the caller supplies no branch.
   const [member] = await db
-    .select({ id: members.id })
+    .select({ id: members.id, homeBranchId: members.homeBranchId })
     .from(members)
     .where(and(eq(members.id, memberId), eq(members.isActive, true)));
   if (!member) throw new NotFoundError('Member not found');
@@ -922,8 +1021,7 @@ export async function assignRole(
   // here the day it is added. Unmapped role names (operational roles like
   // "Worship Lead", which carry no authority) keep the branch shape they have
   // always had.
-  const functionalRole = DB_ROLE_NAME_TO_FUNCTIONAL[role.roleName];
-  const scopeKind = functionalRole ? RoleScopeKind[functionalRole] : 'branch';
+  const scopeKind = scopeKindForRoleName(role.roleName);
   if (scopeKind === 'fellowship' || scopeKind === 'department') {
     // Those grants are written through by the fellowship/department services
     // when a leader is set, not assigned by hand here — this endpoint has no
@@ -932,16 +1030,39 @@ export async function assignRole(
       `${role.roleName} is scoped to a ${scopeKind} and is assigned from that ${scopeKind}, not here`,
     );
   }
+  // Which branch does the row get filed under?
+  //
+  // A branch role must say, and is refused if it does not: filing it under the
+  // member's home branch would be a silent guess at the one thing the grant
+  // means, and "I granted Esther Branch Data Admin and it landed on the wrong
+  // branch" is worse than an error message.
+  //
+  // A church role need not, because for it the column is only a query handle
+  // ("whose grants are in branch B") and never the reach. The home branch is
+  // the right handle: it is where the person is, which is what anyone reading
+  // the column by hand is looking for.
+  if (scopeKind === 'branch' && !input.branchId) {
+    throw new ValidationError(`${role.roleName} applies to one branch, so a branch is required`);
+  }
+  const branchId = input.branchId ?? member.homeBranchId;
+  if (!branchId) {
+    // A member with no home branch and a church role: nothing to file under
+    // and the column is NOT NULL, so this would be a 500 three lines down.
+    throw new ValidationError('This member has no home branch, so a role cannot be filed');
+  }
+
+  // The scoped check, now that the target is known. A branch administrator
+  // reaches their own branch and no further, and reaches no church role.
+  enforceRoleAdmin(auth, scopeKind, branchId);
+
   // A church scope names no entity, so it stores the nil-UUID sentinel.
-  // `branchId` stays the caller-supplied branch: on a church grant it is only
-  // a query handle ("whose grants are in branch B"), never the grant's reach.
-  const scopeId = scopeKind === 'church' ? CHURCH_SCOPE_ID : input.branchId;
+  const scopeId = scopeKind === 'church' ? CHURCH_SCOPE_ID : branchId;
 
   // Verify branch exists
   const [branch] = await db
     .select({ id: branches.id })
     .from(branches)
-    .where(and(eq(branches.id, input.branchId), eq(branches.isActive, true)));
+    .where(and(eq(branches.id, branchId), eq(branches.isActive, true)));
   if (!branch) throw new ValidationError('Branch not found or inactive');
 
   // Check for active duplicate. Keyed on the SCOPE, not on branchId: two
@@ -973,7 +1094,7 @@ export async function assignRole(
     .values({
       memberId,
       roleId: input.roleId,
-      branchId: input.branchId,
+      branchId,
       scopeKind,
       scopeId,
       notes: input.notes ?? null,
@@ -984,17 +1105,21 @@ export async function assignRole(
     eventType: NotificationEventType.SecurityRoleGranted,
     memberId,
     roleId: input.roleId,
-    branchId: input.branchId,
+    branchId,
+    scopeKind,
     actorMemberId: auth.memberId,
   });
 
+  // `scopeKind` is on the audit row as well as `branchId`. Without it the
+  // trail cannot distinguish "granted Gift Aid Admin over the whole church"
+  // from "granted it over London", and the branch column reads as the latter.
   await recordAuditEvent(db, {
     actorMemberId: auth.memberId,
     action: AuditAction.RoleGranted,
     outcome: AuditOutcome.Success,
     targetType: 'member_role',
     targetId: assignment?.id,
-    metadata: { recipientMemberId: memberId, roleId: input.roleId, branchId: input.branchId },
+    metadata: { recipientMemberId: memberId, roleId: input.roleId, branchId, scopeKind },
   });
 
   return assignment;
@@ -1006,12 +1131,19 @@ export async function removeRole(
   roleAssignmentId: string,
   auth: AuthContext,
 ) {
-  if (auth.systemRole !== 'admin') {
-    throw new ForbiddenError('Only admins can remove roles');
-  }
+  enforceHoldsRoleAdminSomewhere(auth);
 
   const [assignment] = await db
-    .select({ id: memberRoles.id, memberId: memberRoles.memberId, branchId: memberRoles.branchId })
+    .select({
+      id: memberRoles.id,
+      memberId: memberRoles.memberId,
+      branchId: memberRoles.branchId,
+      // The revoke email says what was taken away, so it needs to know
+      // whether the grant was church-wide. Reading it off the row rather than
+      // re-deriving it from the role name means a row written before the
+      // catalogue changed still describes itself correctly.
+      scopeKind: memberRoles.scopeKind,
+    })
     .from(memberRoles)
     .where(and(eq(memberRoles.id, roleAssignmentId), eq(memberRoles.isActive, true)));
 
@@ -1021,7 +1153,20 @@ export async function removeRole(
   // Phase 5 hardening: same scope intent as assignRole — refuse cross-branch
   // revokes from a scope-bound session. Use the assignment's branchId because
   // the URL does not carry one.
-  enforceScopeAllows(auth, 'branch', assignment.branchId);
+  //
+  // Skipped for a church grant, matching assignRole: a church row's branchId
+  // is the filing handle, not the reach, so refusing on it would let a London
+  // admin revoke a church-wide grant filed in London and refuse the identical
+  // grant filed in Bristol. Dormant either way, since nothing mints
+  // `auth.scope`.
+  if (assignment.scopeKind !== 'church') {
+    enforceScopeAllows(auth, 'branch', assignment.branchId);
+  }
+
+  // Revoking is the same authority as granting, read off the row rather than
+  // the request: a branch administrator may take back what they could have
+  // given, in the branch the grant names, and may not touch a church-wide one.
+  enforceRoleAdmin(auth, asRoleScopeKind(assignment.scopeKind) ?? 'branch', assignment.branchId);
 
   const [updated] = await db
     .update(memberRoles)
@@ -1035,6 +1180,11 @@ export async function removeRole(
       memberId,
       roleId: updated.roleId,
       branchId: assignment.branchId,
+      // Falls back to 'branch' for an unreadable stored value, which is the
+      // behaviour this had before scope kinds existed: name the branch. The
+      // wrong half of the pair to get wrong would be calling a branch grant
+      // church-wide.
+      scopeKind: asRoleScopeKind(assignment.scopeKind) ?? 'branch',
       actorMemberId: auth.memberId,
     });
 
@@ -1044,7 +1194,12 @@ export async function removeRole(
       outcome: AuditOutcome.Success,
       targetType: 'member_role',
       targetId: updated.id,
-      metadata: { recipientMemberId: memberId, roleId: updated.roleId, branchId: assignment.branchId },
+      metadata: {
+        recipientMemberId: memberId,
+        roleId: updated.roleId,
+        branchId: assignment.branchId,
+        scopeKind: assignment.scopeKind,
+      },
     });
   }
 
@@ -1053,18 +1208,32 @@ export async function removeRole(
 
 async function dispatchRoleNotification(
   db: Database,
-  input: { eventType: NotificationEventType; memberId: string; roleId: string; branchId: string; actorMemberId: string },
+  input: {
+    eventType: NotificationEventType;
+    memberId: string;
+    roleId: string;
+    branchId: string;
+    scopeKind: RoleScope['kind'];
+    actorMemberId: string;
+  },
 ) {
   const [role] = await db
     .select({ name: roles.roleName })
     .from(roles)
     .where(eq(roles.id, input.roleId))
     .limit(1);
-  const [branch] = await db
-    .select({ branchName: branches.branchName })
-    .from(branches)
-    .where(eq(branches.id, input.branchId))
-    .limit(1);
+  // Only looked up when the scope label is going to be a branch name. For a
+  // church grant the branch is the filing handle, so naming it in the email
+  // would tell the member the opposite of the truth: "your Gift Aid Admin
+  // role at London Central" when the role covers every branch.
+  const [branch] =
+    input.scopeKind === 'church'
+      ? [undefined]
+      : await db
+          .select({ branchName: branches.branchName })
+          .from(branches)
+          .where(eq(branches.id, input.branchId))
+          .limit(1);
 
   // The actor is deliberately not looked up.
   //
@@ -1086,7 +1255,16 @@ async function dispatchRoleNotification(
     subjectType: 'member_role',
     payload: {
       roleName: role?.name ?? 'Role',
-      scopeLabel: branch?.branchName ?? 'a branch',
+      // The fallback used to be the literal string 'a branch', which was
+      // wrong twice: for a church grant there is no branch, and for a branch
+      // grant whose name failed to load it told the member nothing while
+      // sounding like it had. 'the whole church' is the truth for a church
+      // grant; 'your branch' is the honest vague answer for the other case,
+      // and the portal link is what resolves it either way.
+      scopeLabel:
+        input.scopeKind === 'church'
+          ? 'the whole church'
+          : (branch?.branchName ?? 'your branch'),
       portalUrl: `${process.env['FRONTEND_URL'] ?? 'http://localhost:3002'}/dashboard`,
     },
   });
@@ -1095,6 +1273,12 @@ async function dispatchRoleNotification(
 export async function getMemberRoles(db: Database, memberId: string, auth: AuthContext) {
   await enforceMemberAccess(db, auth, memberId);
 
+  // `scopeKind` and `scopeId` come back so a client can render the scope
+  // honestly. Both member-detail screens rendered `branchName` as the scope of
+  // every role, which for Safeguarding Head, Membership Admin and Gift Aid
+  // Admin said "London Central" about authority covering every branch. The
+  // revoke confirmation said it too, so an admin could read "revoke Gift Aid
+  // Admin at London Central", click it, and take away a church-wide grant.
   return db
     .select({
       id: memberRoles.id,
@@ -1102,6 +1286,8 @@ export async function getMemberRoles(db: Database, memberId: string, auth: AuthC
       roleName: roles.roleName,
       branchId: memberRoles.branchId,
       branchName: branches.branchName,
+      scopeKind: memberRoles.scopeKind,
+      scopeId: memberRoles.scopeId,
       assignedDate: memberRoles.assignedDate,
       endDate: memberRoles.endDate,
       isActive: memberRoles.isActive,
