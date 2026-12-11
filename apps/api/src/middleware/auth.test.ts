@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { SignJWT } from 'jose';
 import { UnauthorizedError, ForbiddenError } from '@kairos/utils';
 import type { AuthContext } from '@kairos/types';
+import { FunctionalRole } from '@kairos/types';
 
 async function signTestJwt(
   payload: Record<string, unknown>,
@@ -19,13 +20,33 @@ async function signTestJwt(
 // Stub the db singleton — middleware/auth.ts imports it for resolveGrants,
 // and the real db.ts module throws at import-time when DATABASE_URL is unset.
 vi.mock('../db', () => ({ db: {} }));
-// Stub the grant resolver — middleware calls it on every request; tests
-// drive the middleware directly and don't need real grant data.
-vi.mock('../lib/grants', () => ({
-  resolveGrants: vi.fn(async () => []),
-  hasCapability: vi.fn(() => false),
-  authHasCapability: vi.fn(() => false),
-}));
+// Stub the grant RESOLVER — middleware calls it on every request and these
+// tests drive the middleware directly, so there is no DB to resolve against.
+//
+// `authHasCapability` is NOT stubbed off. It used to be `vi.fn(() => false)`,
+// which made the capability arm of `requireBranchAdmin` unreachable: every
+// test here drove the legacy branch-id arrays instead, and a test asserting
+// the capability arm REFUSES would have passed whatever the arm did. It now
+// delegates to the real matcher, so the grants in an `AuthContext` fixture
+// mean what they mean everywhere else.
+vi.mock('../lib/grants', async () => {
+  const { matchesCapability } = await import('@kairos/types');
+  return {
+    resolveGrants: vi.fn(async () => []),
+    hasCapability: matchesCapability,
+    authHasCapability: (
+      auth: { grants?: readonly unknown[]; systemRole: 'admin' | 'member' },
+      cap: unknown,
+      scope?: unknown,
+    ) =>
+      (matchesCapability as (...a: unknown[]) => boolean)(
+        auth.grants ?? [],
+        auth.systemRole,
+        cap,
+        scope,
+      ),
+  };
+});
 
 const { authMiddleware, requireBranchAdmin, requireBranchSystemAdmin, requireRole } =
   await import('./auth');
@@ -201,6 +222,53 @@ describe('requireBranchAdmin', () => {
     );
     await requireBranchAdmin('branchId')(ctx, next);
     expect(next).toHaveBeenCalledOnce();
+  });
+
+  // ── The grants arm ──────────────────────────────────────
+  //
+  // Every test above drives the LEGACY `branchSystemAdminBranchIds` /
+  // `branchDataAdminBranchIds` arrays. None drives the capability arm, which
+  // is how that arm stayed scope-less: it read
+  // `authHasCapability(auth, 'branch:read') && auth.branchId === branchId`,
+  // so a grant over branch B admitted the holder to branch A (their home) and
+  // refused them branch B. Both halves below, because the fix inverts both.
+
+  it('allows a grant over the branch in the URL', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(
+      makeAuth({
+        branchId: branchA,
+        grants: [
+          {
+            role: FunctionalRole.BranchDataAdmin,
+            scope: { kind: 'branch', id: branchB },
+            branchId: branchB,
+          },
+        ],
+      }),
+      { id: branchB },
+    );
+    await requireBranchAdmin()(ctx, next);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a grant held elsewhere, even for the caller own home branch', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(
+      makeAuth({
+        branchId: branchA,
+        grants: [
+          {
+            role: FunctionalRole.BranchDataAdmin,
+            scope: { kind: 'branch', id: branchB },
+            branchId: branchB,
+          },
+        ],
+      }),
+      { id: branchA },
+    );
+    await expect(requireBranchAdmin()(ctx, next)).rejects.toThrow(ForbiddenError);
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('tolerates legacy tokens missing the branch-admin arrays', async () => {

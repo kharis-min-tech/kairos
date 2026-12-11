@@ -17,7 +17,7 @@ import {
 import type { AuthContext } from '@kairos/types';
 import { NotFoundError, ForbiddenError, ConflictError, ValidationError } from '@kairos/utils';
 import { createMemberShell } from '../lib/member-shell';
-import { authHasAnyCapability } from '../lib/grants';
+import { authHasAnyCapability, branchIdsVisibleFor } from '../lib/grants';
 import { signQrToken, verifyQrToken } from './self-check-in-qr';
 import {
   resolveLeaderScopeMemberIds,
@@ -83,7 +83,21 @@ async function enforceServiceWriter(
   );
 }
 
-/** Reports are admin|pastor|leader. */
+/**
+ * "Are you any kind of leader at all" — deliberately UNSCOPED, and the only
+ * one in this file that is.
+ *
+ * It takes no branch because it is not deciding which branch you may read;
+ * `resolveBranchId` does that on the way in, and `resolveLeaderScopeMemberIds`
+ * narrows the rows on the way out. Since PR 128 that narrowing is total: a
+ * caller with no grant over the reported branch and no group capability is
+ * narrowed to their own rows, so passing this gate on a grant held elsewhere
+ * reveals nothing about anywhere else.
+ *
+ * Scoping it would need a branch argument at nine call sites to make a
+ * difference that is already made twice. Left as is, on purpose, and marked
+ * for `ANY_SCOPE` when the third argument becomes required.
+ */
 function enforceReportReader(auth: AuthContext) {
   if (authHasCapability(auth, 'branch:read') || authHasAnyCapability(auth, 'fellowship:read', 'department:read')) return;
   throw new ForbiddenError('Only leaders, pastors, and admins can view attendance reports');
@@ -719,8 +733,18 @@ async function performSelfCheckIn(
 
   if (!row || !row.isActive) throw new NotFoundError('Service');
 
-  // Cross-branch attempt: your home branch is your check-in scope. Admin/
-  // pastor bypass the branch match — useful when they're visiting a satellite.
+  // Cross-branch attempt: your home branch is your check-in scope, and a
+  // caller holding `branch:read` ANYWHERE may check in anywhere.
+  //
+  // Deliberately UNSCOPED, confirmed by the user: self check-in stays open
+  // across branches. This writes exactly one row, the caller's own attendance,
+  // for a service they are physically standing in. Someone with branch-tier
+  // authority visiting a satellite should be able to mark themselves present
+  // without an usher. The worst a wrongly-scoped grant buys here is recording
+  // your own attendance at a service you attended.
+  //
+  // Marked for `ANY_SCOPE` when the third argument becomes required. Pinned
+  // by a test so a later sweep does not "fix" it by accident.
   if (row.branchId !== auth.branchId && !authHasCapability(auth, 'branch:read')) {
     throw new ForbiddenError('You can only self-check-in at your home branch');
   }
@@ -1195,7 +1219,12 @@ export async function getCohortDiff(
   // produced the "One or more services are outside the caller branch" bug
   // that the /attendance/reports page hit when the outer filter defaulted
   // to "All branches". Fail loudly instead of falling back.
-  if (authHasCapability(auth, 'branch:read') && !query.branchId) {
+  // The question here is "can this caller reach more than one branch", not
+  // "do they hold the capability anywhere", so the answer is the SET. A Data
+  // Admin over Chatham whose home is Bristol reaches two branches and must
+  // say which; a plain member reaches one and should not be asked.
+  const reachable = branchIdsVisibleFor(auth, 'branch:read');
+  if ((reachable === 'all' || reachable.length > 1) && !query.branchId) {
     throw new ValidationError('branchId is required. Pick a branch to compare cohorts within');
   }
   const branchId = resolveBranchId(auth, query.branchId);
@@ -1527,8 +1556,12 @@ export async function getDepartmentAttendance(
   enforceBranchScope(auth, bd.branchId);
   const isLeadOrDeputy =
     bd.leadMemberId === auth.memberId || bd.deputyMemberId === auth.memberId;
+  // Scoped to THIS department's branch. `enforceBranchScope` above already
+  // refuses a department in a branch the caller cannot read, so what this arm
+  // adds is the caller's OWN branch: scope-less, a grant over somewhere else
+  // opened the attendance of a department at home they lead nothing in.
   if (
-    !authHasCapability(auth, 'branch:read') &&
+    !authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId }) &&
     !isLeadOrDeputy
   ) {
     throw new ForbiddenError('Only the department lead/deputy or branch admin can view this');
@@ -1721,8 +1754,10 @@ export async function getFellowshipAttendance(
   if (!fs.isActive) throw new NotFoundError('Fellowship');
   enforceBranchScope(auth, fs.branchId);
   const isLeadOrCo = fs.leaderId === auth.memberId || fs.coLeaderId === auth.memberId;
+  // Scoped to THIS fellowship's branch — same reasoning as
+  // `getDepartmentAttendance` above.
   if (
-    !authHasCapability(auth, 'branch:read') &&
+    !authHasCapability(auth, 'branch:read', { kind: 'branch', id: fs.branchId }) &&
     !isLeadOrCo
   ) {
     throw new ForbiddenError('Only the fellowship leader or branch admin can view this');
