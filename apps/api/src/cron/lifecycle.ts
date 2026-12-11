@@ -5,6 +5,8 @@ import { logger } from '@kairos/utils';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
+  resolveBranchSystemAdmins,
+  resolveMainPastor,
   resolveSafeguardingLeads,
 } from '../notifications/recipients';
 import { NotificationEventType, MINOR_AGE_THRESHOLD } from '@kairos/types';
@@ -38,15 +40,40 @@ async function loadTransitionedDetails(db: Database, ids: string[]): Promise<Tra
   return rows;
 }
 
+/**
+ * Who hears that a child has turned 16.
+ *
+ * The Branch System Admin, the branch Safeguarding Lead and the branch's Main
+ * Pastor. Deliberately NOT the Branch Data Admin, which this used to include
+ * by way of `resolveBranchAuthority`.
+ *
+ * The message names a child and says to review it with the Safeguarding Lead
+ * if needed. A Data Admin is an ops role: `welfare:read` and
+ * `safeguarding:read` were split out of `branch:write` so that it stops
+ * reading those inboxes, so it was being emailed about a safeguarding
+ * transition it cannot then act on or look up. That also contradicted
+ * docs/auth-and-permissions.md, which lists three readers of a branch's
+ * safeguarding surface and does not include it.
+ *
+ * The Main Pastor is added because they are the third of those three readers
+ * and were the only one not being told. They are resolved by identity out of
+ * `branch_leadership`, not by grant: a Minister holds the same BranchAdmin
+ * grant and nothing distinguishes them in the role catalogue.
+ */
+async function agingOutRecipients(db: Database, branchId: string): Promise<string[]> {
+  const [sysAdmins, sgLeads, pastors] = await Promise.all([
+    resolveBranchSystemAdmins(db, branchId),
+    resolveSafeguardingLeads(db, branchId),
+    resolveMainPastor(db, branchId),
+  ]);
+  return Array.from(new Set([...sysAdmins, ...sgLeads, ...pastors]));
+}
+
 async function dispatchAgingOut(db: Database, transitioned: string[]) {
   if (transitioned.length === 0) return;
   const rows = await loadTransitionedDetails(db, transitioned);
   for (const row of rows) {
-    const [branchAuth, sgLeads] = await Promise.all([
-      resolveBranchAuthority(db, row.branchId),
-      resolveSafeguardingLeads(db, row.branchId),
-    ]);
-    const recipients = Array.from(new Set([...branchAuth, ...sgLeads]));
+    const recipients = await agingOutRecipients(db, row.branchId);
     await dispatchNotification(db, {
       eventType: NotificationEventType.LifecycleChildAgedOut,
       recipientMemberIds: recipients,

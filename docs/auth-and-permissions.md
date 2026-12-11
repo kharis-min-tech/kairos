@@ -67,6 +67,8 @@ Grants are translated into **capabilities** at request time. The full catalogue 
 
 There is no `members:write`: member records are branch data and are gated by `branch:write`. `welfare:read` was split out of `branch:write` so a `BranchDataAdmin` stops reading the safeguarding and welfare inboxes it has no pastoral standing for; note that `SafeguardingLead` deliberately does **not** carry `welfare:read`, and `BranchAdmin` deliberately does **not** carry `safeguarding:read`.
 
+**A notification must not reach past the capability.** The aged-out-child alert emailed every `BranchDataAdmin`, by way of `resolveBranchAuthority`, a message naming a child and saying to review it with the Safeguarding Lead. That is the one role the split above deliberately took `safeguarding:read` away from, so the recipient could not then open the case. The alert now goes to the `Branch System Admin`, the branch `Safeguarding Lead` and the branch's Main Pastor, which is the same three readers this section names. When adding a notification to a safeguarding or welfare event, resolve its recipients from the capability, not from `resolveBranchAuthority`, which unions the Data Admin in on purpose for branch administration.
+
 ### One matcher
 
 `matchesCapability` in `packages/types/src/rbac.ts` is the single implementation. The API's `hasCapability`, `useCapabilities().has` on web, and its mobile twin all delegate to it. It was hand-copied into three places until the church scope arrived; do not reintroduce a copy.

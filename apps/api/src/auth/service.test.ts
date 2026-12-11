@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SignJWT, jwtVerify } from 'jose';
-import { hashPassword } from '@kairos/utils';
+import { hashPassword, logger } from '@kairos/utils';
 import type { AuthSecrets } from '../lib/auth-secrets';
 
 // `isMailerLive()` reads the AWS creds off the environment, which vitest never
@@ -589,14 +589,28 @@ describe('forgotPassword', () => {
 });
 
 describe('resetPassword', () => {
-  it('should update password hash', async () => {
+  /**
+   * This test used to build its own select chain with `mockSelect
+   * .mockReturnValue(...)`, which made EVERY select in the call return the
+   * same `{ from: { where: { limit } } }` shape. `resetPassword` dispatches a
+   * `security.password_changed` notification, and `loadPreferences` ends its
+   * query at `.where(...)` with no `.limit`, so it awaited a plain object and
+   * threw `rows.map is not a function` inside the dispatcher.
+   *
+   * The dispatcher catches and logs, so the test passed. It passed for every
+   * value the notification path could have had, which is the actual defect:
+   * while the mock was wrong this suite could not see a dispatch regression,
+   * and the failure was sitting in the passing log the whole time.
+   *
+   * `setupSelectChain` gives later selects a thenable, and the assertion below
+   * is the one that keeps it honest.
+   */
+  it('should update password hash, and tell the member', async () => {
     const { resetPassword } = await import('./service');
+    const dispatchFailures = vi.spyOn(logger, 'error');
 
-    mockSelect.mockReturnValue({ from: mockFrom });
-    mockFrom.mockReturnValue({ where: mockWhere });
-    mockWhere.mockReturnValue({ limit: mockLimit });
     const realTokenHash = await hashPassword(baseMember.id);
-    mockLimit.mockResolvedValue([{
+    setupSelectChain([{
       id: baseMember.id,
       passwordResetToken: realTokenHash,
       passwordResetExpiry: new Date(Date.now() + 3_600_000).toISOString(),
@@ -607,6 +621,11 @@ describe('resetPassword', () => {
     await expect(resetPassword(mockDb, baseMember.id, 'NewPassword123!'))
       .resolves.toBeUndefined();
     expect(mockUpdate).toHaveBeenCalled();
+    expect(dispatchFailures).not.toHaveBeenCalledWith(
+      'notification: dispatch failed',
+      expect.anything(),
+    );
+    dispatchFailures.mockRestore();
   });
 
   it('should throw UnauthorizedError for invalid token', async () => {
