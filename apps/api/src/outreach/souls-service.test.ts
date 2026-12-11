@@ -704,14 +704,17 @@ describe('Souls Service', () => {
             })),
           };
         }
-        // second select: the scope query
+        // Second select: the reachability probe, which selects `{ id }` and
+        // returns the souls the caller may see. This mock used to return
+        // `{ programBranchId, assigneeBranchId }` — the shape of a
+        // hand-rolled branch comparison that no longer exists — and passed
+        // only because the old code checked the row for truthiness rather
+        // than reading anything off it.
         return {
           from: vi.fn(() => ({
             leftJoin: vi.fn(() => ({
               leftJoin: vi.fn(() => ({
-                where: vi.fn().mockResolvedValue([
-                  { programBranchId: TEST_IDS.branchId, assigneeBranchId: null },
-                ]),
+                where: vi.fn().mockResolvedValue([{ id: 'soul-1' }]),
               })),
             })),
           })),

@@ -301,6 +301,149 @@ export async function updateSoulStatus(
  * Async because the leader-scoped branch queries the DB to resolve the
  * caller's led fellowships and departments.
  */
+/** The fellowships and departments this caller leads or co-leads. */
+export type LedGroups = { fellowshipIds: string[]; departmentIds: string[] };
+
+/**
+ * Lifted out of `buildSoulsScopeFilter` and `listSouls`, which each held a
+ * byte-identical copy, and now also feeds reassignment.
+ */
+export async function ledGroupIds(db: Database, auth: AuthContext): Promise<LedGroups> {
+  const [fellowshipRows, departmentRows] = await Promise.all([
+    db
+      .select({ id: fellowships.id })
+      .from(fellowships)
+      .where(
+        and(
+          eq(fellowships.isActive, true),
+          or(eq(fellowships.leaderId, auth.memberId), eq(fellowships.coLeaderId, auth.memberId))!,
+        ),
+      ),
+    db
+      .select({ id: branchDepartments.id })
+      .from(branchDepartments)
+      .where(
+        and(
+          eq(branchDepartments.isActive, true),
+          or(
+            eq(branchDepartments.leadMemberId, auth.memberId),
+            eq(branchDepartments.deputyMemberId, auth.memberId),
+          )!,
+        ),
+      ),
+  ]);
+  return {
+    fellowshipIds: fellowshipRows.map((r) => r.id),
+    departmentIds: departmentRows.map((r) => r.id),
+  };
+}
+
+export function leadsNothing(led: LedGroups): boolean {
+  return led.fellowshipIds.length === 0 && led.departmentIds.length === 0;
+}
+
+/**
+ * Which of these souls the caller can see, decided by the list's own filter.
+ *
+ * One query for the whole set, so the caller's reach is established without a
+ * second copy of the rule living anywhere. The joins match what
+ * `buildSoulsScopeFilter` assumes.
+ */
+async function reachableSoulIds(
+  db: Database,
+  auth: AuthContext,
+  soulIds: string[],
+): Promise<Set<string>> {
+  if (soulIds.length === 0) return new Set();
+
+  // No filter means a platform admin or a church-scope grant: everything is
+  // reachable, so there is nothing to ask the database.
+  const scopeFilter = await buildSoulsScopeFilter(db, auth);
+  if (!scopeFilter) return new Set(soulIds);
+
+  const rows = await db
+    .select({ id: souls.id })
+    .from(souls)
+    .leftJoin(outreachPrograms, eq(souls.outreachId, outreachPrograms.id))
+    .leftJoin(members, eq(souls.assignedMemberId, members.id))
+    .where(and(inArray(souls.id, soulIds), scopeFilter));
+
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Is this member an active member of one of the groups the caller leads? */
+async function memberIsInLedGroup(
+  db: Database,
+  memberId: string,
+  led: LedGroups,
+): Promise<boolean> {
+  if (led.fellowshipIds.length > 0) {
+    const [row] = await db
+      .select({ id: fellowshipMembers.id })
+      .from(fellowshipMembers)
+      .where(
+        and(
+          eq(fellowshipMembers.memberId, memberId),
+          eq(fellowshipMembers.isActive, true),
+          inArray(fellowshipMembers.fellowshipId, led.fellowshipIds),
+        ),
+      );
+    if (row) return true;
+  }
+  if (led.departmentIds.length > 0) {
+    const [row] = await db
+      .select({ id: departmentMembers.id })
+      .from(departmentMembers)
+      .where(
+        and(
+          eq(departmentMembers.memberId, memberId),
+          eq(departmentMembers.isActive, true),
+          inArray(departmentMembers.branchDepartmentId, led.departmentIds),
+        ),
+      );
+    if (row) return true;
+  }
+  return false;
+}
+
+/**
+ * Reassignment, for a fellowship or department lead rather than branch
+ * leadership (the user's decision, 11/12/2026).
+ *
+ * The bound is the TARGET, not the source. A lead may hand a soul they can
+ * already see to one of their own people, and nowhere else, so the power
+ * cannot be used to move a soul out of anyone's reach — only to spread the
+ * follow-up around the group that is already carrying it. That matches the
+ * standing rule that being assigned a person is what lets you follow them
+ * up: this is how a lead of fifty puts a name in front of someone who can
+ * actually ring it.
+ *
+ * Converting a soul into an attendee record stays with branch leadership,
+ * because it mints a login and skips the signup approval queue.
+ */
+async function enforceGroupLeadReassign(
+  db: Database,
+  auth: AuthContext,
+  soulIds: string[],
+  assignedMemberId: string,
+): Promise<void> {
+  const led = await ledGroupIds(db, auth);
+  if (leadsNothing(led)) {
+    throw new ForbiddenError('You can only reassign souls from a branch you administer');
+  }
+
+  const reachable = await reachableSoulIds(db, auth, soulIds);
+  if (soulIds.some((id) => !reachable.has(id))) {
+    throw new ForbiddenError('You can only reassign souls connected to your own group');
+  }
+
+  if (!(await memberIsInLedGroup(db, assignedMemberId, led))) {
+    throw new ForbiddenError(
+      'You can only assign souls to members of your own fellowship or department',
+    );
+  }
+}
+
 /**
  * Does this caller administer the branch a soul sits in?
  *
@@ -347,35 +490,8 @@ export async function buildSoulsScopeFilter(
   }
 
   if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
-    const ledFellowshipIds = (
-      await db
-        .select({ id: fellowships.id })
-        .from(fellowships)
-        .where(
-          and(
-            eq(fellowships.isActive, true),
-            or(
-              eq(fellowships.leaderId, auth.memberId),
-              eq(fellowships.coLeaderId, auth.memberId),
-            )!,
-          ),
-        )
-    ).map((r) => r.id);
-
-    const ledDepartmentIds = (
-      await db
-        .select({ id: branchDepartments.id })
-        .from(branchDepartments)
-        .where(
-          and(
-            eq(branchDepartments.isActive, true),
-            or(
-              eq(branchDepartments.leadMemberId, auth.memberId),
-              eq(branchDepartments.deputyMemberId, auth.memberId),
-            )!,
-          ),
-        )
-    ).map((r) => r.id);
+    const { fellowshipIds: ledFellowshipIds, departmentIds: ledDepartmentIds } =
+      await ledGroupIds(db, auth);
 
     if (ledFellowshipIds.length === 0 && ledDepartmentIds.length === 0) {
       return eq(souls.assignedMemberId, auth.memberId);
@@ -511,35 +627,8 @@ export async function listSouls(
     //   3. The soul's outreach program coordinator is a member of one of MY groups.
     //   4. The soul's outreach program has a participant who is a member of one of MY groups.
     //   5. The outreach program OR the soul itself is directly attributed to one of MY groups.
-    const ledFellowshipIds = (
-      await db
-        .select({ id: fellowships.id })
-        .from(fellowships)
-        .where(
-          and(
-            eq(fellowships.isActive, true),
-            or(
-              eq(fellowships.leaderId, auth.memberId),
-              eq(fellowships.coLeaderId, auth.memberId),
-            )!,
-          ),
-        )
-    ).map((r) => r.id);
-
-    const ledDepartmentIds = (
-      await db
-        .select({ id: branchDepartments.id })
-        .from(branchDepartments)
-        .where(
-          and(
-            eq(branchDepartments.isActive, true),
-            or(
-              eq(branchDepartments.leadMemberId, auth.memberId),
-              eq(branchDepartments.deputyMemberId, auth.memberId),
-            )!,
-          ),
-        )
-    ).map((r) => r.id);
+    const { fellowshipIds: ledFellowshipIds, departmentIds: ledDepartmentIds } =
+      await ledGroupIds(db, auth);
 
     if (ledFellowshipIds.length === 0 && ledDepartmentIds.length === 0) {
       // Leader doesn't lead any group — fall back to own-assigned souls.
@@ -837,19 +926,11 @@ export async function getSoul(
   //
   // This query carries the same joins the filter assumes, which is why it can
   // be applied here unchanged.
-  const scopeFilter = await buildSoulsScopeFilter(db, auth);
-  if (scopeFilter) {
-    const [reachable] = await db
-      .select({ id: souls.id })
-      .from(souls)
-      .leftJoin(outreachPrograms, eq(souls.outreachId, outreachPrograms.id))
-      .leftJoin(members, eq(souls.assignedMemberId, members.id))
-      .where(and(eq(souls.id, soulId), scopeFilter));
-    if (!reachable) {
-      throw new ForbiddenError(
-        'You can only access souls assigned to you or in a branch you administer',
-      );
-    }
+  const reachable = await reachableSoulIds(db, auth, [soulId]);
+  if (!reachable.has(soulId)) {
+    throw new ForbiddenError(
+      'You can only access souls assigned to you or in a branch you administer',
+    );
   }
 
   return { ...soul, lastFollowUpDate: toIsoOrNull(soul.lastFollowUpDate) };
@@ -884,19 +965,18 @@ export async function reassignSoul(
     throw new NotFoundError('Soul not found');
   }
 
-  // Reassignment moves somebody else's workload, so it is branch
-  // administration and both ends are checked against the branches the caller
-  // is GRANTED over, not the branch they stand in.
+  // Two ways to reassign. Branch leadership over the soul's branch may move
+  // it anywhere in that branch; a fellowship or department lead may hand a
+  // soul they can already see to one of their OWN members, and nowhere else.
   //
-  // Note what the old condition did to a caller with no grants at all:
-  // `effectiveRole !== 'admin'` was true and `authHasAnyCapability` was
-  // false, so both checks were skipped entirely. The router's own gate was
-  // what stopped an ordinary member reassigning any soul in the church, and
-  // that gate is being replaced by this one, so the check has to hold on its
-  // own now.
-  if (!reachesSoulBranch(auth, soul.branchId)) {
-    throw new ForbiddenError('You can only reassign souls from a branch you administer');
-  }
+  // Both ends are checked against the branches the caller is GRANTED over,
+  // never the branch they happen to stand in. Note what the old condition did
+  // to a caller with no grants at all: `effectiveRole !== 'admin'` was true
+  // and `authHasAnyCapability` was false, so both checks were skipped
+  // entirely. The router's own gate was what stopped an ordinary member
+  // reassigning any soul in the church, and that gate is replaced by this
+  // one, so the check has to hold on its own now.
+  const branchLed = reachesSoulBranch(auth, soul.branchId);
 
   // Validate new member
   const [newMember] = await db
@@ -908,10 +988,14 @@ export async function reassignSoul(
     throw new ValidationError('New assigned member not found or inactive');
   }
 
-  if (!reachesSoulBranch(auth, newMember.homeBranchId)) {
-    throw new ForbiddenError(
-      'You can only assign souls to members from a branch you administer',
-    );
+  if (branchLed) {
+    if (!reachesSoulBranch(auth, newMember.homeBranchId)) {
+      throw new ForbiddenError(
+        'You can only assign souls to members from a branch you administer',
+      );
+    }
+  } else {
+    await enforceGroupLeadReassign(db, auth, [soulId], input.assignedMemberId);
   }
 
   // Update assignment
@@ -1007,12 +1091,6 @@ export async function bulkReassignSouls(
     throw new ValidationError('New assigned member not found or inactive');
   }
 
-  if (!reachesSoulBranch(auth, newMember.homeBranchId)) {
-    throw new ForbiddenError(
-      'You can only assign souls to members from a branch you administer',
-    );
-  }
-
   // Get all souls with branch info
   const soulsList = await db
     .select({
@@ -1029,18 +1107,36 @@ export async function bulkReassignSouls(
     throw new NotFoundError('No souls found with provided IDs');
   }
 
-  // Every soul in the batch must sit in a branch the caller administers,
-  // reached either through its programme or through its current assignee. One
-  // soul outside that set fails the whole call rather than being skipped
+  // Every soul in the batch must be one the caller may move: in a branch they
+  // administer, reached through its programme or its current assignee, or
+  // else connected to a group they lead with the target inside that group.
+  //
+  // One soul outside that set fails the whole call rather than being skipped
   // silently, which is the existing behaviour and the right one: a bulk
   // reassign that quietly dropped rows would look like it had worked.
-  const invalidSouls = soulsList.filter(
+  const outsideBranchReach = soulsList.filter(
     (soul) =>
       !reachesSoulBranch(auth, soul.branchId) &&
       !reachesSoulBranch(auth, soul.assignedMemberBranchId),
   );
-  if (invalidSouls.length > 0) {
-    throw new ForbiddenError('You can only reassign souls from a branch you administer');
+
+  if (outsideBranchReach.length === 0) {
+    if (!reachesSoulBranch(auth, newMember.homeBranchId)) {
+      throw new ForbiddenError(
+        'You can only assign souls to members from a branch you administer',
+      );
+    }
+  } else {
+    // The group-lead path has to vouch for the WHOLE batch, not just the
+    // souls that fell outside the branch reach: a lead may only ever hand
+    // souls to their own members, so a mixed batch is still bounded by the
+    // target check.
+    await enforceGroupLeadReassign(
+      db,
+      auth,
+      soulsList.map((soul) => soul.id),
+      input.assignedMemberId,
+    );
   }
 
   // Bulk update

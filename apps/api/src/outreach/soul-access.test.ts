@@ -1,5 +1,15 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Database } from '@kairos/database';
+import {
+  branchDepartments,
+  departmentMembers,
+  fellowshipMembers,
+  fellowships,
+  followUps,
+  members,
+  outreachParticipants,
+  souls,
+} from '@kairos/database';
 import { FunctionalRole } from '@kairos/types';
 import { ForbiddenError } from '@kairos/utils';
 import {
@@ -34,9 +44,14 @@ describe('acting on a soul reaches the granted branch, and only that', () => {
   const FOREIGN = '660e8400-e29b-41d4-a716-4466554409f9';
 
   /**
-   * A db double keyed by the shape of the select rather than call order, so
-   * one harness serves functions that issue their queries in different
-   * sequences.
+   * A db double that dispatches on the TABLE each query reads from, resolved
+   * lazily when the query is awaited rather than when `select` is called.
+   *
+   * Shape-dispatch was not enough once reassignment grew a group-lead path:
+   * the led-fellowship query, the led-department query, the group-membership
+   * check and the reachability probe all select `{ id }` and nothing else, so
+   * a shape-keyed double answered every one of them with the soul row and
+   * made every caller look like a fellowship lead.
    */
   function soulDb(parts: {
     soul?: Record<string, unknown>;
@@ -45,31 +60,62 @@ describe('acting on a soul reaches the granted branch, and only that', () => {
     participation?: unknown[];
     followUps?: unknown[];
     total?: number;
+    ledFellowships?: { id: string }[];
+    ledDepartments?: { id: string }[];
+    groupMembership?: { id: string }[];
+    reachable?: { id: string }[];
   }) {
     const whereArgs: unknown[] = [];
-    const resultFor = (fields: Record<string, unknown> | undefined): unknown => {
-      const k = fields ? Object.keys(fields) : [];
-      const has = (...n: string[]) => n.every((x) => k.includes(x));
-      if (has('homeBranchId') && k.length <= 2) return parts.member ?? [];
-      if (has('outreachId') && k.length === 1) return parts.participation ?? [];
-      if (has('contactMethod')) return parts.followUps ?? [];
+
+    const resultFor = (state: { fields?: Record<string, unknown>; table?: unknown }): unknown => {
+      const k = state.fields ? Object.keys(state.fields) : [];
       if (k.length === 1 && k[0] === 'count') return [{ count: parts.total ?? 0 }];
-      if (parts.souls) return parts.souls;
-      return parts.soul ? [parts.soul] : [];
+
+      switch (state.table) {
+        case fellowships:
+          return parts.ledFellowships ?? [];
+        case branchDepartments:
+          return parts.ledDepartments ?? [];
+        case fellowshipMembers:
+        case departmentMembers:
+          return parts.groupMembership ?? [];
+        case members:
+          return parts.member ?? [];
+        case outreachParticipants:
+          return parts.participation ?? [];
+        case followUps:
+          return parts.followUps ?? [];
+        case souls:
+          // The reachability probe selects `{ id }` alone; everything else
+          // reading souls wants the row or rows.
+          if (k.length === 1 && k[0] === 'id') {
+            if (parts.reachable) return parts.reachable;
+            if (parts.souls) return parts.souls.map((row) => ({ id: row.id }));
+            return parts.soul ? [{ id: parts.soul.id }] : [];
+          }
+          return parts.souls ?? (parts.soul ? [parts.soul] : []);
+        default:
+          return [];
+      }
     };
-    const double = (result: unknown): unknown =>
-      new Proxy({} as Record<string | symbol, unknown>, {
+
+    const chainFor = (fields?: Record<string, unknown>) => {
+      const state: { fields?: Record<string, unknown>; table?: unknown } = { fields };
+      const chain: unknown = new Proxy({} as Record<string | symbol, unknown>, {
         get(_t, prop) {
           if (prop === 'then') {
             return (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
-              Promise.resolve(result).then(res, rej);
+              Promise.resolve(resultFor(state)).then(res, rej);
           }
           return (...args: unknown[]) => {
+            if (prop === 'from') state.table = args[0];
             if (prop === 'where') whereArgs.push(args[0]);
-            return double(result);
+            return chain;
           };
         },
       });
+      return chain;
+    };
 
     const setFn = vi.fn().mockReturnValue({
       where: vi.fn().mockReturnValue({
@@ -78,7 +124,7 @@ describe('acting on a soul reaches the granted branch, and only that', () => {
     });
 
     return {
-      select: vi.fn((fields: Record<string, unknown>) => double(resultFor(fields))),
+      select: vi.fn((fields: Record<string, unknown>) => chainFor(fields)),
       update: vi.fn().mockReturnValue({ set: setFn }),
       insert: vi.fn().mockReturnValue({
         values: vi.fn().mockReturnValue({
@@ -142,6 +188,99 @@ describe('acting on a soul reaches the granted branch, and only that', () => {
     });
   });
 
+  // ── A group lead, inside their own group ────────────────
+  //
+  // The user's decision, 11/12/2026: a fellowship or department lead may hand
+  // a soul connected to their group to one of their own members, so the lead
+  // of fifty can put a name in front of someone who will actually ring it.
+  // Converting a soul into an attendee record stays with branch leadership,
+  // because it mints a login and skips the signup approval queue.
+  //
+  // The bound is the TARGET. A lead can only ever hand a soul to their own
+  // people, so the power spreads follow-up around the group already carrying
+  // it and cannot move a soul out of anyone's reach.
+  describe('reassignSoul, as a fellowship lead', () => {
+    const FELLOWSHIP = TEST_IDS.fellowshipId;
+    const leadAuth = () =>
+      testAuth({ branchId: HOME, grants: [groupGrant('fellowship', FELLOWSHIP, HOME)] });
+
+    it('hands a soul in their group to one of their own members', async () => {
+      const db = soulDb({
+        soul: { id: 'soul-1', branchId: HOME, assignedMemberId: 'someone' },
+        member: [{ id: TEST_IDS.pastorId, homeBranchId: HOME }],
+        ledFellowships: [{ id: FELLOWSHIP }],
+        reachable: [{ id: 'soul-1' }],
+        groupMembership: [{ id: 'fm-1' }],
+      });
+
+      await reassignSoul(db, 'soul-1', { assignedMemberId: TEST_IDS.pastorId }, leadAuth());
+
+      expect(db.update).toHaveBeenCalled();
+    });
+
+    it('refuses handing it to somebody outside their group', async () => {
+      const db = soulDb({
+        soul: { id: 'soul-1', branchId: HOME, assignedMemberId: 'someone' },
+        member: [{ id: TEST_IDS.pastorId, homeBranchId: HOME }],
+        ledFellowships: [{ id: FELLOWSHIP }],
+        reachable: [{ id: 'soul-1' }],
+        groupMembership: [],
+      });
+
+      await expect(
+        reassignSoul(db, 'soul-1', { assignedMemberId: TEST_IDS.pastorId }, leadAuth()),
+      ).rejects.toThrow(/members of your own fellowship or department/);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a soul they cannot see in the first place', async () => {
+      const db = soulDb({
+        soul: { id: 'soul-1', branchId: HOME, assignedMemberId: 'someone' },
+        member: [{ id: TEST_IDS.pastorId, homeBranchId: HOME }],
+        ledFellowships: [{ id: FELLOWSHIP }],
+        reachable: [],
+        groupMembership: [{ id: 'fm-1' }],
+      });
+
+      await expect(
+        reassignSoul(db, 'soul-1', { assignedMemberId: TEST_IDS.pastorId }, leadAuth()),
+      ).rejects.toThrow(/connected to your own group/);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a member who leads nothing, however many souls are assigned to them', async () => {
+      const db = soulDb({
+        soul: { id: 'soul-1', branchId: HOME, assignedMemberId: TEST_IDS.memberId },
+        member: [{ id: TEST_IDS.pastorId, homeBranchId: HOME }],
+        ledFellowships: [],
+        ledDepartments: [],
+        reachable: [{ id: 'soul-1' }],
+      });
+
+      await expect(
+        reassignSoul(
+          db,
+          'soul-1',
+          { assignedMemberId: TEST_IDS.pastorId },
+          testAuth({ branchId: HOME }),
+        ),
+      ).rejects.toThrow(/branch you administer/);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('still cannot convert a soul: that stays with branch leadership', async () => {
+      const db = soulDb({
+        soul: { id: 'soul-1', branchId: HOME, assignedMemberId: 'someone', status: 'New' },
+        ledFellowships: [{ id: FELLOWSHIP }],
+      });
+
+      await expect(convertSoulToMember(db, 'soul-1', leadAuth())).rejects.toThrow(
+        /assigned to you or in a branch you administer/,
+      );
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+  });
+
   describe('bulkReassignSouls', () => {
     it('refuses the batch when one soul sits outside the granted branches', async () => {
       const db = soulDb({
@@ -159,6 +298,33 @@ describe('acting on a soul reaches the granted branch, and only that', () => {
         ),
       ).rejects.toThrow(/branch you administer/);
       expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('lets a group lead hand a whole batch to one of their own members', async () => {
+      // The group-lead path vouches for the whole batch, not only the souls
+      // that fell outside the branch reach, because the target check bounds
+      // it either way: a lead can only ever hand souls to their own people.
+      const db = soulDb({
+        member: [{ id: TEST_IDS.pastorId, homeBranchId: HOME }],
+        souls: [
+          { id: 's1', branchId: HOME, assignedMemberBranchId: HOME },
+          { id: 's2', branchId: HOME, assignedMemberBranchId: HOME },
+        ],
+        ledFellowships: [{ id: TEST_IDS.fellowshipId }],
+        reachable: [{ id: 's1' }, { id: 's2' }],
+        groupMembership: [{ id: 'fm-1' }],
+      });
+
+      await bulkReassignSouls(
+        db,
+        { soulIds: ['s1', 's2'], assignedMemberId: TEST_IDS.pastorId },
+        testAuth({
+          branchId: HOME,
+          grants: [groupGrant('fellowship', TEST_IDS.fellowshipId, HOME)],
+        }),
+      );
+
+      expect(db.update).toHaveBeenCalled();
     });
 
     it('accepts a batch wholly inside the granted branches', async () => {
