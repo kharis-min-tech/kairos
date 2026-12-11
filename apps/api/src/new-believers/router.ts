@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireCapability, getAuth } from '../middleware/auth';
+import { authMiddleware, requireCapability, getAuth, ANY_SCOPE } from '../middleware/auth';
 import { db } from '../db';
 import { successResponse } from '@kairos/utils';
 import {
@@ -115,7 +115,7 @@ newBelieversRouter.get('/enrollments/:id', async (c) => {
 
 newBelieversRouter.post(
   '/enrollments',
-  requireCapability('branch:write'),
+  requireCapability('branch:write', ANY_SCOPE),
   zValidator('json', createEnrollmentSchema),
   async (c) => {
     const auth = getAuth(c);

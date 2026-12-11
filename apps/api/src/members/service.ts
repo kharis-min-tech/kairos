@@ -915,7 +915,7 @@ export async function approveMember(
   // The check sits after the row load because the branch is a fact about the
   // member. An unknown member id therefore answers 404 before 403 now, which
   // tells a caller who may not read that member that the id exists. Bounded:
-  // the route's `requireCapability('signup:approve')` already turns away
+  // the route's `requireCapability('signup:approve', ANY_SCOPE)` already turns away
   // anyone who can approve nobody, so the only caller who reaches the 404
   // already approves signups somewhere. Pinned by tests either way.
   if (

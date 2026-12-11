@@ -15,7 +15,7 @@ import {
   ValidationError,
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
-import { authHasAnyCapability } from '../lib/grants';
+import { authHasAnyCapability, ANY_SCOPE } from '../lib/grants';
 
 const DEFAULT_OVERDUE_DAYS = 7;
 
@@ -55,7 +55,7 @@ function enforceLeaderOrAbove(
   // effective only where it was granted; the model is attendance/service.ts.
   if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId })) return;
   const isFellowshipLead =
-    authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read') &&
     (fellowship.leaderId === auth.memberId || fellowship.coLeaderId === auth.memberId);
   if (isFellowshipLead) {
     enforceScopeAllows(auth, 'fellowship', fellowship.id);

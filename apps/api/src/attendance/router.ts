@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireAnyCapability, getAuth } from '../middleware/auth';
+import { authMiddleware, requireAnyCapability, getAuth, ANY_SCOPE } from '../middleware/auth';
 import { db } from '../db';
 import { requireSecret } from '../lib/secret-env';
 import { successResponse } from '@kairos/utils';
@@ -75,7 +75,7 @@ attendanceRouter.use('*', authMiddleware);
 
 attendanceRouter.get(
   '/reports/trends',
-  requireAnyCapability('branch:read', 'fellowship:read', 'department:read'),
+  requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read'),
   zValidator('query', trendsQuerySchema),
   async (c) => {
     const auth = getAuth(c);
@@ -86,7 +86,7 @@ attendanceRouter.get(
 
 attendanceRouter.get(
   '/reports/missing-members',
-  requireAnyCapability('branch:read', 'fellowship:read', 'department:read'),
+  requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read'),
   zValidator('query', missingMembersQuerySchema),
   async (c) => {
     const auth = getAuth(c);
@@ -97,7 +97,7 @@ attendanceRouter.get(
 
 attendanceRouter.post(
   '/reports/cohort-diff',
-  requireAnyCapability('branch:read', 'fellowship:read', 'department:read'),
+  requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read'),
   zValidator('json', cohortDiffSchema),
   async (c) => {
     const auth = getAuth(c);
@@ -138,7 +138,7 @@ attendanceRouter.get(
 
 attendanceRouter.get(
   '/reports/by-branch',
-  requireAnyCapability('branch:read', 'fellowship:read', 'department:read'),
+  requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read'),
   zValidator('query', byBranchQuerySchema),
   async (c) => {
     const auth = getAuth(c);
@@ -149,7 +149,7 @@ attendanceRouter.get(
 
 attendanceRouter.get(
   '/reports/heatmap',
-  requireAnyCapability('branch:read', 'fellowship:read', 'department:read'),
+  requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read'),
   zValidator('query', heatmapQuerySchema),
   async (c) => {
     const auth = getAuth(c);
@@ -160,7 +160,7 @@ attendanceRouter.get(
 
 attendanceRouter.get(
   '/reports/frequency-buckets',
-  requireAnyCapability('branch:read', 'fellowship:read', 'department:read'),
+  requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read'),
   zValidator('query', frequencyBucketsQuerySchema),
   async (c) => {
     const auth = getAuth(c);
@@ -171,7 +171,7 @@ attendanceRouter.get(
 
 attendanceRouter.get(
   '/reports/first-time-returning',
-  requireAnyCapability('branch:read', 'fellowship:read', 'department:read'),
+  requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read'),
   zValidator('query', firstTimeReturningQuerySchema),
   async (c) => {
     const auth = getAuth(c);
@@ -222,7 +222,7 @@ attendanceRouter.post(
 // paginated, SEARCHABLE list of every active member of the branch, and the
 // records endpoint handed over who attended a given service with arrival
 // times. The first is a directory bypass; the second is pastoral data.
-const requireRollRead = requireAnyCapability('branch:read', 'fellowship:read', 'department:read');
+const requireRollRead = requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read');
 
 attendanceRouter.get(
   '/services/:id/roster',

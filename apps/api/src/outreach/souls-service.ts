@@ -18,7 +18,7 @@ import {
   ValidationError,
 } from '@kairos/utils';
 import { authHasCapability, branchIdsWithCapability } from '../lib/grants';
-import { authHasAnyCapability } from '../lib/grants';
+import { authHasAnyCapability, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import { resolveBranchAuthority } from '../notifications/recipients';
 import { NotificationEventType } from '@kairos/types';
@@ -489,7 +489,7 @@ export async function buildSoulsScopeFilter(
     );
   }
 
-  if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
+  if (authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) {
     const { fellowshipIds: ledFellowshipIds, departmentIds: ledDepartmentIds } =
       await ledGroupIds(db, auth);
 
@@ -619,7 +619,7 @@ export async function listSouls(
         eq(souls.assignedMemberId, auth.memberId),
       )!,
     );
-  } else if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
+  } else if (authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) {
     // Leaders see souls connected to fellowships / departments they lead OR co-lead.
     // Connection paths (any one is enough):
     //   1. The soul is assigned to ME directly.
@@ -1175,7 +1175,7 @@ export async function bulkReassignSouls(
 export function enforceSoulsExport(auth: AuthContext): void {
   if (
     auth.systemRole !== 'admin' &&
-    !authHasAnyCapability(auth, 'branch:read', 'fellowship:read', 'department:read')
+    !authHasAnyCapability(auth, ANY_SCOPE, 'branch:read', 'fellowship:read', 'department:read')
   ) {
     throw new ForbiddenError('Only branch or group leadership can export souls');
   }

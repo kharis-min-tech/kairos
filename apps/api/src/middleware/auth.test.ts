@@ -29,27 +29,29 @@ vi.mock('../db', () => ({ db: {} }));
 // the capability arm REFUSES would have passed whatever the arm did. It now
 // delegates to the real matcher, so the grants in an `AuthContext` fixture
 // mean what they mean everywhere else.
-vi.mock('../lib/grants', async () => {
-  const { matchesCapability } = await import('@kairos/types');
-  return {
-    resolveGrants: vi.fn(async () => []),
-    hasCapability: matchesCapability,
-    authHasCapability: (
-      auth: { grants?: readonly unknown[]; systemRole: 'admin' | 'member' },
-      cap: unknown,
-      scope?: unknown,
-    ) =>
-      (matchesCapability as (...a: unknown[]) => boolean)(
-        auth.grants ?? [],
-        auth.systemRole,
-        cap,
-        scope,
-      ),
-  };
+//
+// Everything else comes through unchanged, by spreading the real module. The
+// mock used to re-implement `authHasCapability` by hand, which worked until
+// the module grew a value the middleware depends on: `ANY_SCOPE`. A hand-built
+// mock without it leaves `ANY_SCOPE` undefined inside the middleware, so
+// `scope === ANY_SCOPE` and `target ?? ANY_SCOPE` both silently take the old
+// unscoped path and every gate test below passes for the wrong reason. Partial
+// mocks of a module that exports constants as well as functions decay like
+// this on their own schedule.
+vi.mock('../lib/grants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/grants')>();
+  return { ...actual, resolveGrants: vi.fn(async () => []) };
 });
 
-const { authMiddleware, requireBranchAdmin, requireBranchSystemAdmin, requireRole } =
-  await import('./auth');
+const {
+  authMiddleware,
+  requireBranchAdmin,
+  requireBranchSystemAdmin,
+  requireRole,
+  requireCapability,
+  requireAnyCapability,
+  ANY_SCOPE,
+} = await import('./auth');
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -333,5 +335,146 @@ describe('requireBranchSystemAdmin', () => {
     const next = vi.fn();
     const ctx = makeCtx(makeAuth({ systemRole: 'admin' }));
     await expect(requireBranchSystemAdmin()(ctx, next)).rejects.toThrow(UnauthorizedError);
+  });
+});
+
+// ── requireCapability / requireAnyCapability ────────────────
+//
+// Neither gate had a test before this. They are the two most-mounted pieces
+// of middleware in the app — 35 routes and 8 — and the thing that kept them
+// honest was the service behind each one.
+//
+// The scope argument used to be optional on both, so `requireCapability('x')`
+// was a gate that read like a gate and asked "do you hold this anywhere?".
+// These cases pin the three answers apart: a named target narrows, ANY_SCOPE
+// deliberately does not, and neither one lets a grantless caller through.
+
+describe('requireCapability', () => {
+  const grantOver = (branchId: string) => [
+    {
+      role: FunctionalRole.BranchAdmin,
+      scope: { kind: 'branch' as const, id: branchId },
+      branchId,
+    },
+  ];
+
+  /** The scope closure shape every route uses: read the target off the URL. */
+  const branchFromParam = (c: Context) => {
+    const id = c.req.param('id');
+    return id ? ({ kind: 'branch' as const, id }) : null;
+  };
+
+  it('admits a grant over the branch the closure names', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(makeAuth({ branchId: branchA, grants: grantOver(branchB) }), {
+      id: branchB,
+    });
+    await requireCapability('branch:write', branchFromParam)(ctx, next);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a grant held elsewhere, including over the caller own branch', async () => {
+    // The inversion the sweep exists to remove, at the route boundary this
+    // time: holding Chatham does not admit you to Bristol, even when Bristol
+    // is where you live.
+    const next = vi.fn();
+    const ctx = makeCtx(makeAuth({ branchId: branchA, grants: grantOver(branchB) }), {
+      id: branchA,
+    });
+    await expect(requireCapability('branch:write', branchFromParam)(ctx, next)).rejects.toThrow(
+      ForbiddenError,
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('ANY_SCOPE admits a holder of the capability over any branch', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(makeAuth({ branchId: branchA, grants: grantOver(branchB) }));
+    await requireCapability('branch:write', ANY_SCOPE)(ctx, next);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('ANY_SCOPE is still a gate: a grantless caller is refused', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(makeAuth({ branchId: branchA, grants: [] }));
+    await expect(requireCapability('branch:write', ANY_SCOPE)(ctx, next)).rejects.toThrow(
+      ForbiddenError,
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('a closure returning null degrades to the coarse check, unchanged', async () => {
+    // `branchIdFromBody` does exactly this when the body names no branch, and
+    // the service behind the route holds the authoritative check. Pinned
+    // because it is the one unscoped path left that is not spelled ANY_SCOPE,
+    // so a future reader should find it deliberate rather than discover it.
+    const next = vi.fn();
+    const ctx = makeCtx(makeAuth({ branchId: branchA, grants: grantOver(branchB) }), {});
+    await requireCapability('branch:write', branchFromParam)(ctx, next);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a scope-bound token aimed at another entity of the same kind', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(
+      makeAuth({
+        branchId: branchA,
+        grants: grantOver(branchB),
+        scope: { kind: 'branch', id: branchA },
+      }),
+      { id: branchB },
+    );
+    await expect(requireCapability('branch:write', branchFromParam)(ctx, next)).rejects.toThrow(
+      ForbiddenError,
+    );
+  });
+});
+
+describe('requireAnyCapability', () => {
+  it('admits on the second capability when the first is not held', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(
+      makeAuth({
+        grants: [
+          {
+            role: FunctionalRole.FellowshipLeader,
+            scope: { kind: 'fellowship', id: 'f-1' },
+            branchId: branchA,
+          },
+        ],
+      }),
+    );
+    await requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read')(ctx, next);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a caller holding none of them', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(makeAuth({ grants: [] }));
+    await expect(
+      requireAnyCapability(ANY_SCOPE, 'branch:read', 'fellowship:read')(ctx, next),
+    ).rejects.toThrow(ForbiddenError);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('narrows when given a real scope rather than ANY_SCOPE', async () => {
+    const next = vi.fn();
+    const ctx = makeCtx(
+      makeAuth({
+        grants: [
+          {
+            role: FunctionalRole.FellowshipLeader,
+            scope: { kind: 'fellowship', id: 'f-1' },
+            branchId: branchA,
+          },
+        ],
+      }),
+    );
+    await expect(
+      requireAnyCapability({ kind: 'fellowship', id: 'f-2' }, 'branch:read', 'fellowship:read')(
+        ctx,
+        next,
+      ),
+    ).rejects.toThrow(ForbiddenError);
   });
 });

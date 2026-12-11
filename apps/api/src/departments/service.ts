@@ -27,7 +27,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncDepartmentLeadGrants, syncDepartmentDeputyGrants } from '../lib/role-sync';
-import { authHasAnyCapability, branchIdsVisibleFor } from '../lib/grants';
+import { authHasAnyCapability, branchIdsVisibleFor, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -69,7 +69,7 @@ function isLead(
   bd: { leadMemberId: string | null; deputyMemberId: string | null },
 ) {
   return (
-    authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read') &&
     (bd.leadMemberId === auth.memberId || bd.deputyMemberId === auth.memberId)
   );
 }
@@ -277,7 +277,7 @@ export async function listBranchDepartments(
     } else if (visible !== 'all') {
       conditions.push(inArray(branchDepartments.branchId, visible));
     }
-  } else if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
+  } else if (authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) {
     // Leaders see only departments they lead or co-lead, scoped to their branch.
     // A department-only leader who doesn't lead anything (e.g. a fellowship leader)
     // gets an empty list.

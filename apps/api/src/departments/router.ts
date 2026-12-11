@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireRole, requireCapability, getAuth, branchIdFromBody } from '../middleware/auth';
+import { authMiddleware, requireRole, requireCapability, getAuth, branchIdFromBody, ANY_SCOPE } from '../middleware/auth';
 
 const departmentScope = (c: import('hono').Context) => ({
   kind: 'department' as const,
@@ -194,7 +194,7 @@ departmentsRouter.patch(
   },
 );
 
-departmentsRouter.delete('/:id', requireCapability('branch:write'), async (c) => {
+departmentsRouter.delete('/:id', requireCapability('branch:write', ANY_SCOPE), async (c) => {
   const auth = getAuth(c);
   const dept = await deactivateBranchDepartment(db, auth, c.req.param('id')!);
   return c.json(successResponse(dept, 'Department deactivated'));

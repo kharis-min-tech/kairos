@@ -25,7 +25,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncFellowshipLeaderGrants } from '../lib/role-sync';
-import { authHasAnyCapability, branchIdsVisibleFor } from '../lib/grants';
+import { authHasAnyCapability, branchIdsVisibleFor, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -71,7 +71,7 @@ function enforceLeaderOrAbove(
   // effective only where it was granted; the model is attendance/service.ts.
   if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId })) return;
   if (
-    authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read') &&
     (fellowship.leaderId === auth.memberId || fellowship.coLeaderId === auth.memberId)
   ) {
     enforceScopeAllows(auth, 'fellowship', fellowship.id);
@@ -86,7 +86,7 @@ function enforceLeaderOrAbove(
  * Called AFTER the row is loaded, because the target branch is a fact about
  * the row. That reorders one error: an id that does not exist now answers 404
  * where it used to answer 403. The disclosure is bounded — the route's own
- * `requireCapability('branch:write')` already turns away a caller who can
+ * `requireCapability('branch:write', ANY_SCOPE)` already turns away a caller who can
  * write to no branch at all, so the only caller who reaches the 404 is one
  * who administers some branch — and the alternative, a scope-less check
  * before the load, is the bug this sweep exists to remove.
@@ -124,7 +124,7 @@ export async function listFellowships(
     } else if (visible !== 'all') {
       conditions.push(inArray(fellowships.branchId, visible));
     }
-  } else if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
+  } else if (authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) {
     // Leaders see only fellowships they lead or co-lead, scoped to their branch.
     conditions.push(eq(fellowships.branchId, auth.branchId));
     conditions.push(
