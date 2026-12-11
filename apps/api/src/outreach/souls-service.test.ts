@@ -10,7 +10,7 @@ import {
 import type { Database } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
 import { FunctionalRole } from '@kairos/types';
-import { TEST_IDS } from '../test-helpers';
+import { TEST_IDS, boundValues, grantedElsewhere } from '../test-helpers';
 import { ValidationError, ForbiddenError } from '@kairos/utils';
 
 describe('Souls Service', () => {
@@ -621,33 +621,71 @@ describe('Souls Service', () => {
   });
 
   describe('getSoul', () => {
-    function mockSoulRow(soul: Record<string, unknown>) {
-      return vi.fn(() => ({
-        from: vi.fn(() => ({
-          leftJoin: vi.fn(() => ({
-            leftJoin: vi.fn(() => ({
-              where: vi.fn().mockResolvedValue([soul]),
-            })),
-          })),
-        })),
-      }));
+    /**
+     * `getSoul` now decides access by running the list's own scope filter
+     * against this one id, so the double has to answer two different selects:
+     * the row itself, and the reachability probe, which selects `{ id }`
+     * alone. Returning the row for both would make every caller reachable and
+     * leave the access cases asserting nothing.
+     *
+     * `probeWhere` captures the condition the probe carries, which is where
+     * the branch ids live.
+     */
+    const probeWhere: unknown[] = [];
+    function mockSoulRow(soul: Record<string, unknown>, reachable = false) {
+      probeWhere.length = 0;
+      return vi.fn((fields?: Record<string, unknown>) => {
+        const isProbe = !!fields && Object.keys(fields).length === 1 && 'id' in fields;
+        const rows = isProbe ? (reachable ? [{ id: soul.id }] : []) : [soul];
+        const chain: Record<string, unknown> = {};
+        chain.from = vi.fn(() => chain);
+        chain.leftJoin = vi.fn(() => chain);
+        chain.where = vi.fn((arg: unknown) => {
+          if (isProbe) probeWhere.push(arg);
+          return Promise.resolve(rows);
+        });
+        return chain;
+      });
     }
 
     it('member assigned to the soul can read it', async () => {
-      mockDb.select = mockSoulRow({
-        id: 'soul-1',
-        assignedMemberId: memberAuth.memberId,
-      });
+      mockDb.select = mockSoulRow({ id: 'soul-1', assignedMemberId: memberAuth.memberId }, true);
       const result = await getSoul(mockDb, 'soul-1', memberAuth);
       expect(result.id).toBe('soul-1');
     });
 
     it('member NOT assigned to the soul gets ForbiddenError', async () => {
-      mockDb.select = mockSoulRow({
-        id: 'soul-1',
-        assignedMemberId: 'someone-else',
-      });
+      mockDb.select = mockSoulRow({ id: 'soul-1', assignedMemberId: 'someone-else' }, false);
       await expect(getSoul(mockDb, 'soul-1', memberAuth)).rejects.toThrow(ForbiddenError);
+    });
+
+    it('narrows a plain member to the souls assigned to them', async () => {
+      mockDb.select = mockSoulRow({ id: 'soul-1', assignedMemberId: memberAuth.memberId }, true);
+      await getSoul(mockDb, 'soul-1', memberAuth);
+      expect(boundValues(probeWhere[0])).toContain(memberAuth.memberId);
+    });
+
+    it('opens a soul in the branch the grant names, not the one the caller stands in', async () => {
+      // Before this, `getSoul` refused every soul not personally assigned to
+      // the caller and then compared the soul's branch with `auth.branchId`,
+      // so the one branch a grant-holder held was the one branch whose souls
+      // they could not open, while the list showed them every one of them.
+      const auth = grantedElsewhere({ home: TEST_IDS.branchId, granted: TEST_IDS.branch2Id });
+      mockDb.select = mockSoulRow({ id: 'soul-1', assignedMemberId: 'someone-else' }, true);
+
+      const result = await getSoul(mockDb, 'soul-1', auth);
+
+      expect(result.id).toBe('soul-1');
+      const ids = boundValues(probeWhere[0]).filter((v) => typeof v === 'string');
+      expect(ids).toContain(TEST_IDS.branch2Id);
+      expect(ids).not.toContain(TEST_IDS.branchId);
+    });
+
+    it('runs no reachability probe for a platform admin', async () => {
+      mockDb.select = mockSoulRow({ id: 'soul-1', assignedMemberId: 'someone-else' }, false);
+      const result = await getSoul(mockDb, 'soul-1', adminAuth);
+      expect(result.id).toBe('soul-1');
+      expect(probeWhere).toHaveLength(0);
     });
 
     it('pastor in the soul\'s branch can read it', async () => {
