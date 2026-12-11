@@ -27,6 +27,7 @@ vi.mock('@/hooks/use-departments', () => ({
 
 vi.mock('@/hooks/use-branches', () => ({
   useBranches: () => ({ data: [], isLoading: false }),
+  useWritableBranches: () => ({ data: [], isLoading: false }),
 }));
 
 vi.mock('@/hooks/use-members', () => ({

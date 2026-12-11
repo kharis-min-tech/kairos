@@ -23,6 +23,7 @@ vi.mock('@/hooks/use-members', () => ({
 
 vi.mock('@/hooks/use-branches', () => ({
   useBranches: () => ({ data: [] }),
+  useWritableBranches: () => ({ data: [] }),
 }));
 
 import AddMemberPage from './page';

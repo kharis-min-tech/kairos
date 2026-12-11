@@ -14,14 +14,18 @@ vi.mock('@/hooks/use-forms', () => ({
   useFormMemberSearch: () => ({ data: [], isFetching: false }),
 }));
 
-vi.mock('@/hooks/use-branches', () => ({
-  useBranches: () => ({
+vi.mock('@/hooks/use-branches', () => {
+  const branches = {
     data: [
       { id: 'branch-1', branchName: 'London' },
       { id: 'branch-2', branchName: 'Manchester' },
     ],
-  }),
-}));
+  };
+  // The form picks a branch to create a service in, so it reads the writable
+  // list. Both exports are stubbed because the module is mocked wholesale and
+  // a missing one is a hard failure, not an undefined.
+  return { useBranches: () => branches, useWritableBranches: () => branches };
+});
 
 import { CreateServiceForm } from './create-service-form';
 

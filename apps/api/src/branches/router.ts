@@ -24,6 +24,7 @@ import {
 } from './schemas';
 import {
   listBranches,
+  listWritableBranches,
   getBranch,
   createBranch,
   updateBranch,
@@ -81,6 +82,17 @@ branchesRouter.delete('/regions/:id', requireRole('admin'), async (c) => {
 branchesRouter.get('/', async (c) => {
   const auth = getAuth(c);
   const data = await listBranches(db, auth);
+  return c.json(successResponse(data));
+});
+
+// Before '/:id', or 'writable' is read as a branch id.
+//
+// A separate route rather than a query parameter on '/' so that each client
+// call site says which set it wants. The two differ by the caller's own
+// branch, which a write picker must not offer when they hold no grant there.
+branchesRouter.get('/writable', async (c) => {
+  const auth = getAuth(c);
+  const data = await listWritableBranches(db, auth);
   return c.json(successResponse(data));
 });
 

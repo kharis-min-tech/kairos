@@ -45,8 +45,8 @@ export default function MyBranch() {
   const user = useAuthStore((s) => s.user);
 
   const branches = useQuery({
-    queryKey: ['branches', 'public'],
-    queryFn: async () => (await api.branches.listPublic()).data ?? [],
+    queryKey: ['branches'],
+    queryFn: async () => (await api.branches.list()).data ?? [],
   });
 
   const home = branches.data?.find((b) => b.id === user?.homeBranchId) ?? null;

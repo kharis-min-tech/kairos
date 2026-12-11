@@ -8,7 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useCreateDepartment, useGlobalDepartments } from '@/hooks/use-departments';
 import { useCapabilities } from '@/hooks/use-capabilities';
-import { useBranches } from '@/hooks/use-branches';
+import { useWritableBranches } from '@/hooks/use-branches';
 import { useMembers } from '@/hooks/use-members';
 import { useAuthStore } from '@/lib/auth-store';
 import {
@@ -52,7 +52,7 @@ export default function NewDepartmentPage() {
   }, [user, canCreate, router]);
 
   const createDepartment = useCreateDepartment();
-  const { data: branches, isLoading: branchesLoading } = useBranches();
+  const { data: branches, isLoading: branchesLoading } = useWritableBranches();
   const { data: catalogue, isLoading: catalogueLoading } = useGlobalDepartments();
 
   const defaultBranchId = !isAdmin ? user?.homeBranchId ?? '' : '';
