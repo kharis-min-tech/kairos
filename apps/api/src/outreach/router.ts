@@ -33,19 +33,24 @@ app.route('/dashboard', dashboardRouter);
 /**
  * POST /api/outreach/programs
  * Create a new outreach program
- * Requires: Admin or Pastor role
+ *
+ * The gate is in the service, not here, because who may create a programme
+ * depends on the branch and group named in the BODY: branch leadership over
+ * that branch, or the lead of the fellowship or department the programme is
+ * attributed to. See `enforceProgramWrite`.
+ *
+ * What used to be here was
+ *     if (!['admin', 'pastor', 'leader'].includes(effectiveRole)) -> 403
+ * and `effectiveRole` is only ever 'admin' or 'member'. 'member' was not in
+ * the list, so every Main Pastor, branch admin and fellowship leader was
+ * refused and only a platform admin could create a programme. It also
+ * returned a bare `{ error }` rather than going through the error handler.
  */
 app.post(
   '/programs',
   zValidator('json', createProgramSchema),
   async (c) => {
     const auth = c.get('auth');
-    const effectiveRole = auth.activeRole ?? auth.systemRole;
-
-    if (!['admin', 'pastor', 'leader'].includes(effectiveRole)) {
-      return c.json({ error: 'Only Admin, Pastor, and Leader can create programs' }, 403);
-    }
-
     const input = c.req.valid('json');
 
     const program = await createProgram(db, input, auth);

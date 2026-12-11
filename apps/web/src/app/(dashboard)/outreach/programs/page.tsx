@@ -35,7 +35,9 @@ export default function OutreachProgramsPage() {
 
   const canCreateProgram = (caps.has('branch:write') || caps.has('fellowship:write') || caps.has('department:write'));
   const isMember = activeRole === 'member';
-  const canRegister = activeRole === 'member' || (caps.has('branch:write') || caps.has('fellowship:write') || caps.has('department:write'));
+  // Everyone who can see a programme can sign up for it. Whoever calls the
+  // evangelism goes out on it too, so there is nobody to exclude.
+  const canRegister = true;
 
   // Initialize - fetch programs with proper branch isolation
   useEffect(() => {
@@ -48,7 +50,6 @@ export default function OutreachProgramsPage() {
   // Fetch programs when filters or page changes
   useEffect(() => {
     if (api) {
-      console.log('Fetching programs - filters:', filters, 'page:', pagination.page);
       fetchPrograms(api);
     }
   }, [api, filters, pagination.page]);
@@ -57,7 +58,6 @@ export default function OutreachProgramsPage() {
   useEffect(() => {
     const handleFocus = () => {
       if (api) {
-        console.log('Page focused - refreshing programs');
         fetchPrograms(api);
       }
     };
@@ -128,9 +128,6 @@ export default function OutreachProgramsPage() {
   // Count programs for each tab from ALL programs (not just filtered)
   const activeCount = programs.filter((p) => p.isCompleted === false).length;
   const completedCount = programs.filter((p) => p.isCompleted === true).length;
-
-  console.log('Programs page - Tab:', activeTab, 'Total programs:', programs.length, 'Active count:', activeCount, 'Completed count:', completedCount, 'Filtered:', filteredPrograms.length);
-  console.log('Programs in list:', programs.map((p) => ({ name: p.programName, isCompleted: p.isCompleted })));
 
   return (
     <div className="container mx-auto py-6 space-y-6">
@@ -236,33 +233,16 @@ export default function OutreachProgramsPage() {
               </TableRow>
             ) : (
               filteredPrograms.map((program) => {
-                // Registration logic:
-                // 1. Members: Can always register for programs in their branch
-                // 2. Pastor/Leader: Can ONLY register if:
-                //    - Admin created the program AND
-                //    - Coordinator is "Kharis" (not a specific person)
+                // Anyone who can see a programme can register for it, the
+                // person who created it included (the user's decision,
+                // 11/12/2026). The old rule let a leader register only if an
+                // admin created the programme and no member was named as
+                // coordinator, decided via a `creatorRole` the server no
+                // longer sends: it was derived from a `leader`/`pastor` role
+                // value that stopped existing, so in practice it only ever
+                // restricted platform admins.
                 const userCreatedProgram = program.createdBy && program.createdBy === user?.id;
-                
-                // For pastor/leader: can only register if admin created it AND coordinator is "Kharis"
-                // No member coordinator means the church itself runs it.
-                const isKharisCoordinator = !program.coordinatorId;
-                const canRegisterForProgram = isMember || 
-                  (canRegister && !userCreatedProgram && program.creatorRole === 'admin' && isKharisCoordinator);
-
-                console.log('Program render:', {
-                  name: program.programName,
-                  createdBy: program.createdBy,
-                  createdByName: program.createdByName,
-                  creatorRole: program.creatorRole,
-                  coordinatorName: program.coordinatorName,
-                  isKharisCoordinator,
-                  userId: user?.id,
-                  activeRole,
-                  userCreatedProgram,
-                  canRegisterForProgram,
-                  isMember,
-                  shouldShowCreatorName: ((caps.has('fellowship:write') || caps.has('department:write')) || caps.has('branch:write')) && program.createdByName
-                });
+                const canRegisterForProgram = true;
 
                 return (
                 <TableRow

@@ -15,7 +15,6 @@ interface OutreachProgram {
   coordinatorName?: string;
   createdBy?: string;
   createdByName?: string;
-  creatorRole?: string;
   totalSoulsReached: number;
   isCompleted: boolean;
   isOpenToAllBranches?: boolean;
