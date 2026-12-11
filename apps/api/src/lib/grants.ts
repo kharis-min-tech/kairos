@@ -145,20 +145,31 @@ function selectRoleGrants(db: Database, memberId: string) {
 
 type RoleGrantRow = Awaited<ReturnType<typeof selectRoleGrants>>[number];
 
+/**
+ * `member_roles.scope_kind` as a `RoleScope['kind']`, or `null` if the stored
+ * string is not one.
+ *
+ * The column is a `varchar(20)` and `packages/database` deliberately depends
+ * on nothing, so Drizzle hands back a bare `string` and every reader has to
+ * narrow it. This is the one place that does. `null` rather than a throw,
+ * because both callers have a sane answer for an unrecognised value and
+ * neither should 500 over one bad row.
+ */
+export function asRoleScopeKind(value: string): RoleScope['kind'] | null {
+  return value === 'branch' || value === 'fellowship' || value === 'department' || value === 'church'
+    ? value
+    : null;
+}
+
 function toGrants(rows: RoleGrantRow[]): Grant[] {
   const out: Grant[] = [];
   for (const row of rows) {
     const fnRole = DB_ROLE_NAME_TO_FUNCTIONAL[row.roleName];
     if (!fnRole) continue;
-    const scopeKind = row.scopeKind as RoleScope['kind'];
-    if (
-      scopeKind !== 'branch' &&
-      scopeKind !== 'fellowship' &&
-      scopeKind !== 'department' &&
-      scopeKind !== 'church'
-    ) {
-      continue;
-    }
+    // An unrecognised scope kind is dropped, not guessed at: a grant whose
+    // scope we cannot read is a grant we must not honour.
+    const scopeKind = asRoleScopeKind(row.scopeKind);
+    if (!scopeKind) continue;
     // A church grant's stored scope_id is the nil-UUID sentinel and its
     // branch_id is only the grantee's home branch (a query handle, not the
     // grant's reach). Normalising to CHURCH_SCOPE_ID here means a row that

@@ -42,3 +42,5 @@ export {
 } from './brand-mark';
 
 export { resolveDaypart, type Daypart } from './daypart';
+
+export { CHURCH_SCOPE_LABEL, roleScopeLabel } from './role-scope';

@@ -383,9 +383,13 @@ describe('assignRole', () => {
     expect(result).toBeDefined();
   });
 
-  it('rejects non-admin', async () => {
+  // Role assignment widened from platform-admin-only to "a Branch System
+  // Admin may assign in their own branch", so the refusal a grantless member
+  // gets is now about administering a branch rather than about being an admin.
+  // The authority cases live in role-scope.test.ts.
+  it('rejects a member who administers no branch', async () => {
     await expect(assignRole(mockDb, memberId, { roleId, branchId }, memberAuth))
-      .rejects.toThrow('Only admins can assign roles');
+      .rejects.toThrow('Only branch administrators can manage roles');
   });
 
   it('rejects missing member', async () => {
@@ -556,9 +560,9 @@ describe('removeRole', () => {
     expect(result).toBeDefined();
   });
 
-  it('rejects non-admin', async () => {
+  it('rejects a member who administers no branch', async () => {
     await expect(removeRole(mockDb, memberId, roleAssignmentId, memberAuth))
-      .rejects.toThrow('Only admins can remove roles');
+      .rejects.toThrow('Only branch administrators can manage roles');
   });
 
   it('throws NotFoundError for missing assignment', async () => {
@@ -634,14 +638,20 @@ describe('deactivateMember', () => {
 // ── listRoles ─────────────────────────────────────────────
 
 describe('listRoles', () => {
-  it('returns all active roles', async () => {
+  it('returns all active roles, each with the scope shape it takes', async () => {
+    // `scopeKind` is derived from the FunctionalRole catalogue, not stored:
+    // `roles` is a flat name/description table. It is here because without it
+    // a picker cannot tell which roles need a branch, and both member-detail
+    // screens asked for one unconditionally — including for the three
+    // church-wide roles, whose grants then ignored the answer. The scope cases
+    // themselves live in role-scope.test.ts.
     const roles = [
       { id: roleId, roleName: 'Usher', description: 'Ushering team' },
       { id: 'role-2', roleName: 'Deacon', description: 'Deacon role' },
     ];
     setupSelect(roles);
     const result = await listRoles(mockDb);
-    expect(result).toEqual(roles);
+    expect(result).toEqual(roles.map((r) => ({ ...r, scopeKind: 'branch' })));
     expect(mockDb.select).toHaveBeenCalled();
   });
 });

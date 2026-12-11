@@ -11,6 +11,7 @@ import {
   Modal,
 } from 'react-native';
 import { alert } from '@/lib/alert';
+import { roleScopeLabel } from '@kairos/core';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -97,9 +98,18 @@ export default function MemberProfile() {
     caps.systemRole === 'admin' ||
     caps.has('signup:approve') ||
     (!!memberBranchId && caps.has('branch:write', { kind: 'branch', id: memberBranchId }));
+  // `branch:rbac` is the capability whose whole purpose is "may manage roles
+  // in this branch", and BranchAdmin is the only role that carries it. This
+  // condition was already right and the SERVER was the one refusing: every
+  // roles route was `requireRole('admin')`, so a branch administrator saw the
+  // + and the long-press-to-revoke and got a 403 from both. The server now
+  // agrees with this line rather than this line being narrowed to the server.
   const canManageRoles =
     caps.systemRole === 'admin' ||
     (!!memberBranchId && caps.has('branch:rbac', { kind: 'branch', id: memberBranchId }));
+  // The three church-wide roles are head-office only, so a branch
+  // administrator is not offered them rather than offered them and refused.
+  const canAssignChurchRoles = caps.systemRole === 'admin';
   // Everything else in the Manage section (deactivate / reactivate / class
   // completion / honorific) is branch-admin authority.
   const canManageMember =
@@ -185,7 +195,10 @@ export default function MemberProfile() {
   }
 
   const assignRole = useMutation({
-    mutationFn: (data: { roleId: string; branchId: string }) =>
+    // `branchId` optional: a church-scoped role has no branch to name and the
+    // server files the row under the member's home branch. Sending the branch
+    // sitting in picker state would put the filing handle somewhere arbitrary.
+    mutationFn: (data: { roleId: string; branchId?: string }) =>
       api.members.roles.assign(id, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['members', id, 'roles'] });
@@ -204,11 +217,15 @@ export default function MemberProfile() {
   async function confirmRemoveRole(
     assignmentId: string,
     roleName: string,
-    branchName?: string,
+    scopeLabel?: string,
   ) {
     const ok = await alert.confirm({
       title: 'Revoke role?',
-      message: `Remove the ${roleName} role${branchName ? ` for ${branchName}` : ''}. The member keeps everything else.`,
+      // `scopeLabel`, not `branchName`. A church-scoped role reaches every
+      // branch, and this read "Remove the Gift Aid Admin role for London
+      // Central" about a grant covering the whole church — a confirmation
+      // dialog describing something narrower than what the button does.
+      message: `Remove the ${roleName} role${scopeLabel ? ` for ${scopeLabel}` : ''}. The member keeps everything else.`,
       confirmLabel: 'Revoke',
       destructive: true,
     });
@@ -558,15 +575,15 @@ export default function MemberProfile() {
                     key={r.id}
                     onLongPress={
                       canManageRoles
-                        ? () => confirmRemoveRole(r.id, r.roleName, r.branchName ?? undefined)
+                        ? () => confirmRemoveRole(r.id, r.roleName, roleScopeLabel(r))
                         : undefined
                     }
                     delayLongPress={350}
                     style={styles.roleRow}
                   >
                     <Badge label={r.roleName} variant="primary" size="sm" />
-                    {r.branchName ? (
-                      <Text style={styles.linkRowMeta}>{r.branchName}</Text>
+                    {roleScopeLabel(r) ? (
+                      <Text style={styles.linkRowMeta}>{roleScopeLabel(r)}</Text>
                     ) : null}
                   </Pressable>
                 ))}
@@ -724,10 +741,14 @@ export default function MemberProfile() {
         open={rolePickerOpen}
         onClose={() => setRolePickerOpen(false)}
         defaultBranchId={m.homeBranchId}
+        allowChurchRoles={canAssignChurchRoles}
+        canAssignInBranch={(branchId) =>
+          caps.systemRole === 'admin' || caps.has('branch:rbac', { kind: 'branch', id: branchId })
+        }
         onPick={(roleId, branchId) => {
           setRolePickerOpen(false);
           assignRole.mutate(
-            { roleId, branchId },
+            branchId ? { roleId, branchId } : { roleId },
             {
               onError: (err) =>
                 alert.info(
@@ -746,12 +767,18 @@ function RolePickerSheet({
   open,
   onClose,
   defaultBranchId,
+  allowChurchRoles,
+  canAssignInBranch,
   onPick,
 }: {
   open: boolean;
   onClose: () => void;
   defaultBranchId: string;
-  onPick: (roleId: string, branchId: string) => void;
+  /** Platform admins only. A church-wide role covers every branch. */
+  allowChurchRoles: boolean;
+  /** Does the caller hold `branch:rbac` over this branch? */
+  canAssignInBranch: (branchId: string) => boolean;
+  onPick: (roleId: string, branchId?: string) => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
@@ -761,8 +788,14 @@ function RolePickerSheet({
     queryFn: async () => (await api.members.roles.listAll()).data ?? [],
     staleTime: 5 * 60 * 1000,
   });
+  // `listWritable`, not `listPublic`. The public list is mounted before auth
+  // and returns every active branch with no grant filtering, so this picker
+  // offered a branch administrator every branch in the church and the server
+  // now refuses all but theirs. Then narrowed again by `canAssignInBranch`,
+  // because writable is `branch:write`, which a Branch DATA Admin holds
+  // without holding `branch:rbac`.
   const branches = useQuery({
-    queryKey: ['branches', 'writable'],
+    queryKey: ['branches', 'listWritable'],
     enabled: open,
     queryFn: async () => (await api.branches.listWritable()).data ?? [],
     staleTime: 5 * 60 * 1000,
@@ -771,6 +804,18 @@ function RolePickerSheet({
   const [pickedRoleId, setPickedRoleId] = useState<string | null>(null);
   const [branchId, setBranchId] = useState(defaultBranchId);
 
+  // A church-scoped role (Safeguarding Head, Membership Admin, Gift Aid
+  // Admin) reaches every branch, so the branch question has no answer. The
+  // sheet asked it for every role and refused to enable Assign until it was
+  // answered, so granting Gift Aid Admin meant naming a branch the grant then
+  // ignored.
+  const offeredRoles = (allRoles.data ?? []).filter(
+    (r) => allowChurchRoles || r.scopeKind !== 'church',
+  );
+  const offeredBranches = (branches.data ?? []).filter((b) => canAssignInBranch(b.id));
+  const pickedRole = offeredRoles.find((r) => r.id === pickedRoleId);
+  const pickedRoleIsChurchWide = pickedRole?.scopeKind === 'church';
+
   return (
     <Modal visible={open} animationType="slide" transparent onRequestClose={onClose}>
       <Pressable style={styles.modalBackdrop} onPress={onClose}>
@@ -778,14 +823,16 @@ function RolePickerSheet({
           <View style={styles.rolePickerHandle} />
           <Text style={styles.rolePickerTitle}>Assign a role</Text>
           <Text style={styles.rolePickerSub}>
-            Pick a role and the branch it applies to.
+            {pickedRoleIsChurchWide
+              ? 'This role covers the whole church, so there is no branch to pick.'
+              : 'Pick a role and the branch it applies to.'}
           </Text>
 
           <ScrollView style={{ maxHeight: 380 }}>
             {allRoles.isLoading ? (
               <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.md }} />
             ) : (
-              (allRoles.data ?? []).map((r) => {
+              offeredRoles.map((r) => {
                 const isSelected = pickedRoleId === r.id;
                 return (
                   <Pressable
@@ -819,7 +866,7 @@ function RolePickerSheet({
             )}
           </ScrollView>
 
-          {pickedRoleId ? (
+          {pickedRoleId && !pickedRoleIsChurchWide ? (
             <View style={styles.branchPickerRow}>
               <Text style={styles.branchPickerLabel}>Branch</Text>
               <ScrollView
@@ -828,7 +875,7 @@ function RolePickerSheet({
                 style={{ flexGrow: 0, flexShrink: 0 }}
                 contentContainerStyle={{ flexDirection: 'row', gap: spacing.xs }}
               >
-                {(branches.data ?? []).map((b) => {
+                {offeredBranches.map((b) => {
                   const active = branchId === b.id;
                   return (
                     <Pressable
@@ -862,11 +909,12 @@ function RolePickerSheet({
             <Pressable
               style={[
                 styles.rolePickerAssign,
-                (!pickedRoleId || !branchId) && { opacity: 0.5 },
+                (!pickedRoleId || (!pickedRoleIsChurchWide && !branchId)) && { opacity: 0.5 },
               ]}
-              disabled={!pickedRoleId || !branchId}
+              disabled={!pickedRoleId || (!pickedRoleIsChurchWide && !branchId)}
               onPress={() => {
-                if (pickedRoleId && branchId) onPick(pickedRoleId, branchId);
+                if (!pickedRoleId) return;
+                onPick(pickedRoleId, pickedRoleIsChurchWide ? undefined : branchId);
               }}
             >
               <Text style={styles.rolePickerAssignLabel}>Assign</Text>

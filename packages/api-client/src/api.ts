@@ -216,6 +216,7 @@ import type {
   Member,
   MemberRole,
   MemberRoleWithDetails,
+  RoleCatalogEntry,
   Fellowship,
   FellowshipWithBranch,
   FellowshipMeeting,
@@ -565,8 +566,12 @@ export function createApiClient(
       reviewMinor: (id: string, data: ReviewMinorRequest) =>
         client.post<ApiResponse<{ id: string }>>(`/api/members/safeguarding/dormant-minors/${encodeURIComponent(id)}/review`, data),
       roles: {
-        listAll: () =>
-          client.get<ApiResponse<{ id: string; roleName: string; description: string | null }[]>>('/api/members/roles'),
+        // `RoleCatalogEntry`, not an inline shape. The inline one predated
+        // `scopeKind` and was the reason neither client could tell a
+        // church-wide role from a branch one: the field was absent from the
+        // type, so adding it to the response changed nothing a caller could
+        // see.
+        listAll: () => client.get<ApiResponse<RoleCatalogEntry[]>>('/api/members/roles'),
         list: (memberId: string) =>
           client.get<ApiResponse<MemberRoleWithDetails[]>>(`/api/members/${encodeURIComponent(memberId)}/roles`),
         assign: (memberId: string, data: AssignRoleRequest) =>
