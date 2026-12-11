@@ -60,7 +60,11 @@ import {
   listEffectivePreferences,
   upsertPreference,
 } from './service';
-import { NotificationEventType, NotificationCategory } from '@kairos/types';
+import {
+  NotificationEventType,
+  NotificationCategory,
+  NOTIFICATION_CATEGORIES,
+} from '@kairos/types';
 import { logger } from '@kairos/utils';
 
 const memberAId = 'aaaa0000-0000-0000-0000-000000000001';
@@ -257,7 +261,12 @@ describe('listEffectivePreferences', () => {
     setupSelectSequence([]);
 
     const result = await listEffectivePreferences(mockDb, memberAId);
-    expect(result).toHaveLength(7);
+    // Pinned to NOTIFICATION_CATEGORIES rather than a literal, which is what
+    // caught the `concerns` category arriving. A literal here only says the
+    // number has not changed; this says the API offers every category the
+    // taxonomy defines, which is the thing that would actually be wrong if a
+    // category existed and the settings page never listed it.
+    expect(result).toHaveLength(NOTIFICATION_CATEGORIES.length);
     const security = result.find((p) => p.category === NotificationCategory.Security)!;
     expect(security.enabled).toBe(true);
     expect(security.cadence).toBe('immediate');
@@ -274,6 +283,28 @@ describe('listEffectivePreferences', () => {
     const workflow = result.find((p) => p.category === NotificationCategory.Workflow)!;
     expect(workflow.enabled).toBe(false);
     expect(workflow.cadence).toBe('immediate');
+  });
+
+  it('concerns is reported as always-on, like security', async () => {
+    setupSelectSequence([]);
+    const result = await listEffectivePreferences(mockDb, memberAId);
+    const concerns = result.find((p) => p.category === NotificationCategory.Concerns)!;
+    // A Safeguarding Lead who has muted safeguarding is not a Safeguarding
+    // Lead. The duty is not a preference.
+    expect(concerns.enabled).toBe(true);
+    expect(concerns.cadence).toBe('immediate');
+  });
+
+  it('a stored concerns row that disables it is ignored', async () => {
+    setupSelectSequence([
+      { category: 'concerns', enabled: false, cadence: 'digest_daily' },
+    ]);
+    // Such a row can exist: written through the API before the category was
+    // locked, or by a direct PUT. It must not take effect.
+    const result = await listEffectivePreferences(mockDb, memberAId);
+    const concerns = result.find((p) => p.category === NotificationCategory.Concerns)!;
+    expect(concerns.enabled).toBe(true);
+    expect(concerns.cadence).toBe('immediate');
   });
 
   it('security row in DB is ignored — always reports as enabled+immediate', async () => {
@@ -310,5 +341,41 @@ describe('upsertPreference', () => {
     });
 
     expect(insertCalls).toHaveLength(1);
+  });
+});
+
+describe('upsertPreference — the locked categories', () => {
+  it('refuses to switch concerns off, and stores nothing', async () => {
+    // Cleared explicitly: the db doubles in this file are module-level and
+    // accumulate across the suite, so "was never called" has to mean "not by
+    // this test".
+    vi.clearAllMocks();
+    const result = await upsertPreference(mockDb, memberAId, {
+      category: NotificationCategory.Concerns,
+      enabled: false,
+      cadence: 'digest_daily',
+    });
+    // Refused at the API, not only in the UI. The settings page disables the
+    // control, but the browser is a guardrail and not a perimeter: before this
+    // the direct PUT stored a row the dispatcher then ignored, so the member
+    // was told they had switched safeguarding alerts off and had not.
+    expect(result).toEqual({
+      category: NotificationCategory.Concerns,
+      enabled: true,
+      cadence: 'immediate',
+    });
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('still allows a category that is not locked', async () => {
+    vi.clearAllMocks();
+    setupSelectSequence([]);
+    await upsertPreference(mockDb, memberAId, {
+      category: NotificationCategory.Workflow,
+      enabled: false,
+      cadence: 'digest_daily',
+    });
+    expect(mockDb.insert).toHaveBeenCalled();
   });
 });

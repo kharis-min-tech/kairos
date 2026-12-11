@@ -36,6 +36,7 @@ import {
   resolveDepartmentLeads,
   resolveMainPastor,
   resolveSafeguardingLeads,
+  resolveSafeguardingHead,
 } from './recipients';
 import { boundValues } from '../test-helpers';
 
@@ -177,5 +178,53 @@ describe('resolveMainPastor', () => {
     expect(new Set(await resolveMainPastor(mockDb, branchId))).toEqual(
       new Set(['outgoing', 'incoming']),
     );
+  });
+});
+
+describe('resolveSafeguardingHead', () => {
+  function capturedWhere() {
+    const calls = (mockDb.select as ReturnType<typeof vi.fn>).mock.results;
+    const chain = calls[calls.length - 1]?.value as Record<
+      string,
+      ReturnType<typeof vi.fn>
+    >;
+    return boundValues(chain['where']?.mock.calls[0]?.[0]);
+  }
+
+  it('finds the Head without being given a branch', async () => {
+    setupSelectSequence([{ memberId: 'head-1' }]);
+    // The signature takes one argument. If a branch id ever becomes a
+    // parameter here, the Head stops being reachable from any branch but
+    // their own, which is the bug the whole sweep was about.
+    const result = await resolveSafeguardingHead(mockDb);
+    expect(result).toEqual(['head-1']);
+  });
+
+  it('binds no branch id at all', async () => {
+    setupSelectSequence([{ memberId: 'head-1' }]);
+    await resolveSafeguardingHead(mockDb);
+    const bound = capturedWhere();
+    expect(bound).toContain('Safeguarding Head');
+    expect(bound).not.toContain(branchId);
+  });
+
+  it('requires the grant to be church-scoped', async () => {
+    setupSelectSequence([{ memberId: 'head-1' }]);
+    await resolveSafeguardingHead(mockDb);
+    // A Safeguarding Head row written with a branch scope is a malformed
+    // grant. It must not quietly become a recipient of special-category data.
+    expect(capturedWhere()).toContain('church');
+  });
+
+  it('returns an empty list when nobody holds it', async () => {
+    setupSelectSequence([]);
+    // A real state, not an error: not every church has appointed one. The
+    // caller unions this with the branch resolvers.
+    await expect(resolveSafeguardingHead(mockDb)).resolves.toEqual([]);
+  });
+
+  it('dedupes a Head holding the role through two rows', async () => {
+    setupSelectSequence([{ memberId: 'head-1' }, { memberId: 'head-1' }]);
+    await expect(resolveSafeguardingHead(mockDb)).resolves.toEqual(['head-1']);
   });
 });

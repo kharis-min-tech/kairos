@@ -17,6 +17,23 @@ export const NotificationCategory = {
   Rota: 'rota',
   Uniform: 'uniform',
   DeptRecruitment: 'dept_recruitment',
+  /**
+   * Welfare and safeguarding concerns raised on a follow-up.
+   *
+   * Its own category rather than a corner of `lifecycle`, for two reasons that
+   * both have to hold: a concern must arrive immediately, and the recipient
+   * must not be able to switch it off. `lifecycle` defaults to the daily
+   * digest and is user-disableable, so a safeguarding concern routed there
+   * could sit unseen until morning or never arrive at all. `security` has the
+   * right delivery but the wrong label: the preferences page describes it as
+   * sign-in and password alerts, and a child-protection alert does not belong
+   * under that sentence.
+   *
+   * Named for the branch inbox it points at, `/concerns`, which holds both
+   * kinds. Welfare and safeguarding share a category because they share an
+   * inbox and a duty; the two event types below keep them distinguishable.
+   */
+  Concerns: 'concerns',
 } as const;
 export type NotificationCategory = (typeof NotificationCategory)[keyof typeof NotificationCategory];
 
@@ -28,7 +45,31 @@ export const NOTIFICATION_CATEGORIES: readonly NotificationCategory[] = [
   NotificationCategory.Rota,
   NotificationCategory.Uniform,
   NotificationCategory.DeptRecruitment,
+  NotificationCategory.Concerns,
 ];
+
+/**
+ * Categories a member may not switch off or defer to the daily digest.
+ *
+ * Two kinds of message sit here. `security` is about the reader's own account,
+ * where an attacker silencing the alert is the whole point of silencing it.
+ * `concerns` is about somebody else's safety, where the reader holds a duty
+ * rather than a preference: a Safeguarding Lead who has muted safeguarding is
+ * not a Safeguarding Lead.
+ *
+ * This is the one list. `loadPreferences`, `listEffectivePreferences`,
+ * `upsertPreference` and the settings page all read it, because the previous
+ * shape hard-coded `=== Security` in four places and adding a second locked
+ * category meant finding all four.
+ */
+export const NOTIFICATION_ALWAYS_ON_CATEGORIES: readonly NotificationCategory[] = [
+  NotificationCategory.Security,
+  NotificationCategory.Concerns,
+];
+
+export function isAlwaysOnCategory(category: NotificationCategory): boolean {
+  return NOTIFICATION_ALWAYS_ON_CATEGORIES.includes(category);
+}
 
 export const NotificationCadence = {
   Immediate: 'immediate',
@@ -49,6 +90,7 @@ export const NOTIFICATION_DEFAULT_CADENCE: Record<NotificationCategory, Notifica
   rota: 'immediate',
   uniform: 'immediate',
   dept_recruitment: 'immediate',
+  concerns: 'immediate',
 };
 
 /**
@@ -62,6 +104,7 @@ export const NOTIFICATION_CATEGORY_LABEL: Record<NotificationCategory, string> =
   rota: 'Rota',
   uniform: 'Uniform',
   dept_recruitment: 'Department recruitment',
+  concerns: 'Welfare and safeguarding',
 };
 
 export const NOTIFICATION_CATEGORY_DESCRIPTION: Record<NotificationCategory, string> = {
@@ -72,6 +115,7 @@ export const NOTIFICATION_CATEGORY_DESCRIPTION: Record<NotificationCategory, str
   rota: 'Rota confirmations, swap requests, day-before reminders.',
   uniform: 'Uniform set or updated for a department you lead.',
   dept_recruitment: 'Interview scheduled, offer extended, probation milestones.',
+  concerns: 'A welfare or safeguarding concern was raised at your branch. Always on.',
 };
 
 /**
@@ -118,6 +162,9 @@ export const NotificationEventType = {
   RotaSwapRequested: 'rota.swap_requested',
   // ── Uniform ──
   UniformScheduleSet: 'uniform.schedule_set',
+  // ── Concerns ──
+  ConcernsWelfareRaised: 'concerns.welfare_raised',
+  ConcernsSafeguardingRaised: 'concerns.safeguarding_raised',
 } as const;
 export type NotificationEventType = (typeof NotificationEventType)[keyof typeof NotificationEventType];
 

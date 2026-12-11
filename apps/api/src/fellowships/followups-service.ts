@@ -16,6 +16,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { authHasAnyCapability, ANY_SCOPE } from '../lib/grants';
+import { dispatchConcernsRaised } from '../notifications/concerns';
 
 const DEFAULT_OVERDUE_DAYS = 7;
 
@@ -158,6 +159,16 @@ export async function createFellowshipFollowup(
     })
     .returning();
 
+  // Awaited, not floated: CF Workers cancel un-awaited promises the moment the
+  // response returns. dispatchConcernsRaised swallows its own errors, so this
+  // cannot fail the write that has already happened.
+  await dispatchConcernsRaised(db, {
+    branchId: fellowship.branchId,
+    followupId: created!.id,
+    welfare: created!.welfareConcern,
+    safeguarding: created!.safeguardingConcern,
+  });
+
   return created!;
 }
 
@@ -190,12 +201,16 @@ export async function updateFellowshipFollowup(
   followupId: string,
   input: UpdateFellowshipFollowupInput,
 ) {
-  await enforceFellowshipAccess(db, auth, fellowshipId);
+  const fellowship = await enforceFellowshipAccess(db, auth, fellowshipId);
 
   const [existing] = await db
     .select({
       id: memberFollowups.id,
       fellowshipId: memberFollowups.fellowshipId,
+      // Read before the patch so the concern dispatch below can tell a flag
+      // being raised from a flag that was already set.
+      welfareConcern: memberFollowups.welfareConcern,
+      safeguardingConcern: memberFollowups.safeguardingConcern,
     })
     .from(memberFollowups)
     .where(eq(memberFollowups.id, followupId));
@@ -216,12 +231,44 @@ export async function updateFellowshipFollowup(
   if (input.notes !== undefined) patch.notes = input.notes;
   if (input.nextFollowUpDate !== undefined) patch.nextFollowUpDate = input.nextFollowUpDate;
   if (input.assignedToId !== undefined) patch.assignedToId = input.assignedToId;
+  // The 0046 visit-shape fields. Every one was declared on the input interface
+  // AND accepted by the Zod schema, and none was ever written: the patch
+  // stopped at assignedToId, so the route returned 200 and the unchanged row
+  // while the caller believed the edit had landed. Same defect as the
+  // department twin. The two concern flags are the half that matters here.
+  if (input.type !== undefined) patch.type = input.type;
+  if (input.methods !== undefined) patch.methods = input.methods;
+  if (input.contactReached !== undefined) patch.contactReached = input.contactReached;
+  if (input.interestLevel !== undefined) patch.interestLevel = input.interestLevel;
+  if (input.visitKind !== undefined) patch.visitKind = input.visitKind;
+  if (input.visitAnnounced !== undefined) patch.visitAnnounced = input.visitAnnounced;
+  if (input.visitArrivalAt !== undefined) {
+    patch.visitArrivalAt = input.visitArrivalAt ? new Date(input.visitArrivalAt) : null;
+  }
+  if (input.visitDepartureAt !== undefined) {
+    patch.visitDepartureAt = input.visitDepartureAt ? new Date(input.visitDepartureAt) : null;
+  }
+  if (input.visitOutcome !== undefined) patch.visitOutcome = input.visitOutcome;
+  if (input.companionMemberIds !== undefined) patch.companionMemberIds = input.companionMemberIds;
+  if (input.welfareConcern !== undefined) patch.welfareConcern = input.welfareConcern;
+  if (input.safeguardingConcern !== undefined) patch.safeguardingConcern = input.safeguardingConcern;
 
   const [updated] = await db
     .update(memberFollowups)
     .set(patch)
     .where(eq(memberFollowups.id, followupId))
     .returning();
+
+  // Only on the false -> true transition. Editing the notes on a row that
+  // already carries a concern must not re-announce it, or the inbox trains its
+  // readers to ignore the alert. Unticking and re-ticking does tell again,
+  // which is correct: that is a concern being raised afresh.
+  await dispatchConcernsRaised(db, {
+    branchId: fellowship.branchId,
+    followupId,
+    welfare: updated!.welfareConcern && !existing.welfareConcern,
+    safeguarding: updated!.safeguardingConcern && !existing.safeguardingConcern,
+  });
 
   return updated!;
 }
