@@ -61,6 +61,7 @@ import {
   upsertPreference,
 } from './service';
 import { NotificationEventType, NotificationCategory } from '@kairos/types';
+import { logger } from '@kairos/utils';
 
 const memberAId = 'aaaa0000-0000-0000-0000-000000000001';
 const memberBId = 'bbbb0000-0000-0000-0000-000000000002';
@@ -82,13 +83,78 @@ describe('dispatchNotification', () => {
     expect(insertCalls).toHaveLength(0);
   });
 
-  it('no-ops on empty recipient list', async () => {
+  /**
+   * "Nobody was told" used to be indistinguishable from "everybody was told".
+   *
+   * An empty recipient list returned before the `try`, before any logging, and
+   * wrote no `notification_events` row, so a branch with no Safeguarding Lead
+   * produced a silent no-op on the one event type that exists to reach a
+   * responsible adult. There was nothing to find afterwards and nothing to
+   * alert on.
+   *
+   * Two separate silences, with different diagnoses: nobody holds the role, or
+   * somebody does and none of them is reachable. A deactivated Safeguarding
+   * Lead still holds the grant, so from the rota the branch looks covered.
+   */
+  it('warns rather than returning silently when nobody was resolved', async () => {
+    const warn = vi.spyOn(logger, 'warn');
     await dispatchNotification(mockDb, {
-      eventType: NotificationEventType.SecurityPasswordChanged,
+      eventType: NotificationEventType.LifecycleChildAgedOut,
       recipientMemberIds: [],
-      payload: { occurredAt: new Date(), loginUrl: 'http://x' },
+      branchId: 'branch-bristol',
+      payload: { childName: 'Grace', branchName: 'Bristol', portalUrl: 'http://x' },
     });
     expect(sendMock).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      'notification: no recipients',
+      expect.objectContaining({
+        eventType: NotificationEventType.LifecycleChildAgedOut,
+        branchId: 'branch-bristol',
+      }),
+    );
+    warn.mockRestore();
+  });
+
+  it('warns when recipients were resolved but none of them is reachable', async () => {
+    // The Lead exists and is deactivated. Resolution succeeded, delivery
+    // reached nobody, and the counts in the log tell the two apart.
+    const warn = vi.spyOn(logger, 'warn');
+    setupSelectSequence(
+      [{ id: memberAId, email: null, firstName: 'Alice', isActive: false }],
+      [],
+    );
+
+    await dispatchNotification(mockDb, {
+      eventType: NotificationEventType.LifecycleChildAgedOut,
+      recipientMemberIds: [memberAId],
+      branchId: 'branch-bristol',
+      payload: { childName: 'Grace', branchName: 'Bristol', portalUrl: 'http://x' },
+    });
+
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      'notification: no recipient reachable',
+      expect.objectContaining({ resolved: 1, activeWithEmail: 0 }),
+    );
+    warn.mockRestore();
+  });
+
+  it('does not warn when somebody was actually told', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    setupSelectSequence(
+      [{ id: memberAId, email: 'a@x.com', firstName: 'Alice', isActive: true }],
+      [],
+    );
+
+    await dispatchNotification(mockDb, {
+      eventType: NotificationEventType.SecurityPasswordChanged,
+      recipientMemberIds: [memberAId],
+      payload: { occurredAt: new Date(), loginUrl: 'http://x' },
+    });
+
+    expect(sendMock).toHaveBeenCalledOnce();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('sends immediately for security and records sentAt', async () => {

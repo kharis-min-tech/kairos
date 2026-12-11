@@ -8,7 +8,6 @@ import {
   membershipSessionRecords,
   members,
   branches,
-  branchLeadership,
   memberRoles,
   roles,
   serviceAttendance,
@@ -39,6 +38,7 @@ import {
 import { resolveLeaderScopeMemberIds } from '../lib/leader-scope';
 import { setMembershipClassCompleted } from '../members/service';
 import { dispatchNotification } from '../notifications/service';
+import { resolveMainPastor } from '../notifications/recipients';
 import type { z } from 'zod';
 import type {
   createCohortSchema,
@@ -456,16 +456,10 @@ async function branchMembershipNotifyRecipients(
   branchId: string,
 ): Promise<string[]> {
   const [pastors, champions] = await Promise.all([
-    db
-      .select({ memberId: branchLeadership.memberId })
-      .from(branchLeadership)
-      .where(
-        and(
-          eq(branchLeadership.branchId, branchId),
-          eq(branchLeadership.role, 'Main Pastor'),
-          eq(branchLeadership.isCurrent, true),
-        ),
-      ),
+    // Shared with the safeguarding path rather than hand-written twice: the
+    // same query lived here and was about to be written a third time for the
+    // aged-out-child alert.
+    resolveMainPastor(db, branchId),
     db
       .select({ memberId: memberRoles.memberId })
       .from(memberRoles)
@@ -481,8 +475,7 @@ async function branchMembershipNotifyRecipients(
       ),
   ]);
 
-  const ids = new Set<string>();
-  for (const p of pastors) if (p.memberId) ids.add(p.memberId);
+  const ids = new Set<string>(pastors);
   for (const c of champions) if (c.memberId) ids.add(c.memberId);
   return Array.from(ids);
 }
