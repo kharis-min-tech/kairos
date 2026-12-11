@@ -34,6 +34,7 @@ import {
   authHasAnyCapability,
   authHasCapability,
   branchIdsWithCapability,
+  ANY_SCOPE,
 } from '../lib/grants';
 import { resolveLeaderScopeMemberIds } from '../lib/leader-scope';
 import { setMembershipClassCompleted } from '../members/service';
@@ -1479,7 +1480,7 @@ export async function getBranchMembershipView(db: Database, auth: AuthContext) {
   const ledMemberIds =
     admin ||
     branchIds.length > 0 ||
-    !authHasAnyCapability(auth, 'fellowship:read', 'department:read')
+    !authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')
       ? null
       : await resolveLeaderScopeMemberIds(db, auth, auth.branchId);
   const leadsPeople = !!ledMemberIds && ledMemberIds.length > 0;

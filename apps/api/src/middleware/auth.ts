@@ -11,7 +11,8 @@ import type { AuthContext, Capability, RoleScope } from '@kairos/types';
 // these as 403.
 import { UnauthorizedError, ForbiddenError } from '@kairos/utils';
 import { db } from '../db';
-import { resolveGrants, authHasCapability } from '../lib/grants';
+import { resolveGrants, authHasCapability, ANY_SCOPE } from '../lib/grants';
+import type { CapabilityScope } from '../lib/grants';
 import { getAuthSecrets } from '../lib/auth-secrets';
 import { MFA_TOKEN_KIND } from '../lib/token-kinds';
 
@@ -160,24 +161,38 @@ export function requireBranchSystemAdmin(branchIdParam = 'id') {
 /**
  * RBAC Phase 2: capability-based gate middleware.
  *
- * `cap` is the required capability (e.g. `'branch:rbac'`). `scopeFn` optionally
- * extracts the request-scoped entity to check against (typically the URL
- * param) — without it, the gate passes as long as ANY grant carries `cap`.
+ * `cap` is the required capability (e.g. `'branch:rbac'`). `scope` is either a
+ * closure extracting the entity this request targets, usually out of the URL
+ * or the validated body, or `ANY_SCOPE` for a gate that deliberately has no
+ * target.
+ *
+ * It is required. It used to be optional, and an omitted scope passed as long
+ * as ANY grant carried `cap`, so a bare `requireCapability('branch:write')` on
+ * `DELETE /fellowships/:id` read as a gate and admitted anyone who could write
+ * to any branch in the church. Most of those routes were saved only by the
+ * service's own check behind them, which is exactly the kind of safety nobody
+ * should be relying on by accident. Naming `ANY_SCOPE` makes the coarse gates
+ * deliberate and the rest impossible to write by mistake.
+ *
+ * A closure returning `null` still degrades to the coarse check, unchanged:
+ * `branchIdFromBody` does this when the body names no branch, and the service
+ * behind it holds the authoritative check. That path is a pre-gate, same as
+ * `ANY_SCOPE`, and is left alone here rather than turned into a 403 — a body
+ * with no branch is a shape question, not an authority one.
  *
  * Scope narrowing: a scope-bound token (`auth.scope`) is refused if the
  * URL targets a different entity of the same scope kind — same shape as
  * the legacy `requireBranchAdmin`/`requireBranchSystemAdmin` checks.
- *
- * Admin + pastor still pass via `hasCapability`'s break-glass / transitional
- * shim (removed in Phase 4).
  */
 export function requireCapability(
   cap: Capability,
-  scopeFn?: (c: Context) => (RoleScope & { branchId?: string }) | null,
+  scope:
+    | ((c: Context) => (RoleScope & { branchId?: string }) | null)
+    | typeof ANY_SCOPE,
 ) {
   return async (c: Context, next: Next) => {
     const auth = c.get('auth');
-    const target = scopeFn?.(c) ?? undefined;
+    const target = scope === ANY_SCOPE ? null : (scope(c) ?? null);
     if (
       target &&
       auth.scope &&
@@ -186,7 +201,7 @@ export function requireCapability(
     ) {
       throw new ForbiddenError('Insufficient permissions');
     }
-    if (!authHasCapability(auth, cap, target)) {
+    if (!authHasCapability(auth, cap, target ?? ANY_SCOPE)) {
       throw new ForbiddenError('Insufficient permissions');
     }
     await next();
@@ -221,19 +236,24 @@ export function branchIdFromBody(c: Context): (RoleScope & { branchId?: string }
  * (this module imports the db singleton, which throws at module-load time
  * when DATABASE_URL is unset — bad for unit tests).
  */
-export { authHasAnyCapability } from '../lib/grants';
+export { authHasAnyCapability, ANY_SCOPE } from '../lib/grants';
 
 /**
  * Wide-gate variant of requireCapability: passes if the caller holds ANY of
- * the listed capabilities, ignoring scope. Used for aggregate read endpoints
+ * the listed capabilities over `scope`. Used for aggregate read endpoints
  * (e.g. attendance reports) where the URL doesn't name a specific entity and
- * the service layer scopes the result set by what the caller's grants allow.
+ * the service layer scopes the result set by what the caller's grants allow —
+ * those pass `ANY_SCOPE`, which is what every call site does today.
+ *
+ * `scope` leads because the capabilities are variadic. It takes a scope rather
+ * than a closure: a route that knows its target wants `requireCapability`,
+ * which can read the request.
  */
-export function requireAnyCapability(...caps: Capability[]) {
+export function requireAnyCapability(scope: CapabilityScope, ...caps: Capability[]) {
   return async (c: Context, next: Next) => {
     const auth = c.get('auth');
     for (const cap of caps) {
-      if (authHasCapability(auth, cap)) {
+      if (authHasCapability(auth, cap, scope)) {
         await next();
         return;
       }

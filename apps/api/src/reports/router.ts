@@ -22,7 +22,7 @@ reportsRouter.use('*', authMiddleware);
  * eventually be trusted.
  *
  * Scoped to the caller's own branch, deliberately. A scope-less
- * `requireCapability('branch:read')` is true for anyone holding the
+ * `requireCapability('branch:read', ANY_SCOPE)` is true for anyone holding the
  * capability on ANY branch, which is the recurring bug class in this codebase.
  */
 const requireBranchRead = requireCapability('branch:read', (c) => ({

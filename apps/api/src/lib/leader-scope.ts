@@ -7,7 +7,7 @@ import {
   fellowshipMembers,
 } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
-import { authHasCapability, authHasAnyCapability } from './grants';
+import { authHasCapability, authHasAnyCapability, ANY_SCOPE } from './grants';
 
 /**
  * Auto-narrow reports for fellowship/department leaders without branch:read.
@@ -60,7 +60,7 @@ export async function resolveLeaderScopeMemberIds(
   // hold nothing over fails the scoped check above, carries no group
   // capability either, and so used to arrive here and be handed that branch
   // branch-wide.
-  if (!authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
+  if (!authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) {
     return [auth.memberId];
   }
 
@@ -254,6 +254,6 @@ export function resolveHomeAltitude(auth: AuthContext): HomeAltitude {
   if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: auth.branchId })) {
     return 'branch';
   }
-  if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) return 'group';
+  if (authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) return 'group';
   return 'personal';
 }

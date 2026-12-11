@@ -25,7 +25,7 @@ import {
   type FairnessSlot,
 } from './rota-fairness';
 import { enforceScopeAllows } from '../lib/scope';
-import { authHasAnyCapability } from '../lib/grants';
+import { authHasAnyCapability, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import { resolveDepartmentLeads } from '../notifications/recipients';
 import { NotificationEventType } from '@kairos/types';
@@ -62,7 +62,7 @@ function enforceLeaderOrAbove(
   // effective only where it was granted; the model is attendance/service.ts.
   if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId })) return;
   const isLead =
-    authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read') &&
     (bd.leadMemberId === auth.memberId || bd.deputyMemberId === auth.memberId);
   if (isLead) {
     enforceScopeAllows(auth, 'department', bd.id);

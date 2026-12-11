@@ -12,6 +12,8 @@ import {
   branchIdsWithCapability,
   hasCapability,
   resolveGrants,
+  ANY_SCOPE,
+  authHasAnyCapability,
 } from './grants';
 
 // ── hasCapability ──────────────────────────────────────────
@@ -580,16 +582,21 @@ describe('branchIdsWithCapability — which branches, not whether any', () => {
   /**
    * The trap this helper exists to close, pinned so it cannot be forgotten.
    *
-   * `authHasCapability(auth, 'branch:read')` with no scope asks "do you hold
-   * this anywhere?", and code that then filters by `auth.branchId` reads as
-   * though it asked "do you hold this HERE?". Both of these assertions are
-   * true at once, and that is the whole bug: the caller passes the gate while
-   * the branch they passed it for is not the branch the query goes on to use.
+   * The unscoped question asks "do you hold this anywhere?", and code that
+   * then filters by `auth.branchId` reads as though it asked "do you hold
+   * this HERE?". All three of these assertions are true at once, and that is
+   * the whole bug: the caller passes the gate while the branch they passed it
+   * for is not the branch the query goes on to use.
+   *
+   * Since the scope argument became required, the first line can only be
+   * written as `ANY_SCOPE`. The behaviour is identical to the old two-argument
+   * call, which is the point: nothing was tightened here, the omission was
+   * made impossible to write by accident.
    */
   it('is true-for-any where the scope-less check is, but names the branch', () => {
     const a = auth([bdaOver(GRANTED)]);
     // The gate the old code used: true, on a branch they have no grant for.
-    expect(authHasCapability(a, 'branch:read')).toBe(true);
+    expect(authHasCapability(a, 'branch:read', ANY_SCOPE)).toBe(true);
     expect(authHasCapability(a, 'branch:read', { kind: 'branch', id: HOME })).toBe(false);
     // What the query actually needed to know.
     expect(branchIdsWithCapability(a, 'branch:read')).toEqual([GRANTED]);
@@ -645,5 +652,96 @@ describe('branchIdsWithCapability — which branches, not whether any', () => {
       branchId: HOME,
     };
     expect(branchIdsWithCapability(auth([fellowshipLeader]), 'branch:rbac')).toEqual([]);
+  });
+});
+
+// ── ANY_SCOPE ───────────────────────────────────────────────
+//
+// The sentinel is not a behaviour change and these cases say so in both
+// directions: it admits exactly what the old two-argument call admitted, and
+// it refuses exactly what that refused. If a later edit quietly turns it into
+// a bypass — an early `return true` for the sentinel, say — the second and
+// third cases here go red while nothing else in the suite moves.
+
+describe('ANY_SCOPE — the unscoped question, written down', () => {
+  const HOME = 'branch-london-central';
+  const GRANTED = 'branch-freetown';
+  const FELLOWSHIP = 'fellowship-mercy';
+  const OTHER_FELLOWSHIP = 'fellowship-grace';
+
+  const auth = (grants: Grant[], systemRole: SystemRole = 'member') =>
+    ({ systemRole, memberId: 'M-1', branchId: HOME, grants }) as never;
+
+  const bdaOver = (branchId: string): Grant => ({
+    role: FunctionalRole.BranchDataAdmin,
+    scope: { kind: 'branch', id: branchId },
+    branchId,
+  });
+
+  const leaderOf = (fellowshipId: string): Grant => ({
+    role: FunctionalRole.FellowshipLeader,
+    scope: { kind: 'fellowship', id: fellowshipId },
+    branchId: HOME,
+  });
+
+  it('admits a holder of the capability over anywhere at all', () => {
+    expect(authHasCapability(auth([bdaOver(GRANTED)]), 'branch:read', ANY_SCOPE)).toBe(true);
+  });
+
+  it('still refuses a caller who holds the capability nowhere', () => {
+    // The load-bearing half. `ANY_SCOPE` is "any scope you hold", not "no
+    // check" — a gate carrying it is still a gate.
+    expect(authHasCapability(auth([]), 'branch:read', ANY_SCOPE)).toBe(false);
+    expect(authHasCapability(auth([leaderOf(FELLOWSHIP)]), 'branch:rbac', ANY_SCOPE)).toBe(false);
+  });
+
+  it('is not itself a scope a grant can match', () => {
+    // A grant whose scope id somehow equalled the sentinel string must not
+    // become a universal grant. The sentinel is deliberately not a uuid, so
+    // this is defence against a future hand-written fixture rather than
+    // against anything the database can store.
+    const forged: Grant = {
+      role: FunctionalRole.BranchAdmin,
+      scope: { kind: 'branch', id: ANY_SCOPE },
+      branchId: HOME,
+    };
+    expect(authHasCapability(auth([forged]), 'branch:read', { kind: 'branch', id: HOME })).toBe(
+      false,
+    );
+  });
+
+  it('a platform admin passes it, as they pass every scope', () => {
+    expect(authHasCapability(auth([], 'admin'), 'branch:read', ANY_SCOPE)).toBe(true);
+  });
+
+  describe('authHasAnyCapability', () => {
+    it('ORs over the capabilities at the scope it is given', () => {
+      const a = auth([leaderOf(FELLOWSHIP)]);
+      expect(
+        authHasAnyCapability(a, { kind: 'fellowship', id: FELLOWSHIP }, 'fellowship:read', 'department:read'),
+      ).toBe(true);
+    });
+
+    it('narrows to the named entity, which the unscoped form cannot', () => {
+      // This is the capability the signature change buys. Before it, the only
+      // question this function could ask was the first assertion, so a guard
+      // wanting the second had to call `authHasCapability` twice by hand.
+      const a = auth([leaderOf(FELLOWSHIP)]);
+      expect(authHasAnyCapability(a, ANY_SCOPE, 'fellowship:read', 'department:read')).toBe(true);
+      expect(
+        authHasAnyCapability(
+          a,
+          { kind: 'fellowship', id: OTHER_FELLOWSHIP },
+          'fellowship:read',
+          'department:read',
+        ),
+      ).toBe(false);
+    });
+
+    it('is false when the caller holds none of them, ANY_SCOPE included', () => {
+      expect(
+        authHasAnyCapability(auth([]), ANY_SCOPE, 'fellowship:read', 'department:read'),
+      ).toBe(false);
+    });
   });
 });

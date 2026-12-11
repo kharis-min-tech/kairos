@@ -213,22 +213,80 @@ export function hasCapability(
 // `hasCapability`. The Phase 2 legacy-array fallback was removed in this
 // phase — Phase 3e backfilled BSA/BDA into `member_roles`, so grants are
 // now the authoritative signal.
+/**
+ * The opt-out for a capability question that genuinely has no target.
+ *
+ * Passing this is the same check as passing no scope at all: true when the
+ * caller holds `cap` over anything. The difference is that it is now written
+ * down. `authHasCapability(auth, 'branch:read')` and
+ * `authHasCapability(auth, 'branch:read', ANY_SCOPE)` behaved identically, but
+ * only the second one tells a reader that nobody forgot the target.
+ *
+ * That distinction is the whole point. 46 call sites in this app asked the
+ * unscoped question and then narrowed to `auth.branchId`, which reads as
+ * "branch admins see their branch" and means "anyone who administers any
+ * branch sees their OWN home branch" — one they may hold no grant over. It was
+ * measured: a Branch Data Admin granted over Freetown, home branch London
+ * Central, read London Central's souls and could not read Freetown's. Every
+ * one of those sites was green in a test suite that never passed a scope.
+ *
+ * An ESLint rule could have caught the shape. A required argument means it
+ * cannot be written, which is a different kind of guarantee, and it costs six
+ * lines instead of a dependency this repo does not have.
+ *
+ * Three questions are legitimately unscoped, and they are the only ones that
+ * should carry this:
+ *
+ *   1. A coarse route pre-gate, where the scoped check needs a row the router
+ *      has not read yet, and the service does it: `POST /members/:id/approve`.
+ *   2. A tier question: "are you any kind of group leader", asked beside an
+ *      identity check on the entity itself.
+ *   3. An export or aggregate read whose rows are then filtered to exactly
+ *      what the caller could already see.
+ *
+ * Anything else that reaches for this is asking the wrong question. If the
+ * target is known, pass it. If the answer is a set, call
+ * `branchIdsWithCapability` or `branchIdsVisibleFor`.
+ */
+export const ANY_SCOPE = 'any-scope:deliberately-unscoped' as const;
+
+/**
+ * Either a real target, or the named opt-out above. There is no third option
+ * and, deliberately, no `undefined`.
+ */
+export type CapabilityScope = (RoleScope & { branchId?: string }) | typeof ANY_SCOPE;
+
 export function authHasCapability(
   auth: AuthContext & { grants?: readonly Grant[] },
   cap: Capability,
-  scope?: RoleScope & { branchId?: string },
+  scope: CapabilityScope,
 ): boolean {
-  return hasCapability(auth.grants ?? [], auth.systemRole, cap, scope);
+  return hasCapability(
+    auth.grants ?? [],
+    auth.systemRole,
+    cap,
+    scope === ANY_SCOPE ? undefined : scope,
+  );
 }
 
 /**
- * Variadic OR over capabilities. Returns true if the caller holds ANY of the
- * supplied capabilities (any scope). Used by service-level checks that
- * accept "branch-tier OR fellowship-tier OR department-tier" leadership.
+ * Variadic OR over capabilities: true if the caller holds ANY of them over
+ * `scope`. Used by service-level checks that accept "branch-tier OR
+ * fellowship-tier OR department-tier" leadership.
+ *
+ * The scope comes before the capabilities because the capabilities are
+ * variadic, and it is required for the same reason it is required on
+ * `authHasCapability`. The "Any" in the name was the hazard: it means any
+ * CAPABILITY, and every caller read it as covering the scope too. Each one
+ * now says `ANY_SCOPE` or names its target.
  */
-export function authHasAnyCapability(auth: AuthContext, ...caps: Capability[]): boolean {
+export function authHasAnyCapability(
+  auth: AuthContext,
+  scope: CapabilityScope,
+  ...caps: Capability[]
+): boolean {
   for (const cap of caps) {
-    if (authHasCapability(auth, cap)) return true;
+    if (authHasCapability(auth, cap, scope)) return true;
   }
   return false;
 }

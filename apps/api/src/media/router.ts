@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { successResponse, AppError } from '@kairos/utils';
 import { authMiddleware, getAuth } from '../middleware/auth';
-import { authHasCapability } from '../lib/grants';
+import { authHasCapability, ANY_SCOPE } from '../lib/grants';
 import { mintUploadUrlSchema } from './schemas';
 import { mintUploadUrl } from './service';
 
@@ -39,7 +39,7 @@ mediaRouter.post(
       // Marked for `ANY_SCOPE` when the third argument becomes required.
       const allowed =
         auth.systemRole === 'admin' ||
-        authHasCapability(auth, 'department:write');
+        authHasCapability(auth, 'department:write', ANY_SCOPE);
       if (!allowed) {
         throw new AppError(403, 'You cannot upload uniform images.', 'FORBIDDEN');
       }

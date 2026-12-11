@@ -17,7 +17,7 @@ import {
 import type { AuthContext } from '@kairos/types';
 import { NotFoundError, ForbiddenError, ConflictError, ValidationError } from '@kairos/utils';
 import { createMemberShell } from '../lib/member-shell';
-import { authHasAnyCapability, branchIdsVisibleFor } from '../lib/grants';
+import { authHasAnyCapability, branchIdsVisibleFor, ANY_SCOPE } from '../lib/grants';
 import { signQrToken, verifyQrToken } from './self-check-in-qr';
 import {
   resolveLeaderScopeMemberIds,
@@ -99,7 +99,7 @@ async function enforceServiceWriter(
  * for `ANY_SCOPE` when the third argument becomes required.
  */
 function enforceReportReader(auth: AuthContext) {
-  if (authHasCapability(auth, 'branch:read') || authHasAnyCapability(auth, 'fellowship:read', 'department:read')) return;
+  if (authHasCapability(auth, 'branch:read', ANY_SCOPE) || authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) return;
   throw new ForbiddenError('Only leaders, pastors, and admins can view attendance reports');
 }
 
@@ -745,7 +745,7 @@ async function performSelfCheckIn(
   //
   // Marked for `ANY_SCOPE` when the third argument becomes required. Pinned
   // by a test so a later sweep does not "fix" it by accident.
-  if (row.branchId !== auth.branchId && !authHasCapability(auth, 'branch:read')) {
+  if (row.branchId !== auth.branchId && !authHasCapability(auth, 'branch:read', ANY_SCOPE)) {
     throw new ForbiddenError('You can only self-check-in at your home branch');
   }
 

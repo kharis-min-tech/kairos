@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireRole, requireCapability, getAuth } from '../middleware/auth';
+import { authMiddleware, requireRole, requireCapability, getAuth, ANY_SCOPE } from '../middleware/auth';
 import { db } from '../db';
 import { readCfImagesConfigOrNull } from '../media/service';
 import { getAuthSecrets } from '../lib/auth-secrets';
@@ -94,7 +94,7 @@ membersRouter.get('/', zValidator('query', listMembersQuerySchema), async (c) =>
   return c.json(successResponse(result));
 });
 
-membersRouter.post('/', requireCapability('branch:write'), zValidator('json', createMemberSchema), async (c) => {
+membersRouter.post('/', requireCapability('branch:write', ANY_SCOPE), zValidator('json', createMemberSchema), async (c) => {
   const auth = getAuth(c);
   const input = c.req.valid('json');
   const result = await createMember(db, input, auth);
@@ -107,7 +107,7 @@ membersRouter.post('/', requireCapability('branch:write'), zValidator('json', cr
 // `importMemberRowSchema` before it reaches the insert.
 membersRouter.post(
   '/import',
-  requireCapability('branch:write'),
+  requireCapability('branch:write', ANY_SCOPE),
   zValidator('form', importMembersFormSchema),
   async (c) => {
     const auth = getAuth(c);
@@ -118,7 +118,7 @@ membersRouter.post(
   },
 );
 
-membersRouter.get('/export', requireCapability('branch:write'), async (c) => {
+membersRouter.get('/export', requireCapability('branch:write', ANY_SCOPE), async (c) => {
   const auth = getAuth(c);
   // extractRequestContext so the audit row carries the IP the file left to.
   const csv = await exportMembersCsv(db, auth, extractRequestContext(c));
@@ -139,7 +139,7 @@ membersRouter.get('/export', requireCapability('branch:write'), async (c) => {
 //
 // Marked for the ANY_SCOPE pass, which makes the third argument required so
 // that a deliberately unscoped check reads as one.
-membersRouter.get('/roles', requireCapability('branch:rbac'), async (c) => {
+membersRouter.get('/roles', requireCapability('branch:rbac', ANY_SCOPE), async (c) => {
   const allRoles = await listRoles(db);
   return c.json(successResponse(allRoles));
 });
@@ -203,7 +203,7 @@ membersRouter.patch('/:id/active-branch', async (c) => {
   return c.json(successResponse(result, 'Active branch updated'));
 });
 
-membersRouter.delete('/:id', requireCapability('branch:write'), async (c) => {
+membersRouter.delete('/:id', requireCapability('branch:write', ANY_SCOPE), async (c) => {
   const member = await deactivateMember(db, c.req.param('id')!, getAuth(c));
   return c.json(successResponse(member, 'Member deactivated'));
 });
@@ -233,7 +233,7 @@ membersRouter.post('/:id/mfa-reset', requireRole('admin'), async (c) => {
   );
 });
 
-membersRouter.post('/:id/reactivate', requireCapability('branch:write'), async (c) => {
+membersRouter.post('/:id/reactivate', requireCapability('branch:write', ANY_SCOPE), async (c) => {
   const auth = getAuth(c);
   const member = await reactivateMember(db, c.req.param('id')!, auth);
   return c.json(successResponse(member, 'Member reactivated'));
@@ -261,7 +261,7 @@ membersRouter.get('/:id/followups', async (c) => {
 
 // ── Approval ───────────────────────────────────────────────
 
-membersRouter.post('/:id/approve', requireCapability('signup:approve'), zValidator('json', approveMemberSchema), async (c) => {
+membersRouter.post('/:id/approve', requireCapability('signup:approve', ANY_SCOPE), zValidator('json', approveMemberSchema), async (c) => {
   const auth = getAuth(c);
   const { approved } = c.req.valid('json');
   const member = await approveMember(db, c.req.param('id'), approved, auth);
@@ -274,7 +274,7 @@ membersRouter.post('/:id/approve', requireCapability('signup:approve'), zValidat
 
 membersRouter.post(
   '/:id/membership-class',
-  requireCapability('branch:write'),
+  requireCapability('branch:write', ANY_SCOPE),
   zValidator('json', setMembershipClassSchema),
   async (c) => {
     const auth = getAuth(c);
