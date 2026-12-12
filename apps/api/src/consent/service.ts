@@ -36,10 +36,28 @@ import {
  * so its text is unchanged and re-asking for marketing consent would be
  * asking a fresh question we have no reason to ask.
  */
+
+/**
+ * ── Why `privacy` alone moved on to 2026-12-v3 ────────────────────────────
+ *
+ * The privacy notice in the app was an unapproved draft. It has been replaced
+ * word for word by the approved Kharis Ministries Privacy Statement, which is
+ * charity-wide rather than iKharis-specific. That is a material change and not
+ * a rename: the controller is now named as Kharis Ministries rather than
+ * Kharis Church, the contact address is dataprotection@kharis.org rather than
+ * privacy@kharis.org, the statement covers everyone whose data the charity
+ * holds rather than only people with an account, and the retention section
+ * gives criteria rather than the seven specific periods the draft published.
+ *
+ * Somebody who accepted 2026-11-v2 agreed to different words, so their
+ * acceptance cannot be carried over. The other four types are untouched: their
+ * text has not changed, and re-prompting for them would be asking a question
+ * we have no reason to ask.
+ */
 export function getCurrentConsentVersions(): Record<ConsentType, string> {
   return {
     terms: process.env['CONSENT_VERSION_TERMS'] ?? '2026-11-v2',
-    privacy: process.env['CONSENT_VERSION_PRIVACY'] ?? '2026-11-v2',
+    privacy: process.env['CONSENT_VERSION_PRIVACY'] ?? '2026-12-v3',
     marketing: process.env['CONSENT_VERSION_MARKETING'] ?? '1.0',
     acceptable_use: process.env['CONSENT_VERSION_ACCEPTABLE_USE'] ?? '2026-11-v2',
     admin_confidentiality:
