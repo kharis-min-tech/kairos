@@ -1,7 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { useUnguardedMinors, useDormantMinors, useReviewMinor } from '@/hooks/use-members';
+import { useCapabilities } from '@/hooks/use-capabilities';
+import { AttachGuardianDialog } from '@/components/guardian-links';
 import { Button, Card, CardContent, Pagination } from '@kairos/ui';
 import { formatShortDate } from '@kairos/core';
 import type { UnguardedMinor, DormantMinor, PaginatedResponse } from '@kairos/types';
@@ -174,22 +177,53 @@ function UnguardedSection({
   );
 }
 
+/**
+ * The row stopped being one big link.
+ *
+ * It was a `<Link>` wrapping everything, which is why this list shipped with
+ * no action on it: there is nowhere to put a button inside a link. So the name
+ * is the link and the action sits beside it. That is also the accessible
+ * shape; a button nested in an anchor is not.
+ *
+ * The queue's whole purpose is "these children have nobody", and until now
+ * reading it was all anyone could do. The dormant list directly below has had
+ * two buttons the entire time.
+ */
 function UnguardedRow({ minor }: { minor: UnguardedMinor }) {
+  const caps = useCapabilities();
+  const [attaching, setAttaching] = useState(false);
+
+  // Scoped to the CHILD's branch, which the row now carries. Every role that
+  // holds safeguarding read also holds write today, so in practice anyone
+  // reading this list can act on it; the check is written properly anyway
+  // rather than inferred from that, because it is a one-line coincidence of
+  // the current catalogue and not a rule.
+  const canManage = caps.has('safeguarding:write', { kind: 'branch', id: minor.homeBranchId });
+
   return (
-    <Link
-      href={`/members/${minor.id}`}
-      className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-[#5D3FD3]/5"
-    >
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-[#5D3FD3]/5">
+      <Link href={`/members/${minor.id}`} className="min-w-0 flex-1">
         <p className="truncate font-medium">
           {minor.firstName} {minor.lastName}
         </p>
         <p className="truncate text-sm text-muted-foreground">
           {minor.branchName} · DOB {formatShortDate(minor.dateOfBirth)}
         </p>
-      </div>
+      </Link>
       <GuardianChip minor={minor} />
-    </Link>
+      {canManage && (
+        <Button size="sm" variant="outline" onClick={() => setAttaching(true)}>
+          Attach guardian
+        </Button>
+      )}
+      {attaching && (
+        <AttachGuardianDialog
+          memberId={minor.id}
+          memberName={`${minor.firstName} ${minor.lastName}`}
+          onClose={() => setAttaching(false)}
+        />
+      )}
+    </div>
   );
 }
 

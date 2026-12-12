@@ -2,7 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { UpdateMemberRequest, ApproveMemberRequest, AssignRoleRequest, MemberListParams, CreateMemberRequest, UpsertHealthRecordRequest } from '@kairos/types';
+import type { UpdateMemberRequest, ApproveMemberRequest, AssignRoleRequest, MemberListParams, CreateMemberRequest, UpsertHealthRecordRequest, LinkGuardianRequest } from '@kairos/types';
 
 // ── Member queries ─────────────────────────────────────────
 
@@ -220,6 +220,70 @@ export function useReviewMinor() {
       qc.invalidateQueries({ queryKey: ['members', 'dormant-minors'] });
       qc.invalidateQueries({ queryKey: ['members'] });
     },
+  });
+}
+
+// ── Guardian links ─────────────────────────────────────────
+
+/**
+ * Who currently guards this member.
+ *
+ * `enabled` on the id AND on the caller wanting it, because this is a
+ * safeguarding read: calling it for an adult member, or for a reader with no
+ * safeguarding standing over the branch, is a 403 the screen has no use for.
+ * Every caller already knows whether the member in front of it is a protected
+ * minor, so the gate belongs at the call site rather than inside a `catch`.
+ */
+export function useMemberGuardians(memberId: string, enabled: boolean = true) {
+  return useQuery({
+    queryKey: ['members', memberId, 'guardians'],
+    queryFn: async () => {
+      const res = await api.members.guardians.list(memberId);
+      return res.data!;
+    },
+    enabled: enabled && !!memberId,
+  });
+}
+
+/**
+ * Both mutations invalidate three keys, not one.
+ *
+ * Attaching or removing a guardian moves the child between queues as well as
+ * changing their own record: the unguarded list is computed from exactly this
+ * link, so leaving it stale means the row the reader just acted on is still
+ * sitting there in red. `['members']` alone would not reach it, because the
+ * queue's key carries its page.
+ */
+function guardianMutationKeys(qc: ReturnType<typeof useQueryClient>, memberId: string) {
+  qc.invalidateQueries({ queryKey: ['members', memberId, 'guardians'] });
+  qc.invalidateQueries({ queryKey: ['members', 'unguarded-minors'] });
+  qc.invalidateQueries({ queryKey: ['members'] });
+}
+
+export function useAttachGuardian() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ memberId, data }: { memberId: string; data: LinkGuardianRequest }) => {
+      const res = await api.members.guardians.attach(memberId, data);
+      return res.data!;
+    },
+    onSuccess: (_data, { memberId }) => guardianMutationKeys(qc, memberId),
+  });
+}
+
+export function useDetachGuardian() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      memberId,
+      guardianMemberId,
+    }: {
+      memberId: string;
+      guardianMemberId: string;
+    }) => {
+      await api.members.guardians.detach(memberId, guardianMemberId);
+    },
+    onSuccess: (_data, { memberId }) => guardianMutationKeys(qc, memberId),
   });
 }
 

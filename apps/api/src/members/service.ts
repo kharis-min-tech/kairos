@@ -1779,6 +1779,7 @@ export async function listUnguardedMinors(
       firstName: members.firstName,
       lastName: members.lastName,
       dateOfBirth: members.dateOfBirth,
+      homeBranchId: members.homeBranchId,
       branchName: branches.branchName,
       // Half-recorded contacts. A child WITH a number is not in this queue, so
       // a name here always means there is somebody to ask for and no way to
@@ -1828,6 +1829,7 @@ export async function listUnguardedMinors(
     firstName: r.firstName,
     lastName: r.lastName,
     dateOfBirth: r.dateOfBirth,
+    homeBranchId: r.homeBranchId,
     branchName: r.branchName,
     guardianStatus: (Number(r.linkedGuardianCount) === 0 ? 'none' : 'inactive') as
       | 'none'

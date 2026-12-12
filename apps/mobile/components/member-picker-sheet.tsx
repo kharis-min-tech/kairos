@@ -50,8 +50,17 @@ interface PickerRow extends PickedMember {
 interface MemberPickerSheetProps {
   open: boolean;
   onClose: () => void;
-  /** Branch to scope the search to. Members outside this branch are hidden. */
-  branchId: string;
+  /**
+   * Branch to scope the search to. Members outside this branch are hidden.
+   *
+   * Omit it to search every branch the caller's grants reach. That is right
+   * for exactly one case so far: picking a guardian. A guardian link is
+   * branch-independent by design, because a parent who attends another branch
+   * must still reach their own child, so scoping that search to the child's
+   * branch would hide the correct answer. Every other caller is picking
+   * somebody for a group that belongs to one branch and should stay scoped.
+   */
+  branchId?: string;
   /** Member ids already picked / already in the target group — hidden from results. */
   excludeMemberIds?: Set<string>;
   /** Fires with the picked member id. Sheet does NOT auto-close — the caller controls it. */
@@ -138,7 +147,14 @@ export function MemberPickerSheet({
         lastName: m.lastName,
         phone: m.phone ?? null,
         photoUrl: m.photoUrl ?? null,
-        meta: m.email && !m.redacted ? m.email : null,
+        // Branch when the search spans branches, email when it does not.
+        // Unscoped, the branch is the thing that tells two people of the same
+        // name apart, and it is the whole reason the search was widened.
+        meta: branchId
+          ? m.email && !m.redacted
+            ? m.email
+            : null
+          : m.branchName,
       }));
     },
   });

@@ -495,6 +495,17 @@ export interface UnguardedMinor {
   firstName: string;
   lastName: string;
   dateOfBirth: string | null;
+  /**
+   * The child's own branch, not the reader's.
+   *
+   * Here so the screen can gate the attach control on safeguarding WRITE over
+   * the branch the child is actually in. The alternative was re-deriving the
+   * reader's active branch in the browser from home, secondary and the
+   * at-secondary flag, which is a second implementation of a rule the server
+   * already owns, in the one place where getting it wrong offers an action the
+   * API will refuse.
+   */
+  homeBranchId: string;
   branchName: string;
   /** 'none' = nobody was ever named. 'inactive' = everyone named is deactivated. */
   guardianStatus: 'none' | 'inactive';

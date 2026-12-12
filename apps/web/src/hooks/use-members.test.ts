@@ -16,6 +16,9 @@ import {
   useMemberHealthRecord,
   useUpsertMemberHealthRecord,
   useUnguardedMinors,
+  useMemberGuardians,
+  useAttachGuardian,
+  useDetachGuardian,
 } from './use-members';
 
 vi.mock('@/lib/api', () => ({
@@ -31,6 +34,11 @@ vi.mock('@/lib/api', () => ({
       getHealthRecord: vi.fn(),
       upsertHealthRecord: vi.fn(),
       listUnguardedMinors: vi.fn(),
+      guardians: {
+        list: vi.fn(),
+        attach: vi.fn(),
+        detach: vi.fn(),
+      },
       roles: {
         list: vi.fn(),
         assign: vi.fn(),
@@ -477,5 +485,101 @@ describe('useUnguardedMinors', () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error?.message).toBe('Forbidden');
+  });
+});
+
+// ── Guardian links ─────────────────────────────────────────
+
+describe('guardian hooks', () => {
+  const link = {
+    id: 'link-1',
+    memberId: 'child-1',
+    guardianMemberId: 'adult-9',
+    guardianFirstName: 'Emma',
+    guardianLastName: 'Thompson',
+    guardianPhotoUrl: null,
+    guardianBranchName: 'Bristol',
+    guardianIsActive: true,
+    relationship: 'Mother',
+    isPrimary: true,
+  };
+
+  it('reads the guardians for a member', async () => {
+    vi.mocked(api.members.guardians.list).mockResolvedValue({ data: [link] } as never);
+
+    const { result } = renderHook(() => useMemberGuardians('child-1'), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.members.guardians.list).toHaveBeenCalledWith('child-1');
+    expect(result.current.data).toEqual([link]);
+  });
+
+  /**
+   * This is a safeguarding read, so calling it for an adult member or for a
+   * reader with no standing is a 403 the screen has no use for. Every caller
+   * already knows whether the member in front of it is a protected minor.
+   */
+  it('does not fetch while the caller says not to', () => {
+    renderHook(() => useMemberGuardians('child-1', false), { wrapper: createWrapper() });
+    expect(api.members.guardians.list).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The assertion the UI actually depends on, and the one that was missing.
+   *
+   * The unguarded-minors queue is computed from exactly this link. Without the
+   * queue in the invalidation set, a Safeguarding Lead attaches a guardian,
+   * the red row stays exactly where it was, so they attach again and get a
+   * conflict error about a link they just made. `['members']` alone does not
+   * reach it: the queue's key carries its page.
+   */
+  it('attaching clears the child off the unguarded queue', async () => {
+    vi.mocked(api.members.guardians.attach).mockResolvedValue({ data: link } as never);
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const { result } = renderHook(() => useAttachGuardian(), { wrapper });
+    await act(async () => {
+      result.current.mutate({ memberId: 'child-1', data: { guardianMemberId: 'adult-9' } });
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.members.guardians.attach).toHaveBeenCalledWith('child-1', {
+      guardianMemberId: 'adult-9',
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['members', 'unguarded-minors'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['members', 'child-1', 'guardians'] });
+  });
+
+  /**
+   * And the other way: removing the last guardian puts the child BACK on the
+   * queue, which is the whole point of a queue nobody has to remember to look
+   * at. A stale list would hide a child who has just lost their only guardian.
+   */
+  it('removing puts the child back on the unguarded queue', async () => {
+    vi.mocked(api.members.guardians.detach).mockResolvedValue({ data: { id: 'link-1' } } as never);
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const { result } = renderHook(() => useDetachGuardian(), { wrapper });
+    await act(async () => {
+      result.current.mutate({ memberId: 'child-1', guardianMemberId: 'adult-9' });
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    // The guardian's member id, not the link id. The route is keyed on that,
+    // and a 404 from the wrong one reads to the user as "already removed".
+    expect(api.members.guardians.detach).toHaveBeenCalledWith('child-1', 'adult-9');
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['members', 'unguarded-minors'] });
   });
 });
