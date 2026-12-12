@@ -6,8 +6,13 @@ import { radii, spacing, typography } from './tokens';
 import { useColors, useThemedStyles, type ThemeColors } from './theme';
 
 export interface FilterBarProps {
-  search: string;
-  onSearchChange: (value: string) => void;
+  search?: string;
+  /**
+   * Omit where the endpoint has no search parameter: a box that only filters
+   * the page already fetched tells the user the rest of the table was
+   * searched when it was not.
+   */
+  onSearchChange?: (value: string) => void;
   searchPlaceholder?: string;
   /** Filters currently on, not counting search. Drives the badge. */
   activeCount: number;
@@ -16,10 +21,14 @@ export interface FilterBarProps {
    * above zero, and warned about in development when it is missing.
    */
   activeSummary?: string | null;
-  onOpenFilters: () => void;
+  /** Omit on a screen that only searches: the button goes with it. */
+  onOpenFilters?: () => void;
   /** Clears filters and search together. Hidden while nothing is on. */
   onClear: () => void;
-  /** Leave off for a screen that only searches. */
+  /**
+   * Defaults to whether `onOpenFilters` was given. Pass `false` explicitly
+   * only to hide the button on a screen that does have filter state.
+   */
   showFilters?: boolean;
   testID?: string;
 }
@@ -32,19 +41,23 @@ export interface FilterBarProps {
  * earn 80pt of list on every visit.
  */
 export function FilterBar({
-  search,
+  search = '',
   onSearchChange,
   searchPlaceholder = 'Search',
   activeCount,
   activeSummary,
   onOpenFilters,
   onClear,
-  showFilters = true,
+  showFilters = onOpenFilters !== undefined,
   testID,
 }: FilterBarProps) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const dirty = activeCount > 0 || search.length > 0;
+
+  if (__DEV__ && !onSearchChange && !showFilters) {
+    console.warn('FilterBar has neither a search handler nor filters, so it renders nothing.');
+  }
 
   if (__DEV__ && activeCount > 0 && !activeSummary) {
     // A hidden filter that survives navigation and says nothing is the worst
@@ -58,14 +71,16 @@ export function FilterBar({
 
   return (
     <View style={styles.block} testID={testID}>
-      <SearchInput
-        value={search}
-        onChangeText={onSearchChange}
-        placeholder={searchPlaceholder}
-        testID={testID ? `${testID}-search` : 'filter-bar-search'}
-      />
+      {onSearchChange ? (
+        <SearchInput
+          value={search}
+          onChangeText={onSearchChange}
+          placeholder={searchPlaceholder}
+          testID={testID ? `${testID}-search` : 'filter-bar-search'}
+        />
+      ) : null}
 
-      {showFilters ? (
+      {showFilters && onOpenFilters ? (
         <View style={styles.row}>
           <Pressable
             onPress={onOpenFilters}

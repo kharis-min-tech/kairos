@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -15,8 +14,6 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
-  Search,
-  X,
   Handshake,
   Phone,
   Plus,
@@ -25,8 +22,11 @@ import {
 import {
   EmptyState,
   Card,
-  Input,
-  radii,
+  Chip,
+  ChipRow,
+  FilterBar,
+  FilterGroup,
+  FilterSheet,
   spacing,
   typography,
   useThemedStyles,
@@ -37,6 +37,7 @@ import {
 import { formatShortDate } from '@kairos/core';
 import { isAwaitingAction } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { summarise, useFilterSheets, useListFilters } from '@/lib/list-filters';
 
 const PAGE_SIZE = 25;
 
@@ -52,14 +53,10 @@ const STATUS_FILTERS = [
 ] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
+const DEFAULT_FILTERS = {
+  status: 'All' as StatusFilter,
+  overdueOnly: false,
+};
 
 interface SoulRow {
   id: string;
@@ -78,19 +75,22 @@ export default function SoulsDirectory() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const [searchInput, setSearchInput] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const debouncedSearch = useDebounced(searchInput.trim(), 250);
+  const { search, setSearch, debouncedSearch, filters, setFilter, clear, activeCount } =
+    useListFilters('souls', DEFAULT_FILTERS, { debounceMs: 250 });
+  const sheets = useFilterSheets();
 
   const list = useInfiniteQuery({
-    queryKey: ['souls', 'list-infinite', { search: debouncedSearch, statusFilter, overdueOnly }],
+    queryKey: [
+      'souls',
+      'list-infinite',
+      { search: debouncedSearch, status: filters.status, overdueOnly: filters.overdueOnly },
+    ],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const res = await api.souls.list({
         search: debouncedSearch || undefined,
-        status: statusFilter === 'All' ? undefined : statusFilter,
-        overdueOnly: overdueOnly || undefined,
+        status: filters.status === 'All' ? undefined : filters.status,
+        overdueOnly: filters.overdueOnly || undefined,
         page: pageParam,
         limit: PAGE_SIZE,
       });
@@ -132,65 +132,51 @@ export default function SoulsDirectory() {
       </View>
 
       <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search souls"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search souls"
+          activeCount={activeCount}
+          activeSummary={summarise(
+            filters.status !== 'All' && filters.status,
+            filters.overdueOnly && 'Overdue only',
+          )}
+          onOpenFilters={sheets.openFilters}
+          onClear={clear}
         />
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.statusChipScroll}
-          contentContainerStyle={styles.statusChipRow}
-        >
-          {STATUS_FILTERS.map((s) => {
-            const active = statusFilter === s;
-            return (
-              <Pressable
-                key={s}
-                onPress={() => setStatusFilter(s)}
-                style={[styles.statusChip, active && styles.statusChipActive]}
-              >
-                <Text
-                  style={[styles.statusChipLabel, active && styles.statusChipLabelActive]}
-                >
-                  {s}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        <Pressable
-          style={styles.overdueToggle}
-          onPress={() => setOverdueOnly((p) => !p)}
-        >
-          <View
-            style={[
-              styles.overdueBox,
-              overdueOnly && styles.overdueBoxChecked,
-            ]}
-          >
-            {overdueOnly ? (
-              <AlertCircle color="#ffffff" size={12} strokeWidth={2} />
-            ) : null}
-          </View>
-          <Text style={styles.overdueLabel}>Only show overdue follow-ups</Text>
-        </Pressable>
       </View>
+
+      <FilterSheet
+        open={sheets.isFilters}
+        onClose={sheets.close}
+        onClearAll={activeCount > 0 ? clear : undefined}
+        resultCount={list.isLoading ? null : total}
+        resultNoun={{ one: 'soul', many: 'souls' }}
+      >
+        <FilterGroup label="Status">
+          {/* Seven values, so inside the chip rule, but wider than the sheet. */}
+          <ChipRow scroll>
+            {STATUS_FILTERS.map((st) => (
+              <Chip
+                key={st}
+                label={st}
+                selected={filters.status === st}
+                onPress={() => setFilter('status', st)}
+              />
+            ))}
+          </ChipRow>
+        </FilterGroup>
+
+        <FilterGroup label="Follow-ups">
+          <ChipRow>
+            <Chip
+              label="Overdue only"
+              selected={filters.overdueOnly}
+              onPress={() => setFilter('overdueOnly', !filters.overdueOnly)}
+            />
+          </ChipRow>
+        </FilterGroup>
+      </FilterSheet>
 
       <FlatList
         data={rows}
@@ -243,7 +229,9 @@ export default function SoulsDirectory() {
                 message={
                   debouncedSearch
                     ? `Nothing matched "${debouncedSearch}".`
-                    : 'No souls match this filter. Capture happens on the web or during outreach.'
+                    : activeCount > 0
+                      ? 'No souls match these filters. Clear them to see everyone.'
+                      : 'No souls yet. Capture happens on the web or during outreach.'
                 }
               />
             </Card>
@@ -328,52 +316,6 @@ function makeStyles(c: ThemeColors) {
     paddingBottom: spacing.sm,
     gap: spacing.sm,
   },
-  statusChipScroll: { flexGrow: 0, flexShrink: 0 },
-  statusChipRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    paddingRight: spacing.lg,
-    alignItems: 'center',
-  },
-  statusChip: {
-    paddingHorizontal: spacing.md,
-    height: 32,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  statusChipActive: {
-    backgroundColor: c.primary,
-  },
-  statusChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  statusChipLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
-  },
-  overdueToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  overdueBox: {
-    width: 18,
-    height: 18,
-    borderRadius: radii.xs,
-    borderWidth: 1.5,
-    borderColor: c.inkVeryFaded,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  overdueBoxChecked: {
-    backgroundColor: c.danger,
-    borderColor: c.danger,
-  },
-  overdueLabel: { ...typography.meta, color: c.ink },
   container: {
     padding: spacing.lg,
     paddingTop: 0,

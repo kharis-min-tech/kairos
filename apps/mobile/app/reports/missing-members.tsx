@@ -15,6 +15,8 @@ import { ChevronLeft } from 'lucide-react-native';
 import {
   EmptyState,
   Card,
+  Chip,
+  ChipRow,
   radii,
   spacing,
   typography,
@@ -53,22 +55,16 @@ export default function MissingMembersFullList() {
 
       <View style={styles.filterRow}>
         <Text style={styles.filterLabel}>Missing across the last</Text>
-        <View style={styles.chipRow}>
-          {WINDOW_CHOICES.map((n) => {
-            const active = n === services;
-            return (
-              <Pressable
-                key={n}
-                onPress={() => setServices(n)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                  {n} services
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <ChipRow>
+          {WINDOW_CHOICES.map((n) => (
+            <Chip
+              key={n}
+              label={`${n} services`}
+              selected={n === services}
+              onPress={() => setServices(n)}
+            />
+          ))}
+        </ChipRow>
       </View>
 
       <ScrollView
@@ -156,17 +152,6 @@ function makeStyles(c: ThemeColors) {
     gap: spacing.xs,
   },
   filterLabel: { ...typography.eyebrow, color: c.inkMuted },
-  chipRow: { flexDirection: 'row', gap: spacing.xs, flexWrap: 'wrap' },
-  chip: {
-    paddingHorizontal: spacing.md,
-    height: 32,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  chipActive: { backgroundColor: c.primary },
-  chipLabel: { ...typography.meta, color: c.ink, fontWeight: '600' },
-  chipLabelActive: { color: '#ffffff' },
   container: {
     padding: spacing.lg,
     paddingBottom: spacing.xxl,

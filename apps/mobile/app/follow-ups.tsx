@@ -29,9 +29,11 @@ import {
   EmptyState,
   Badge,
   Card,
+  Chip,
+  ChipRow,
+  radii,
   spacing,
   typography,
-  radii,
   useThemedStyles,
   type ThemeColors,
   useColors,
@@ -320,24 +322,16 @@ export default function FollowUps() {
         </>
       ) : tab === 'todo' ? (
         <>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.chipsScroll}
-            contentContainerStyle={styles.chipsRow}
-          >
+          <ChipRow style={styles.chipsRow}>
             {FILTERS.map((f) => (
-              <Pressable
+              <Chip
                 key={f.key}
+                label={f.label}
+                selected={filter === f.key}
                 onPress={() => setFilter(f.key)}
-                style={[styles.chip, filter === f.key && styles.chipActive]}
-              >
-                <Text style={[styles.chipLabel, filter === f.key && styles.chipLabelActive]}>
-                  {f.label}
-                </Text>
-              </Pressable>
+              />
             ))}
-          </ScrollView>
+          </ChipRow>
 
           <View style={styles.filterWrap}>
             <DateFilterCalendar
@@ -580,24 +574,11 @@ function makeStyles(c: ThemeColors) {
   },
   subTitle: { ...typography.screenTitle, color: c.ink },
   subMeta: { ...typography.meta, color: c.inkMuted, lineHeight: 16 },
-  chipsScroll: { flexGrow: 0, flexShrink: 0 },
+  // Geometry belongs to ChipRow; this only places the row on the page.
   chipsRow: {
-    flexDirection: 'row',
     paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
     paddingBottom: spacing.md,
-    alignItems: 'center',
   },
-  chip: {
-    paddingHorizontal: spacing.md,
-    height: 32,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  chipActive: { backgroundColor: c.primary },
-  chipLabel: { ...typography.meta, color: c.ink, fontWeight: '600' },
-  chipLabelActive: { color: '#ffffff' },
   listContent: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxl,

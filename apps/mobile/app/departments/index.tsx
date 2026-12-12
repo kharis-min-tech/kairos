@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,18 +7,22 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, X, Plus } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react-native';
 import {
   EmptyState,
   Badge,
   Card,
-  Input,
-  radii,
+  Chip,
+  ChipRow,
+  FilterBar,
+  FilterGroup,
+  FilterRow,
+  FilterSheet,
+  PickerSheet,
   spacing,
   typography,
   useThemedStyles,
@@ -29,19 +33,18 @@ import type { BranchDepartmentWithDetails } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
+import { summarise, useFilterSheets, useListFilters } from '@/lib/list-filters';
 
 const PAGE_SIZE = 25;
 
 type BranchScope = 'home' | 'all';
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
+// Same reasoning as the fellowships directory: browsing departments in
+// another branch is discovery, not grant-scoped admin, so the scope stays.
+const DEFAULT_FILTERS = {
+  branchScope: 'home' as BranchScope,
+  departmentId: null as string | null,
+};
 
 export default function DepartmentsDirectory() {
   const styles = useThemedStyles(makeStyles);
@@ -55,12 +58,11 @@ export default function DepartmentsDirectory() {
   const canCreateDepartment =
     caps.systemRole === 'admin' || (!!homeBranchId && caps.has('branch:write', { kind: 'branch', id: homeBranchId }));
 
-  const [searchInput, setSearchInput] = useState('');
-  const [branchScope, setBranchScope] = useState<BranchScope>('home');
-  const [typeFilter, setTypeFilter] = useState<string | null>(null);
-  const debouncedSearch = useDebounced(searchInput.trim().toLowerCase(), 250);
+  const { search, setSearch, debouncedSearch, filters, setFilter, clear, activeCount } =
+    useListFilters('departments', DEFAULT_FILTERS, { debounceMs: 250 });
+  const sheets = useFilterSheets<'department'>();
 
-  const branchIdParam = branchScope === 'home' ? homeBranchId : undefined;
+  const branchIdParam = filters.branchScope === 'home' ? homeBranchId : undefined;
 
   const globalDepts = useQuery({
     queryKey: ['departments', 'listGlobal'],
@@ -72,13 +74,13 @@ export default function DepartmentsDirectory() {
     queryKey: [
       'departments',
       'list-infinite',
-      { branchId: branchIdParam, departmentId: typeFilter },
+      { branchId: branchIdParam, departmentId: filters.departmentId },
     ],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const res = await api.departments.list({
         branchId: branchIdParam,
-        departmentId: typeFilter ?? undefined,
+        departmentId: filters.departmentId ?? undefined,
         page: pageParam,
         limit: PAGE_SIZE,
       });
@@ -91,18 +93,33 @@ export default function DepartmentsDirectory() {
     },
   });
 
+  const deptOptions = useMemo(
+    () =>
+      (globalDepts.data ?? []).map((d) => ({
+        id: d.id,
+        label: d.departmentName,
+        meta: d.description ?? null,
+      })),
+    [globalDepts.data],
+  );
+  const selectedDeptName =
+    deptOptions.find((o) => o.id === filters.departmentId)?.label ?? null;
+
   const rows = useMemo(
     () => (list.data?.pages ?? []).flatMap((p) => p.data as BranchDepartmentWithDetails[]),
     [list.data],
   );
 
+  // The list endpoint has no server-side search, so the needle is lowered
+  // here: `useListFilters` trims the term but deliberately does not alter it.
+  const needle = debouncedSearch.toLowerCase();
   const filtered = useMemo(() => {
-    if (!debouncedSearch) return rows;
+    if (!needle) return rows;
     return rows.filter((r) => {
       const hay = `${r.departmentName} ${r.branchName ?? ''} ${r.description ?? ''}`.toLowerCase();
-      return hay.includes(debouncedSearch);
+      return hay.includes(needle);
     });
-  }, [rows, debouncedSearch]);
+  }, [rows, needle]);
 
   const total = list.data?.pages[0]?.meta?.total ?? rows.length;
   const showEmpty = !list.isLoading && filtered.length === 0;
@@ -129,58 +146,66 @@ export default function DepartmentsDirectory() {
       </View>
 
       <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search departments"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search departments"
+          activeCount={activeCount}
+          activeSummary={summarise(
+            filters.branchScope === 'all' && 'All branches',
+            selectedDeptName,
+          )}
+          onOpenFilters={sheets.openFilters}
+          onClear={clear}
         />
-
-        <View style={styles.filterRow}>
-          <ScopeChip
-            active={branchScope === 'home'}
-            onPress={() => setBranchScope('home')}
-            label="My branch"
-          />
-          <ScopeChip
-            active={branchScope === 'all'}
-            onPress={() => setBranchScope('all')}
-            label="All"
-          />
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.typeChipScroll}
-          contentContainerStyle={styles.typeChipRow}
-        >
-          <TypeChip
-            active={typeFilter === null}
-            onPress={() => setTypeFilter(null)}
-            label="Any dept"
-          />
-          {(globalDepts.data ?? []).map((d) => (
-            <TypeChip
-              key={d.id}
-              active={typeFilter === d.id}
-              onPress={() => setTypeFilter(d.id)}
-              label={d.departmentName}
-            />
-          ))}
-        </ScrollView>
       </View>
+
+      <FilterSheet
+        open={sheets.isFilters}
+        onClose={sheets.close}
+        onClearAll={activeCount > 0 ? clear : undefined}
+        resultCount={list.isLoading ? null : filtered.length}
+        resultNoun={{ one: 'department', many: 'departments' }}
+      >
+        <FilterGroup label="Branch">
+          <ChipRow>
+            <Chip
+              label="My branch"
+              selected={filters.branchScope === 'home'}
+              onPress={() => setFilter('branchScope', 'home')}
+            />
+            <Chip
+              label="All branches"
+              selected={filters.branchScope === 'all'}
+              onPress={() => setFilter('branchScope', 'all')}
+            />
+          </ChipRow>
+        </FilterGroup>
+
+        <FilterGroup label="Department">
+          <FilterRow
+            label="Department"
+            value={selectedDeptName ?? 'Any'}
+            active={!!filters.departmentId}
+            onPress={() => sheets.drillTo('department')}
+            testID="filter-department"
+          />
+        </FilterGroup>
+      </FilterSheet>
+
+      <PickerSheet
+        open={sheets.isOpen('department')}
+        onClose={sheets.back}
+        title="Department"
+        options={deptOptions}
+        selectedIds={filters.departmentId ? [filters.departmentId] : []}
+        onChange={(ids) => setFilter('departmentId', ids[0] ?? null)}
+        searchable
+        searchPlaceholder="Search departments"
+        loading={globalDepts.isLoading}
+        emptyMessage="No departments to choose from."
+        testID="department-picker"
+      />
 
       <FlatList
         data={filtered}
@@ -234,8 +259,10 @@ export default function DepartmentsDirectory() {
                 title="No departments found"
                 message={
                   debouncedSearch
-                    ? `Nothing matched "${debouncedSearch}". Try a different query or clear filters.`
-                    : 'No departments in this scope. Tap + to create one.'
+                    ? `Nothing matched "${debouncedSearch}". Try a different search term.`
+                    : activeCount > 0
+                      ? 'No departments match these filters. Clear them to see the rest.'
+                      : 'No departments in this branch yet. Tap + to create one.'
                 }
               />
             </Card>
@@ -289,47 +316,6 @@ export default function DepartmentsDirectory() {
   );
 }
 
-function ScopeChip({
-  active,
-  onPress,
-  label,
-}: {
-  active: boolean;
-  onPress: () => void;
-  label: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable onPress={onPress} style={[styles.scopeChip, active && styles.scopeChipActive]}>
-      <Text style={[styles.scopeChipLabel, active && styles.scopeChipLabelActive]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function TypeChip({
-  active,
-  onPress,
-  label,
-}: {
-  active: boolean;
-  onPress: () => void;
-  label: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable onPress={onPress} style={[styles.typeChip, active && styles.typeChipActive]}>
-      <Text
-        style={[styles.typeChipLabel, active && styles.typeChipLabelActive]}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 function makeStyles(c: ThemeColors) {
   return StyleSheet.create({
   safe: { flex: 1, backgroundColor: c.page },
@@ -345,56 +331,6 @@ function makeStyles(c: ThemeColors) {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
     gap: spacing.sm,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  scopeChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  scopeChipActive: {
-    backgroundColor: c.primary,
-  },
-  scopeChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  scopeChipLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
-  },
-  typeChipScroll: { flexGrow: 0, flexShrink: 0 },
-  typeChipRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    paddingRight: spacing.lg,
-    alignItems: 'center',
-  },
-  typeChip: {
-    paddingHorizontal: spacing.sm,
-    height: 30,
-    justifyContent: 'center',
-    borderRadius: radii.sm,
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-  },
-  typeChipActive: {
-    backgroundColor: 'rgba(93,63,211,0.1)',
-    borderColor: c.primary,
-  },
-  typeChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-  },
-  typeChipLabelActive: {
-    color: c.primary,
-    fontWeight: '700',
   },
   container: {
     padding: spacing.lg,
