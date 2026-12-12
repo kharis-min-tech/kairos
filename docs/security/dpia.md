@@ -176,15 +176,17 @@ Taken from the published lawful-basis table and assessed in §3.
 
 > **DECISION NEEDED: all consultation below is PENDING. None has taken place.**
 > This document records who should be consulted and must not be signed until
-> they have been. **Article 35(2) advice is now mandatory, not optional**: a DPO
-> is designated (Tianna Johnson — §6), so the controller is required to seek her
-> advice on this assessment rather than merely invited to. Article 35(9)
+> they have been. **Article 35(2) does not apply**: no DPO is designated
+> (12/12/2026 — §6), and that article requires DPO advice only where one is.
+> The consultation requirement here is Article 35(9) alone, and the
+> data-protection-professional row below carries more weight because of it, not
+> less. Article 35(9)
 > requires seeking the views of data subjects or their representatives where
 > appropriate.
 
 | Who | Why | On what, specifically |
 |---|---|---|
-| **Data Protection Officer (Tianna Johnson)** | **Article 35(2) — mandatory.** A DPO is designated, so her advice must be sought on this assessment. | The whole assessment; the lawful-basis positions and the missing LIAs; the Article 9(2) conditions in §3.3; and the residual-risk conclusion in §6. |
+| **Data Protection Team** | **Not an Article 35(2) requirement** — no DPO is designated, so that article is not engaged. They are consulted because they hold the responsibility the privacy statement §2 assigns them, not because the article compels it. | The whole assessment; the lawful-basis positions and the missing LIAs; the Article 9(2) conditions in §3.3; and the residual-risk conclusion in §6. |
 | **Safeguarding Lead** | Subject-matter authority. The role already exists in the system as an RBAC grant. | The children's retention period and the 75-year question (`data-retention.md` §2); whether the risks in §4 are acceptable; whether the health-record access model matches safeguarding practice. |
 | **Church trustees** | The controller's governing body. They accept residual risk. | §6 sign-off; the retention decisions; the accepted-risk register. |
 | **Data subjects — parents and guardians** | Article 35(9). They are the representatives of the highest-risk subjects. | That children's records are held at all, who can see them, how long they are kept, and that a parent holds the child's rights. |
@@ -704,31 +706,49 @@ a dated plan.
 |---|---|
 | Measures approved by | *unassigned* |
 | Residual risks approved by | *unassigned* |
-| **Data Protection Officer** | **Tianna Johnson** |
-| DPO advice sought | **No. Pending — §2.** |
+| **Data Protection Officer** | **None designated** (12/12/2026) |
+| Data Protection Team advice sought | **No. Pending — §2.** Not an Article 35(2) requirement; see §2. |
 | Data subject views sought | **No. Pending — §2.** |
 | Controller sign-off | *unassigned* |
 | Date | *unsigned* |
 | Review due | *to be set — recommended annually and at each scale trigger in `../database-architecture.md` §5* |
 
-> **DECISION NEEDED: the DPO's contact details, and whether the role is a statutory Article 37 designation or a non-statutory data protection lead.**
-> The name is confirmed. **No contact address has been supplied and this
-> document will not invent one** — Article 13(1)(b) requires the DPO's contact
-> details to be given to data subjects, so the privacy notice currently
-> publishes only `dataprotection@kharis.org` and does not name a DPO at all.
-> **The approved statement goes further and says none is appointed. That is
-> wrong: Tianna Johnson is the DPO, confirmed 12/12/2026, so §2 of the
-> statement has to be amended and her contact address published. See the
-> note in `ropa.md` §1.**
-> **Recommended:** a role address rather than a personal one, so it survives the
-> post changing, and add it to the privacy notice alongside the existing contact.
-> **The statutory question matters separately:** an Article 37 DPO must be
-> independent under Article 38, cannot be instructed on how to perform the role,
-> and cannot be dismissed for performing it. Those are real constraints for a
-> small organisation. A non-statutory "data protection lead" carries the duties
-> this assessment needs without them. Either is defensible; the church should
-> know which it has chosen, because the answer changes what Tianna Johnson can
-> be asked to do.
+> **SETTLED 12/12/2026: no DPO is designated.** The question this block used to
+> ask — statutory Article 37 designation or non-statutory data protection lead —
+> has been answered by choosing neither. The approved privacy statement §2 is
+> correct as published: no DPO, with the Data Protection Team overseen by the
+> Board holding the responsibility. The documents that named an individual have
+> been corrected to match the statement.
+>
+> **What this closes.** Article 13(1)(b) asks for a DPO's contact details only
+> where one is designated, so there is nothing to publish and nothing to invent.
+> Article 35(2) makes DPO advice on this assessment mandatory only where one is
+> designated, so §2's consultation requirement is Article 35(9) alone. The
+> Article 38 independence constraints — a designated DPO cannot be instructed on
+> how to perform the role and cannot be dismissed for performing it — do not
+> arise, which is the substantive reason a small organisation would choose this.
+>
+> **What this does not close, and both are now more important rather than less:**
+>
+> **1. The Article 33 call needs a named owner.** `incident-response.md` §1
+> assigned the breach-notification decision to the DPO. It now falls to the Data
+> Protection Team, and a team cannot make a decision at two in the morning
+> against a clock that does not pause for a weekend. Name an individual and a
+> deputy.
+>
+> **2. A data protection professional is now the only independent reviewer.**
+> With no DPO, the consultee row in §2 marked "a data protection professional"
+> is the only outside check on the lawful-basis positions and the Article 9(2)
+> conditions in §3.3. It was advisable before; it is load-bearing now.
+>
+> **3. Whether Article 37(1)(c) permits this at all is untested.** "No DPO" is a
+> free choice only if a DPO is not mandatory. Article 37(1)(c) bites where core
+> activities consist of large-scale processing of special category data, and
+> this system holds religious belief, health and safeguarding data across a
+> growing number of branches. Recital 91 excludes the individual professional,
+> not the multi-site organisation. The statement asserts no requirement; nothing
+> in this assessment has tested that assertion, and it belongs to the
+> professional at point 2 rather than to this document.
 
 ### Controller identity
 
