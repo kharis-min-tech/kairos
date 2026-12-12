@@ -229,6 +229,16 @@ export interface PaginationParams {
   search?: string;
 }
 
+/**
+ * Page and size, for any list that pages. Spread into a params type rather
+ * than re-declared: the pair drifted into sixteen hand-written copies before
+ * this existed.
+ */
+export interface PageParams {
+  page?: number;
+  limit?: number;
+}
+
 export interface PaginatedResponse<T> {
   data: T[];
   meta: {
@@ -965,7 +975,7 @@ export interface RecordNewBelieverAttendanceRequest {
   records: { enrollmentId: string; attended: boolean; notes?: string }[];
 }
 
-export interface SessionListParams {
+export interface SessionListParams extends PageParams {
   branchId?: string;
   upcoming?: boolean;
 }
@@ -999,7 +1009,7 @@ export interface FormMemberSearchResult {
   memberType: MemberType;
 }
 
-export interface ListFormSubmissionsParams {
+export interface ListFormSubmissionsParams extends PageParams {
   branchId?: string;
   formType?: FormType;
   status?: FormSubmissionStatus;

@@ -65,8 +65,13 @@ export default function CreateSession() {
   const existingSessions = useQuery({
     queryKey: ['new-believers', 'sessions', branchId],
     enabled: !!branchId,
+    // One page, for the inline warning only. This check used to be the ONLY
+    // duplicate guard and it read the whole session list to do it; the server
+    // now refuses a duplicate outright, so this is a courtesy that saves a
+    // round trip rather than the thing standing between a user and two
+    // sessions on the same day.
     queryFn: async () =>
-      (await api.newBelievers.sessions.list({ branchId })).data ?? [],
+      (await api.newBelievers.sessions.list({ branchId, page: 1, limit: 100 })).data?.data ?? [],
   });
 
   const duplicate = (existingSessions.data ?? []).find(

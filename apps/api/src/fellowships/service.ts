@@ -22,6 +22,7 @@ import {
   sendJoinRequestApprovedEmail,
   sendJoinRequestRejectedEmail,
   logger,
+  paginatedResponse,
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncFellowshipLeaderGrants } from '../lib/role-sync';
@@ -32,6 +33,7 @@ import {
   resolveFellowshipLeaders,
 } from '../notifications/recipients';
 import { NotificationEventType } from '@kairos/types';
+import type { ListMeetingsQuery } from './schemas';
 
 function joinRequestPortalUrl(fellowshipId: string): string {
   const base = process.env['FRONTEND_URL'] ?? 'http://localhost:3002';
@@ -653,14 +655,61 @@ export async function removeFellowshipMember(
 
 // ── Fellowship Meetings ────────────────────────────────────
 
-export async function listMeetings(db: Database, auth: AuthContext, fellowshipId: string) {
+export async function listMeetings(
+  db: Database,
+  auth: AuthContext,
+  fellowshipId: string,
+  query: ListMeetingsQuery,
+) {
+  const fellowship = await getFellowship(db, auth, fellowshipId);
+  const conditions = [eq(fellowshipMeetings.fellowshipId, fellowship.id)];
+  if (query.from) conditions.push(sql`${fellowshipMeetings.meetingDate} >= ${query.from}`);
+  if (query.to) conditions.push(sql`${fellowshipMeetings.meetingDate} <= ${query.to}`);
+  const where = and(...conditions);
+  const offset = (query.page - 1) * query.limit;
+
+  const [rows, [total]] = await Promise.all([
+    db
+      .select()
+      .from(fellowshipMeetings)
+      .where(where)
+      .orderBy(sql`${fellowshipMeetings.meetingDate} DESC`)
+      .limit(query.limit)
+      .offset(offset),
+    db.select({ value: count() }).from(fellowshipMeetings).where(where),
+  ]);
+
+  return paginatedResponse(rows, total!.value, query.page, query.limit);
+}
+
+/**
+ * One meeting by id, within a fellowship the caller may read.
+ *
+ * `getFellowship` carries the access check, and the meeting is matched on
+ * both ids so a meeting belonging to a different fellowship cannot resolve
+ * through one the caller happens to have access to.
+ */
+export async function getMeeting(
+  db: Database,
+  auth: AuthContext,
+  fellowshipId: string,
+  meetingId: string,
+) {
   const fellowship = await getFellowship(db, auth, fellowshipId);
 
-  return db
+  const [meeting] = await db
     .select()
     .from(fellowshipMeetings)
-    .where(eq(fellowshipMeetings.fellowshipId, fellowship.id))
-    .orderBy(sql`${fellowshipMeetings.meetingDate} DESC`);
+    .where(
+      and(
+        eq(fellowshipMeetings.id, meetingId),
+        eq(fellowshipMeetings.fellowshipId, fellowship.id),
+      ),
+    )
+    .limit(1);
+
+  if (!meeting) throw new NotFoundError('Meeting not found');
+  return meeting;
 }
 
 export async function createMeeting(

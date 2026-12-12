@@ -27,6 +27,8 @@ import { formatShortDate } from '@kairos/core';
 import type { FormSubmission, FormSubmissionStatus, FormType } from '@kairos/types';
 import { FORM_SUBMISSION_STATUS_LABEL, isAwaitingAction } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 
@@ -80,18 +82,18 @@ export default function FormsSubmissions() {
     (!!branchId && caps.has('branch:write', { kind: 'branch', id: branchId }));
   useRequireCapability(canAccess, '/my-form-submissions');
 
-  const rows = useQuery({
+  const rows = usePagedQuery<FormSubmission>({
     queryKey: ['forms', 'submissions', { formType, status }],
-    queryFn: async () => {
-      const res = await api.forms.submissions.list({
+    fetchPage: (page, limit) =>
+      api.forms.submissions.list({
         formType: formType === 'all' ? undefined : formType,
         status: status === 'all' ? undefined : status,
-      });
-      return res.data ?? [];
-    },
+        page,
+        limit,
+      }),
   });
 
-  const list = useMemo(() => rows.data ?? [], [rows.data]);
+  const list = rows.rows;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -177,7 +179,12 @@ export default function FormsSubmissions() {
             />
           </Card>
         ) : (
-          list.map((s) => <Row key={s.id} row={s} />)
+          <>
+            {list.map((s) => (
+              <Row key={s.id} row={s} />
+            ))}
+            <ListFooter query={rows} noun="submissions" />
+          </>
         )}
       </ScrollView>
     </SafeAreaView>

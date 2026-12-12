@@ -14,7 +14,14 @@ import {
   mentorFollowups,
 } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
-import { NotFoundError, ForbiddenError, ConflictError, sendMentorAssignedEmail, logger } from '@kairos/utils';
+import {
+  NotFoundError,
+  ForbiddenError,
+  ConflictError,
+  sendMentorAssignedEmail,
+  logger,
+  paginatedResponse,
+} from '@kairos/utils';
 import { dispatchNotification } from '../notifications/service';
 import { resolveBranchAuthority } from '../notifications/recipients';
 import { NotificationEventType } from '@kairos/types';
@@ -806,7 +813,7 @@ export async function bulkAdvance(
 export async function listSessions(
   db: Database,
   auth: AuthContext,
-  query: { branchId?: string; upcoming?: boolean }
+  query: { branchId?: string; upcoming?: boolean; page: number; limit: number }
 ) {
   const scopedBranchId = auth.systemRole === 'admin' ? query.branchId : auth.branchId;
   if (scopedBranchId) enforceBranchScope(auth, scopedBranchId);
@@ -814,8 +821,11 @@ export async function listSessions(
   const conditions: ReturnType<typeof eq>[] = [];
   if (scopedBranchId) conditions.push(eq(newBelieverSessions.branchId, scopedBranchId));
   if (query.upcoming) conditions.push(sql`${newBelieverSessions.sessionDate} >= NOW()`);
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const offset = (query.page - 1) * query.limit;
 
-  return db
+  const [rows, [total]] = await Promise.all([
+    db
     .select({
       id: newBelieverSessions.id,
       branchId: newBelieverSessions.branchId,
@@ -833,8 +843,42 @@ export async function listSessions(
     })
     .from(newBelieverSessions)
     .leftJoin(sql`members t`, sql`${newBelieverSessions.teacherId} = t.id`)
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(newBelieverSessions.sessionDate));
+    .where(where)
+    .orderBy(desc(newBelieverSessions.sessionDate))
+    .limit(query.limit)
+    .offset(offset),
+    db.select({ value: count() }).from(newBelieverSessions).where(where),
+  ]);
+
+  return paginatedResponse(rows, total!.value, query.page, query.limit);
+}
+
+/**
+ * One session by id.
+ *
+ * Added because `listSessions` is now paged and two screens were using the
+ * list as a lookup: `sessions/[id]` fetched every session and `.find()`-ed
+ * the one it wanted. That worked only while the list was unbounded, and it
+ * was never the right read anyway.
+ */
+export async function getSession(db: Database, auth: AuthContext, sessionId: string) {
+  const [session] = await db
+    .select()
+    .from(newBelieverSessions)
+    .where(eq(newBelieverSessions.id, sessionId))
+    .limit(1);
+
+  if (!session) throw new NotFoundError('Session not found');
+  enforceBranchScope(auth, session.branchId);
+  return session;
+}
+
+/**
+ * The day a session date falls on, which is what a duplicate is compared on:
+ * the same teaching twice in one day, whatever time each was entered at.
+ */
+export function sessionDay(sessionDate: string): string {
+  return sessionDate.slice(0, 10);
 }
 
 export async function createSession(
@@ -853,6 +897,29 @@ export async function createSession(
 ) {
   await enforceTeacherOrAbove(db, auth, data.branchId);
   enforceBranchScope(auth, data.branchId);
+
+  // One session per stage per day, per branch. The only check on this used to
+  // live in the mobile create screen, which read the whole session list to
+  // perform it; once that list is paged, a back-dated session past the first
+  // page slips through unnoticed. Compared on the DAY rather than the
+  // timestamp, because that is what the screen's own check compared and what
+  // a duplicate actually means here: the same teaching twice in one day.
+  const [duplicate] = await db
+    .select({ id: newBelieverSessions.id })
+    .from(newBelieverSessions)
+    .where(
+      and(
+        eq(newBelieverSessions.branchId, data.branchId),
+        eq(newBelieverSessions.sessionStage, data.sessionStage),
+        sql`DATE(${newBelieverSessions.sessionDate}) = ${sessionDay(data.sessionDate)}`,
+      ),
+    )
+    .limit(1);
+
+  if (duplicate) {
+    throw new ConflictError('A session for this stage already exists on that date');
+  }
+
   const topic = SESSION_TOPICS[data.sessionStage] ?? data.topic ?? data.sessionStage;
 
   const [session] = await db

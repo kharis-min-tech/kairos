@@ -27,6 +27,8 @@ import type { FormSubmission, FormSubmissionStatus } from '@kairos/types';
 // all six, which is the drift FORM_DEFINITIONS exists to prevent.
 import { FORM_DEFINITIONS, isAwaitingAction } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 import { formatDate } from '@kairos/core';
 
 
@@ -60,12 +62,12 @@ export default function MyFormSubmissions() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const submissions = useQuery({
+  const submissions = usePagedQuery<FormSubmission>({
     queryKey: ['me', 'form-submissions'],
-    queryFn: async () => (await api.forms.mySubmissions()).data ?? [],
+    fetchPage: (page, limit) => api.forms.mySubmissions({ page, limit }),
   });
 
-  const rows: FormSubmission[] = submissions.data ?? [];
+  const rows: FormSubmission[] = submissions.rows;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -109,7 +111,7 @@ export default function MyFormSubmissions() {
           </Card>
         ) : null}
 
-        {submissions.data && rows.length === 0 ? (
+        {submissions.isSuccess && rows.length === 0 ? (
           <Card padding="md">
             <EmptyState
               title="Nothing here yet"
@@ -164,6 +166,8 @@ export default function MyFormSubmissions() {
             })}
           </View>
         ) : null}
+
+        <ListFooter query={submissions} noun="submissions" />
       </ScrollView>
     </SafeAreaView>
   );

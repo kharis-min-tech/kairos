@@ -102,7 +102,12 @@ export default function FellowshipDetail() {
   const meetings = useQuery({
     queryKey: ['fellowships', id, 'meetings'],
     enabled: !!id,
-    queryFn: async () => (await api.fellowships.meetings.list(id)).data ?? [],
+    // One page, newest first, and no load-more: this panel shows the next
+    // meeting and the four most recent past ones, so it never wants more
+    // than the front of the list. Future-dated meetings sort first, so they
+    // are always on it.
+    queryFn: async () =>
+      (await api.fellowships.meetings.list(id, { page: 1, limit: 50 })).data?.data ?? [],
   });
 
   const joinRequests = useQuery({

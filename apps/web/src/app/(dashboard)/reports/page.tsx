@@ -91,8 +91,12 @@ function MemberTopFellowships({ memberData }: { memberData: MemberDashboardStats
     queryKey: ['fellowship-meetings', expandedId],
     queryFn: async () => {
       if (!expandedId) return [];
-      const res = await api.fellowships.meetings.list(expandedId);
-      return res.data ?? [];
+      // The most recent meetings, which is all this panel shows: it is a
+      // "click to see meeting history" disclosure, not an aggregate. The
+      // attendance figure beside it comes from the member dashboard, so a
+      // page here changes nothing it is counted into.
+      const res = await api.fellowships.meetings.list(expandedId, { page: 1, limit: 20 });
+      return res.data?.data ?? [];
     },
     enabled: !!expandedId,
   });

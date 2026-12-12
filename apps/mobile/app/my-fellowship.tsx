@@ -61,7 +61,12 @@ export default function MyFellowship() {
   const meetings = useQuery({
     queryKey: ['fellowship-meetings', active?.id],
     enabled: !!active?.id,
-    queryFn: async () => (await api.fellowships.meetings.list(active!.id)).data ?? [],
+    // One page, newest first, and no load-more: this panel shows the next
+    // meeting and the four most recent past ones, so it never wants more
+    // than the front of the list. Future-dated meetings sort first, so they
+    // are always on it.
+    queryFn: async () =>
+      (await api.fellowships.meetings.list(active!.id, { page: 1, limit: 50 })).data?.data ?? [],
   });
 
   const sortedMeetings = useMemo(

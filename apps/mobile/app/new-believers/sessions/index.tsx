@@ -25,6 +25,8 @@ import {
 import { formatShortDate } from '@kairos/core';
 import type { NewBelieverSession } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
 
@@ -54,13 +56,16 @@ export default function NewBelieverSessionsIndex() {
     caps.systemRole === 'admin' ||
     (!!branchId && caps.has('branch:write', { kind: 'branch', id: branchId }));
 
-  const sessions = useQuery({
+  // Newest first from the server, so page 1 holds everything upcoming and
+  // the recent past; a load-more only ever adds older sessions, which lands
+  // in the Past group below.
+  const sessions = usePagedQuery<NewBelieverSession>({
     queryKey: ['new-believers', 'sessions', branchId],
     enabled: !!branchId,
-    queryFn: async () => (await api.newBelievers.sessions.list({ branchId })).data ?? [],
+    fetchPage: (page, limit) => api.newBelievers.sessions.list({ branchId, page, limit }),
   });
 
-  const rows = useMemo(() => sessions.data ?? [], [sessions.data]);
+  const rows = sessions.rows;
   const upcoming = useMemo(
     () =>
       rows
@@ -140,6 +145,8 @@ export default function NewBelieverSessionsIndex() {
                 ))}
               </View>
             ) : null}
+
+            <ListFooter query={sessions} noun="sessions" />
           </>
         )}
       </ScrollView>

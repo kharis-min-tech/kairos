@@ -51,6 +51,29 @@ function setupSelectSequence(...results: unknown[]) {
   });
 }
 
+/**
+ * The index of the chain that asked for a page, found by the method only a
+ * paged read calls. Hardcoding 0 does not work on a list whose authority
+ * check queries first: on `listSubmissions` chain 0 is the visible-form-type
+ * lookup, and asserting against it silently measures the wrong query.
+ */
+function pagedChainIndex(): number {
+  const i = selectChains.findIndex((c) => c['offset']?.mock.calls.length);
+  if (i < 0) throw new Error('no chain called .offset(): the read is not paged');
+  return i;
+}
+
+/**
+ * The count query that goes with it. Both are built synchronously, page
+ * first, inside one `Promise.all`, so the count is always the next chain.
+ */
+function countChainIndex(): number {
+  return pagedChainIndex() + 1;
+}
+
+/** The default first page, for tests that are not about pagination. */
+const PAGE_1 = { page: 1, limit: 50 } as const;
+
 /** The single argument a chain method was called with, or undefined. */
 function argOf(chainIndex: number, method: string): unknown {
   return selectChains[chainIndex]?.[method]?.mock.calls[0]?.[0];
@@ -1461,37 +1484,83 @@ describe('listSubmissions', () => {
   it('returns rows for a leader scoped to their branch', async () => {
     setupSelectSequence([{ id: submissionId, branchId, formType: 'testimony' }]);
     const { listSubmissions } = await import('./service');
-    const rows = await listSubmissions(mockDb, leaderAuth, {});
-    expect(rows.length).toBe(1);
+    const res = await listSubmissions(mockDb, leaderAuth, PAGE_1);
+    expect(res.data.length).toBe(1);
   });
 
-  it('returns an empty list to a plain member (visible-form set is empty)', async () => {
-    // No dept memberships → visible set is [] → endpoint returns [] (does not throw).
+  /**
+   * The two early exits are the easy half of this to get wrong. A caller with
+   * no visible form types, and a caller filtering by a type they cannot see,
+   * both leave before the query runs, and both used to `return []`. A bare
+   * array is no longer the contract, and a client reading `.data` off one gets
+   * `undefined` and throws rather than rendering an empty list.
+   */
+  it('returns a well-formed empty page to a plain member (visible-form set is empty)', async () => {
     setupSelectSequence(...visNone());
     const { listSubmissions } = await import('./service');
-    const rows = await listSubmissions(mockDb, memberAuth, {});
-    expect(rows).toEqual([]);
+    const res = await listSubmissions(mockDb, memberAuth, PAGE_1);
+    expect(res).toEqual({ data: [], meta: { page: 1, limit: 50, total: 0, totalPages: 0 } });
+  });
+
+  it('returns a well-formed empty page when the caller filters by a type they cannot see', async () => {
+    setupSelectSequence(...visNone());
+    const { listSubmissions } = await import('./service');
+    const res = await listSubmissions(mockDb, memberAuth, { ...PAGE_1, formType: 'baptism' });
+    expect(res.data).toEqual([]);
+    expect(res.meta.total).toBe(0);
+  });
+
+  it('asks for one page rather than the whole table', async () => {
+    setupSelectSequence([{ id: submissionId, branchId, formType: 'testimony' }], [{ value: 412 }]);
+    const { listSubmissions } = await import('./service');
+    await listSubmissions(mockDb, leaderAuth, { page: 1, limit: 25 });
+    const i = pagedChainIndex();
+    expect(argOf(i, 'limit')).toBe(25);
+    expect(argOf(i, 'offset')).toBe(0);
+  });
+
+  it('skips the earlier pages instead of re-reading them', async () => {
+    setupSelectSequence([], [{ value: 412 }]);
+    const { listSubmissions } = await import('./service');
+    await listSubmissions(mockDb, leaderAuth, { page: 4, limit: 25 });
+    expect(argOf(pagedChainIndex(), 'offset')).toBe(75);
+  });
+
+  /**
+   * The total comes from a count over the SAME condition as the page, not a
+   * second hand-written one. A total that counts a wider set than the page
+   * reads produces a last page the client can ask for and the server cannot
+   * serve.
+   */
+  it('reports the total from a count over the same condition as the page', async () => {
+    setupSelectSequence([], [{ value: 412 }]);
+    const { listSubmissions } = await import('./service');
+    const res = await listSubmissions(mockDb, leaderAuth, { page: 1, limit: 25 });
+    expect(res.meta).toEqual({ page: 1, limit: 25, total: 412, totalPages: 17 });
+    // The identical condition object, not an equal-looking copy.
+    expect(argOf(countChainIndex(), 'where')).toBe(argOf(pagedChainIndex(), 'where'));
   });
 
   it('forbids a leader requesting another branch', async () => {
     const { listSubmissions } = await import('./service');
     const { ForbiddenError } = await import('@kairos/utils');
     await expect(
-      listSubmissions(mockDb, leaderAuth, { branchId: otherBranchId })
+      listSubmissions(mockDb, leaderAuth, { ...PAGE_1, branchId: otherBranchId })
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 
   it('admin may filter by formType/status/date and a foreign branch', async () => {
-    setupSelectSequence([]);
+    setupSelectSequence([], [{ value: 0 }]);
     const { listSubmissions } = await import('./service');
-    const rows = await listSubmissions(mockDb, adminAuth, {
+    const res = await listSubmissions(mockDb, adminAuth, {
+      ...PAGE_1,
       branchId: otherBranchId,
       formType: 'baptism',
       status: 'new',
       from: '2026-01-01',
       to: '2026-12-31',
     });
-    expect(rows.length).toBe(0);
+    expect(res.data.length).toBe(0);
   });
 });
 
@@ -1502,16 +1571,26 @@ describe('listMySubmissions', () => {
       { id: submissionId, formType: 'testimony', branchId, status: 'new' },
     ]);
     const { listMySubmissions } = await import('./service');
-    const rows = await listMySubmissions(mockDb, memberAuth);
-    expect(rows.length).toBe(1);
-    expect(rows[0]!.id).toBe(submissionId);
+    const res = await listMySubmissions(mockDb, memberAuth, PAGE_1);
+    expect(res.data.length).toBe(1);
+    expect(res.data[0]!.id).toBe(submissionId);
   });
 
-  it('returns an empty list when the caller has filed nothing', async () => {
-    setupSelectSequence([]);
+  it('returns a well-formed empty page when the caller has filed nothing', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
     const { listMySubmissions } = await import('./service');
-    const rows = await listMySubmissions(mockDb, memberAuth);
-    expect(rows).toEqual([]);
+    const res = await listMySubmissions(mockDb, memberAuth, PAGE_1);
+    expect(res).toEqual({ data: [], meta: { page: 1, limit: 50, total: 0, totalPages: 0 } });
+  });
+
+  it('asks for one page rather than every form the caller ever filed', async () => {
+    setupSelectSequence([], [{ value: 300 }]);
+    const { listMySubmissions } = await import('./service');
+    const res = await listMySubmissions(mockDb, memberAuth, { page: 3, limit: 20 });
+    const i = pagedChainIndex();
+    expect(argOf(i, 'limit')).toBe(20);
+    expect(argOf(i, 'offset')).toBe(40);
+    expect(res.meta.totalPages).toBe(15);
   });
 });
 
@@ -2420,5 +2499,34 @@ describe('submitForm: a capture is filed against a branch the caller can reach',
     const submission = insertValuesArgs[insertValuesArgs.length - 1] as Record<string, unknown>;
     expect(submission.branchId).toBe(FORMS_HOME);
     expect(submission.branchId).not.toBe(FORMS_FOREIGN);
+  });
+});
+
+// ── The page ceilings on the submission lists ─────────────
+
+describe('listSubmissionsQuerySchema and listMySubmissionsQuerySchema', () => {
+  it('both default to the first page at the house size', async () => {
+    const { listSubmissionsQuerySchema, listMySubmissionsQuerySchema } = await import('./schemas');
+    expect(listSubmissionsQuerySchema.parse({})).toMatchObject({ page: 1, limit: 50 });
+    expect(listMySubmissionsQuerySchema.parse({})).toMatchObject({ page: 1, limit: 50 });
+  });
+
+  it('both refuse a limit above the house cap', async () => {
+    const { listSubmissionsQuerySchema, listMySubmissionsQuerySchema } = await import('./schemas');
+    expect(listSubmissionsQuerySchema.safeParse({ limit: 5000 }).success).toBe(false);
+    expect(listMySubmissionsQuerySchema.safeParse({ limit: 5000 }).success).toBe(false);
+  });
+
+  /**
+   * The CSV export is deliberately NOT capped: a truncated export is a
+   * corrupt export, and this one is HMRC-adjacent evidence in the gift-aid
+   * case and a safeguarding record in others. Pinned so that adding a cap
+   * here has to be a decision rather than a tidy-up.
+   */
+  it('leaves the CSV export uncapped on purpose', async () => {
+    const { exportSubmissionsQuerySchema } = await import('./schemas');
+    const parsed = exportSubmissionsQuerySchema.parse({ formType: 'testimony' });
+    expect(parsed).not.toHaveProperty('limit');
+    expect(parsed).not.toHaveProperty('page');
   });
 });

@@ -5,7 +5,7 @@ export const runtime = 'edge';
 import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
-import { Card, CardContent, EmptyState, StatusText } from '@kairos/ui';
+import { Card, CardContent, EmptyState, Pagination, StatusText } from '@kairos/ui';
 import {
   FORM_DEFINITIONS,
   isAwaitingAction,
@@ -14,6 +14,7 @@ import {
 } from '@kairos/types';
 import { formatShortDate } from '@kairos/core';
 import { useMyFormSubmissions } from '@/hooks/use-forms';
+import { usePagination } from '@/hooks/use-pagination';
 
 /*
  * Deliberately not the triage labels from @kairos/types. A member is being
@@ -38,10 +39,12 @@ const STATUS_LABEL: Record<string, string> = {
  * anybody else's. Opening a row is the same rule, enforced server-side.
  */
 export default function MyFormSubmissionsPage() {
-  const { data, isLoading } = useMyFormSubmissions();
+  const { page, limit, setPage } = usePagination();
+  const { data, isLoading } = useMyFormSubmissions({ page, limit });
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const rows = data ?? [];
+  const rows: FormSubmission[] = data?.data ?? [];
+  const meta = data?.meta;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -83,6 +86,18 @@ export default function MyFormSubmissionsPage() {
           ))}
         </div>
       )}
+
+      {meta ? (
+        <Pagination
+          page={meta.page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          limit={meta.limit}
+          shown={rows.length}
+          onPageChange={setPage}
+          noun="submissions"
+        />
+      ) : null}
     </div>
   );
 }

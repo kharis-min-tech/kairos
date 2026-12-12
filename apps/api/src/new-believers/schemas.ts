@@ -85,9 +85,16 @@ export const recordAttendanceSchema = z.object({
   ).min(1),
 });
 
+/**
+ * Sessions accrue per week and are never trimmed, so an unpaged read grows
+ * for the life of the branch. `upcoming` narrows it for the common case and
+ * is not a substitute: the register screens read the past.
+ */
 export const listSessionsQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
   upcoming: z.coerce.boolean().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 export const healthQuerySchema = z.object({

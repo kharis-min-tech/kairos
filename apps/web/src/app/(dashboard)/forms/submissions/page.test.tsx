@@ -25,7 +25,15 @@ vi.mock('@/hooks/use-forms', () => ({
   useMyFormCapabilities: () => ({ data: capabilities, isLoading: false }),
   useFormSubmissions: (params: unknown) => {
     listParams = params;
-    return { data: submissions, isLoading: false, isError: false, error: null };
+    return {
+      data: {
+        data: submissions,
+        meta: { page: 1, limit: 50, total: submissions.length, totalPages: 1 },
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
   },
   useExportFormSubmissions: () => ({ mutateAsync: exportMutate, isPending: false }),
   useUpdateFormSubmission: () => ({

@@ -25,6 +25,7 @@ import {
   removeFromPipeline,
   bulkAdvance,
   listSessions,
+  getSession,
   createSession,
   updateSession,
   recordSessionAttendance,
@@ -182,6 +183,14 @@ newBelieversRouter.patch(
     return c.json(successResponse(session));
   }
 );
+
+// One session, for the session-detail screen, which used to find it by
+// scanning the whole session list.
+newBelieversRouter.get('/sessions/:id', async (c) => {
+  const auth = getAuth(c);
+  const session = await getSession(db, auth, c.req.param('id')!);
+  return c.json(successResponse(session));
+});
 
 // ── Attendance ─────────────────────────────────────────────
 

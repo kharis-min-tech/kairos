@@ -141,10 +141,14 @@ export default function RollcallMeeting() {
       caps.has('branch:write', { kind: 'branch', id: fellowship.data.branchId });
   useRequireCapability(canAccess);
 
-  const meetings = useQuery({
-    queryKey: ['fellowships', fellowshipId, 'meetings'],
-    enabled: !!fellowshipId,
-    queryFn: async () => (await api.fellowships.meetings.list(fellowshipId)).data ?? [],
+  // Read by id. This used to fetch every meeting of the fellowship and scan
+  // for the one in the route, which only worked while that list was
+  // unbounded: once it pages, taking the roll call for an older meeting finds
+  // nothing.
+  const meetingQuery = useQuery({
+    queryKey: ['fellowships', fellowshipId, 'meetings', meetingId],
+    enabled: !!fellowshipId && !!meetingId,
+    queryFn: async () => (await api.fellowships.meetings.get(fellowshipId, meetingId)).data ?? null,
   });
 
   const members = useQuery({
@@ -160,10 +164,7 @@ export default function RollcallMeeting() {
       (await api.fellowships.attendance.get(fellowshipId, meetingId)).data ?? [],
   });
 
-  const meeting = useMemo(
-    () => (meetings.data ?? []).find((m) => m.id === meetingId),
-    [meetings.data, meetingId],
-  );
+  const meeting = meetingQuery.data ?? undefined;
 
   const [records, setRecords] = useState<Record<string, AttendanceStatus>>({});
   const [seededFromServer, setSeededFromServer] = useState(false);
@@ -353,7 +354,7 @@ export default function RollcallMeeting() {
   }
 
   const memberRows = members.data ?? [];
-  const isBusy = members.isLoading || existing.isLoading || meetings.isLoading;
+  const isBusy = members.isLoading || existing.isLoading || meetingQuery.isLoading;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
