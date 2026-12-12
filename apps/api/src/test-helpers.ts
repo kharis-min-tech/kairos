@@ -196,6 +196,34 @@ export function sqlChunks(node: unknown, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Every column a condition tree mentions, by its database name.
+ *
+ * The companion to `boundValues`, for the case that one cannot see.
+ * `boundValues` collects the values a query BINDS, which covers `eq`, `inArray`
+ * and the rest, and it is blind to a predicate carrying no parameter at all:
+ * `sql`NOT EXISTS (...)``, `sql`COALESCE(TRIM(col), '') <> ''``, an `isNull`.
+ * Those bind nothing, so a test written with `boundValues` alone passes just as
+ * happily when the whole predicate is deleted.
+ *
+ * Drizzle's doubles never build real SQL, so the condition object is the only
+ * artefact there is. A column appears in the tree as an object carrying both a
+ * `name` and a `table`, which is what this looks for.
+ */
+export function referencedColumns(node: unknown, out: string[] = []): string[] {
+  if (node === null || node === undefined) return out;
+  if (Array.isArray(node)) {
+    for (const n of node) referencedColumns(n, out);
+    return out;
+  }
+  if (typeof node !== 'object') return out;
+  const o = node as Record<string, unknown>;
+  if (typeof o['name'] === 'string' && 'table' in o) out.push(o['name']);
+  if (Array.isArray(o['queryChunks'])) referencedColumns(o['queryChunks'], out);
+  if (Array.isArray(o['value'])) referencedColumns(o['value'], out);
+  return out;
+}
+
 export function boundValues(node: unknown, out: unknown[] = []): unknown[] {
   if (node === null || node === undefined) return out;
   if (Array.isArray(node)) {

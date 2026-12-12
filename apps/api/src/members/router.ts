@@ -40,6 +40,7 @@ import {
   listDormantMinors,
   reviewMinor,
   setMembershipClassCompleted,
+  listGuardians,
   attachGuardian,
   detachGuardian,
   resetMemberMfa,
@@ -341,6 +342,16 @@ membersRouter.delete('/:id/roles/:roleAssignmentId', async (c) => {
 //
 // `extractRequestContext(c)` is threaded through so the audit row carries the
 // actor's IP, user-agent and country.
+
+// The read is gated in `listGuardians` on `safeguarding:read` over the
+// SUBJECT's branch, with the same guardian bypass the health record uses, so a
+// parent can see who else holds their child. The writes below take
+// `safeguarding:write` and admit no guardian bypass.
+membersRouter.get('/:id/guardians', async (c) => {
+  const auth = getAuth(c);
+  const links = await listGuardians(db, auth, c.req.param('id')!);
+  return c.json(successResponse(links));
+});
 
 membersRouter.post('/:id/guardians', zValidator('json', linkGuardianSchema), async (c) => {
   const auth = getAuth(c);

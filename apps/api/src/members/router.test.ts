@@ -555,6 +555,104 @@ describe('PUT /api/members/:id/health-record', () => {
   });
 });
 
+describe('guardian links', () => {
+  /*
+   * The whole route block had no router test. The service is covered in depth,
+   * but nothing proved these three paths were MOUNTED, which is the half that
+   * matters here: `/:id/guardians` sits directly after `/:id`, and the detach
+   * route carries two parameters in one path.
+   */
+  const childId = TEST_IDS.memberId;
+  const guardianMemberId = '440e8400-0000-0000-0000-00000000dddd';
+
+  it('returns 401 without auth', async () => {
+    const res = await app.request(`/api/members/${childId}/guardians`);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns the links for an admin, not the member row', async () => {
+    mockDb.select
+      // select 1: the child, as loadMemberForSafeguarding reads it
+      .mockReturnValueOnce(chainTo([
+        { id: childId, homeBranchId: TEST_IDS.branchId, memberType: 'child', dateOfBirth: '2016-01-01' },
+      ]))
+      // select 2: the links
+      .mockReturnValueOnce(chainTo([
+        {
+          id: 'link-mother',
+          memberId: childId,
+          guardianMemberId,
+          guardianFirstName: 'Emma',
+          guardianLastName: 'Thompson',
+          guardianPhotoUrl: null,
+          guardianBranchName: 'London',
+          guardianIsActive: true,
+          relationship: 'Mother',
+          isPrimary: true,
+        },
+      ]));
+
+    const res = await app.request(`/api/members/${childId}/guardians`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.data[0].guardianMemberId).toBe(guardianMemberId);
+    expect(body.data[0].relationship).toBe('Mother');
+  });
+
+  it('returns 403 for a member with no safeguarding standing', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chainTo([
+        { id: childId, homeBranchId: TEST_IDS.branchId, memberType: 'child', dateOfBirth: '2016-01-01' },
+      ]))
+      // the caller guards nobody
+      .mockReturnValueOnce(chainTo([]));
+
+    const res = await app.request(`/api/members/${childId}/guardians`, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  /**
+   * The detach route is keyed by the GUARDIAN's member id, so this pins that
+   * the second parameter reaches the service rather than the first being read
+   * twice. Both ids appear in the audit metadata, which is the only place the
+   * two are distinguishable from outside.
+   */
+  it('detach reads the guardian id from the path, not the subject id', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chainTo([
+        { id: childId, homeBranchId: TEST_IDS.branchId, memberType: 'child', dateOfBirth: '2016-01-01', isActive: true },
+      ]))
+      .mockReturnValueOnce(chainTo([{ id: 'link-mother', isPrimary: true }]));
+    mockDb.update.mockReturnValue(chainTo([{ id: 'link-mother', isActive: false }]));
+    const auditRows: unknown[] = [];
+    mockDb.insert.mockImplementation(() => {
+      const chain = chainTo([]) as Record<string, unknown>;
+      chain['values'] = vi.fn((arg: unknown) => {
+        auditRows.push(arg);
+        return chain;
+      });
+      return chain;
+    });
+
+    const res = await app.request(
+      `/api/members/${childId}/guardians/${guardianMemberId}`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+
+    expect(res.status).toBe(200);
+    const audit = auditRows.find(
+      (r): r is Record<string, any> => typeof r === 'object' && r !== null && 'action' in r,
+    );
+    expect(audit!['metadata'].guardedMemberId).toBe(childId);
+    expect(audit!['metadata'].guardianMemberId).toBe(guardianMemberId);
+  });
+});
+
 describe('GET /api/members/safeguarding/unguarded-minors', () => {
   it('returns 401 without auth', async () => {
     const res = await app.request('/api/members/safeguarding/unguarded-minors');
@@ -564,7 +662,7 @@ describe('GET /api/members/safeguarding/unguarded-minors', () => {
   it('returns the list for an admin (not captured by /:id)', async () => {
     mockDb.select
       .mockReturnValueOnce(chainTo([
-        { id: 'minor-1', firstName: 'Lily', lastName: 'Thompson', dateOfBirth: '2016-01-01', branchName: 'London', linkedGuardianCount: 0, guardianNames: null },
+        { id: 'minor-1', firstName: 'Lily', lastName: 'Thompson', dateOfBirth: '2016-01-01', branchName: 'London', linkedGuardianCount: 0, guardianNames: null, emergencyContactName: null },
       ]))
       // The queue's count, for the paging line.
       .mockReturnValueOnce(chainTo([{ value: 73 }]));

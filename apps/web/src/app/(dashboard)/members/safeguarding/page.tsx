@@ -41,7 +41,7 @@ export default function SafeguardingReviewPage() {
         <header className="space-y-0.5">
           <h2 className="text-sm font-semibold text-foreground">Without an active guardian</h2>
           <p className="text-xs text-muted-foreground">
-            Active minors whose guardian is missing or deactivated
+            Active minors with no guardian on their record and no telephone number to ring
           </p>
         </header>
         <UnguardedSection
@@ -153,7 +153,7 @@ function UnguardedSection({
         <CardContent className="flex flex-col items-center justify-center gap-1 py-12 text-center">
           <p className="text-sm font-medium text-[#16A34A]">No minors currently need attention</p>
           <p className="text-xs text-muted-foreground">
-            Every active minor has an active guardian on record.
+            Every active minor has either a guardian on record or a telephone number to ring.
           </p>
         </CardContent>
       </Card>
@@ -193,17 +193,39 @@ function UnguardedRow({ minor }: { minor: UnguardedMinor }) {
   );
 }
 
+/**
+ * What is actually missing, which is not always the same thing.
+ *
+ * Three rows reach this queue and they need three different jobs doing:
+ *
+ *   * Nobody named and nobody to ring. Find somebody.
+ *   * A name on the emergency-contact fields and no telephone number. The
+ *     branch knows who to ask for and cannot reach them, so the job is to get
+ *     the number, not to go looking for a guardian.
+ *   * Guardians named and every one of them deactivated. Somebody held this
+ *     child and has left, so the job is to find out who holds them now.
+ *
+ * A child WITH a number is not in this queue at all, which is why a name here
+ * always means the contact is half recorded.
+ */
 function GuardianChip({ minor }: { minor: UnguardedMinor }) {
-  if (minor.guardianStatus === 'none') {
+  if (minor.guardianStatus === 'inactive') {
     return (
-      <span className="flex-shrink-0 rounded-full bg-[#DC2626]/10 px-2.5 py-0.5 text-xs font-medium text-[#DC2626]">
-        No guardian
+      <span className="flex-shrink-0 rounded-full bg-[#f8b537]/15 px-2.5 py-0.5 text-xs font-medium text-[#9a6b04] dark:text-[#f8b537]">
+        Guardian inactive{minor.guardianNames ? ` · ${minor.guardianNames}` : ''}
+      </span>
+    );
+  }
+  if (minor.emergencyContactName) {
+    return (
+      <span className="flex-shrink-0 rounded-full bg-[#f8b537]/15 px-2.5 py-0.5 text-xs font-medium text-[#9a6b04] dark:text-[#f8b537]">
+        No number for {minor.emergencyContactName}
       </span>
     );
   }
   return (
-    <span className="flex-shrink-0 rounded-full bg-[#f8b537]/15 px-2.5 py-0.5 text-xs font-medium text-[#9a6b04] dark:text-[#f8b537]">
-      Guardian inactive{minor.guardianNames ? ` · ${minor.guardianNames}` : ''}
+    <span className="flex-shrink-0 rounded-full bg-[#DC2626]/10 px-2.5 py-0.5 text-xs font-medium text-[#DC2626]">
+      No guardian, no contact
     </span>
   );
 }

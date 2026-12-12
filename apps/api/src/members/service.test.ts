@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { boundValues, grantedElsewhere } from '../test-helpers';
+import { boundValues, referencedColumns, grantedElsewhere } from '../test-helpers';
 import type { AuthSecrets } from '../lib/auth-secrets';
 
 const TEST_SECRETS: AuthSecrets = {
@@ -182,6 +182,7 @@ import {
   getHealthRecord,
   upsertHealthRecord,
   listUnguardedMinors,
+  listGuardians,
   setMembershipClassCompleted,
 } from './service';
 
@@ -1915,6 +1916,7 @@ describe('listUnguardedMinors', () => {
     branchName: 'Lagos Branch',
     linkedGuardianCount: 0,
     guardianNames: null,
+    emergencyContactName: null,
   };
 
   it('admin gets the list (no capability query) with guardianStatus "none"', async () => {
@@ -1991,6 +1993,172 @@ describe('listUnguardedMinors', () => {
     setupSelectSequence([], [{ value: 0 }]);
     await listUnguardedMinors(mockDb, sgHeadAuth, { ...PAGE_1, branchId });
     expect(boundValues(selectChain(1)['where']!.mock.calls[0]![0])).toContain(branchId);
+  });
+
+  /**
+   * A guardian link names another MEMBER, so it can only ever describe an
+   * adult who has a login here. A child whose mother worships at a different
+   * church cannot have one however complete her details are, so this queue
+   * flagged that child in red permanently and nothing a Safeguarding Lead
+   * could do would clear the row.
+   *
+   * `boundValues` cannot see this condition: it binds no parameter, so a test
+   * written that way passes just as happily with the whole predicate deleted.
+   * Hence `referencedColumns`.
+   */
+  it('lets a telephone number on the child own record clear the queue', async () => {
+    setupSelectSequence([unguardedRow], [{ value: 1 }]);
+    await listUnguardedMinors(mockDb, adminAuth, PAGE_1);
+
+    const where = referencedColumns(selectChain(0)['where']!.mock.calls[0]![0]);
+    expect(where).toContain('emergency_contact_phone');
+  });
+
+  /**
+   * The NUMBER, not the name. A name with nobody to ring is not a contact, and
+   * closing the row on it would drop a child the branch still cannot reach.
+   */
+  it('does not let a contact name alone clear the queue', async () => {
+    setupSelectSequence([unguardedRow], [{ value: 1 }]);
+    await listUnguardedMinors(mockDb, adminAuth, PAGE_1);
+
+    const where = referencedColumns(selectChain(0)['where']!.mock.calls[0]![0]);
+    expect(where).not.toContain('emergency_contact_name');
+  });
+
+  /**
+   * The predicate is built once and spread into both queries. This is the
+   * assertion that keeps it that way: a count over a different predicate than
+   * the rows is a total describing a population nobody is looking at.
+   */
+  it('counts the queue over exactly the predicate the page uses', async () => {
+    setupSelectSequence([unguardedRow], [{ value: 9 }]);
+    await listUnguardedMinors(mockDb, adminAuth, PAGE_1);
+
+    expect(referencedColumns(selectChain(1)['where']!.mock.calls[0]![0])).toEqual(
+      referencedColumns(selectChain(0)['where']!.mock.calls[0]![0]),
+    );
+  });
+
+  it('surfaces a half-recorded contact, because that is a different job', async () => {
+    // In the queue, so there is no number. A name regardless means somebody is
+    // known and nobody can be rung, which is "find the number" rather than
+    // "find a guardian".
+    setupSelectSequence(
+      [{ ...unguardedRow, emergencyContactName: 'Grace Thompson' }],
+      [{ value: 1 }],
+    );
+    const result = await listUnguardedMinors(mockDb, adminAuth, PAGE_1);
+    expect(result.data[0]!.emergencyContactName).toBe('Grace Thompson');
+    expect(result.data[0]!.guardianStatus).toBe('none');
+  });
+});
+
+// ── listGuardians ──────────────────────────────────────────
+//
+// Without this read the detach endpoint was unreachable by construction:
+// removing a guardian takes that guardian's member id, and nothing in either
+// client could discover it. The queue carries a comma-joined string of names,
+// and a name is not an id.
+describe('listGuardians', () => {
+  const childId = 'minor-1';
+  /** The subject as `loadMemberForSafeguarding` selects it. */
+  const childRow = {
+    id: childId,
+    homeBranchId: branchId,
+    memberType: 'child',
+    dateOfBirth: '2016-01-01',
+  };
+  const motherLink = {
+    id: 'link-mother',
+    memberId: childId,
+    guardianMemberId: guardianId,
+    guardianFirstName: 'Emma',
+    guardianLastName: 'Thompson',
+    guardianPhotoUrl: null,
+    guardianBranchName: 'Lagos Branch',
+    guardianIsActive: true,
+    relationship: 'Mother',
+    isPrimary: true,
+  };
+
+  it('returns the links for the Safeguarding Lead of the child branch', async () => {
+    // select 1: the child; select 2: the viewer's guarded ids; select 3: links.
+    setupSelectSequence([childRow], [], [motherLink]);
+    const result = await listGuardians(mockDb, sgLeadSameBranchAuth, childId);
+    expect(result).toEqual([motherLink]);
+  });
+
+  it('forbids a caller with no safeguarding standing over the child branch', async () => {
+    setupSelectSequence([childRow], []);
+    await expect(listGuardians(mockDb, sgLeadOtherBranchAuth, childId))
+      .rejects.toThrow('do not have safeguarding access');
+  });
+
+  it('forbids a BRANCH ADMIN — branch administration is not safeguarding standing', async () => {
+    setupSelectSequence([childRow], []);
+    await expect(listGuardians(mockDb, branchAdminSameBranchAuth, childId))
+      .rejects.toThrow('do not have safeguarding access');
+  });
+
+  it('throws NotFound for a member who does not exist', async () => {
+    setupSelectSequence([]);
+    await expect(listGuardians(mockDb, adminAuth, childId)).rejects.toThrow('Member not found');
+  });
+
+  /**
+   * The deliberate asymmetry with the two writes. They gate on
+   * `safeguarding:write` and admit no guardian bypass, so a parent cannot add
+   * a second guardian to their own child. The read admits a guardian, so a
+   * mother can see that the father is linked too, which widens nothing: she
+   * already holds the child's whole record.
+   *
+   * `guardianAuth` carries no grants at all, so the guarded-id set is the only
+   * thing that can allow this.
+   */
+  it('admits an active guardian of the child, so one parent sees the other', async () => {
+    setupSelectSequence([childRow], [{ memberId: childId }], [motherLink]);
+    const result = await listGuardians(mockDb, guardianAuth, childId);
+    expect(result).toEqual([motherLink]);
+  });
+
+  /**
+   * A guardian link is branch-independent, so this list can name an adult at a
+   * branch the reader holds nothing over. Carrying their direct line here
+   * would hand a Safeguarding Lead at one branch the contact details of a
+   * member at another, through a screen about somebody else entirely.
+   */
+  it('carries no telephone number or email for the guardian', async () => {
+    setupSelectSequence([childRow], [], [motherLink]);
+    await listGuardians(mockDb, sgLeadSameBranchAuth, childId);
+
+    const fields = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls[2]![0] as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(fields).filter((k) => /phone|email|address/i.test(k))).toEqual([]);
+  });
+
+  /**
+   * Two different "inactive"s meet here and only one of them filters. A
+   * DETACHED link is revoked and is left out. A live link whose ADULT has been
+   * deactivated stays in, because that is precisely what the queue reports as
+   * `guardianStatus: 'inactive'`, and a screen that dropped those rows would
+   * show an empty guardian list beside a chip naming two people.
+   */
+  it('keeps a live link whose adult has been deactivated', async () => {
+    const standDown = { ...motherLink, guardianIsActive: false };
+    setupSelectSequence([childRow], [], [standDown]);
+    const result = await listGuardians(mockDb, sgLeadSameBranchAuth, childId);
+    expect(result).toEqual([standDown]);
+
+    // Two filters, both on the link: the subject and whether the link is live.
+    // A third would mean somebody had added `eq(guardian.isActive, true)` and
+    // quietly hidden the rows the queue is reporting.
+    expect(referencedColumns(selectChain(2)['where']!.mock.calls[0]![0])).toEqual([
+      'member_id',
+      'is_active',
+    ]);
   });
 });
 

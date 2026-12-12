@@ -46,6 +46,7 @@ const noGuardian: UnguardedMinor = {
   branchName: 'Central',
   guardianStatus: 'none',
   guardianNames: null,
+  emergencyContactName: null,
 };
 
 const inactiveGuardian: UnguardedMinor = {
@@ -56,6 +57,7 @@ const inactiveGuardian: UnguardedMinor = {
   branchName: 'Riverside',
   guardianStatus: 'inactive',
   guardianNames: 'Mary Stone, Joseph Stone',
+  emergencyContactName: null,
 };
 
 beforeEach(() => {
@@ -67,13 +69,31 @@ beforeEach(() => {
   unguardedMeta = { page: 1, limit: 50, total: 0, totalPages: 1 };
 });
 
+/**
+ * A half-recorded contact: the branch knows who to ask for and has no way to
+ * ring them. Only reachable now that a NUMBER clears the queue, so a name
+ * arriving on one of these rows always means the contact is incomplete.
+ */
+const nameButNoNumber: UnguardedMinor = {
+  id: 'minor-3',
+  firstName: 'Noah',
+  lastName: 'Clarke',
+  dateOfBirth: '2018-02-20',
+  branchName: 'Central',
+  guardianStatus: 'none',
+  guardianNames: null,
+  emergencyContactName: 'Grace Clarke',
+};
+
 describe('SafeguardingReviewPage', () => {
   it('renders both guardianStatus chips and links each minor to their detail page', () => {
     minors = [noGuardian, inactiveGuardian];
     render(<SafeguardingReviewPage />, { wrapper });
 
-    // "no guardian" chip
-    expect(screen.getByText('No guardian')).toBeInTheDocument();
+    // Nobody named and nobody to ring. Both halves, because the queue measures
+    // both now and a chip saying only "No guardian" would read as the whole
+    // story on a child whose mother is on file without a number.
+    expect(screen.getByText('No guardian, no contact')).toBeInTheDocument();
 
     // "inactive" chip surfaces the guardian name
     expect(screen.getByText(/Guardian inactive/)).toBeInTheDocument();
@@ -91,7 +111,41 @@ describe('SafeguardingReviewPage', () => {
     render(<SafeguardingReviewPage />, { wrapper });
 
     expect(screen.getByText('No minors currently need attention')).toBeInTheDocument();
-    expect(screen.queryByText('No guardian')).not.toBeInTheDocument();
+    expect(screen.queryByText('No guardian, no contact')).not.toBeInTheDocument();
+  });
+
+  /**
+   * The row where the outstanding job is "get the number", not "find a
+   * guardian". Rendering the generic red chip here would send a Safeguarding
+   * Lead looking for somebody the branch has already identified.
+   */
+  it('names the half-recorded contact instead of saying there is none', () => {
+    minors = [nameButNoNumber];
+    render(<SafeguardingReviewPage />, { wrapper });
+
+    expect(screen.getByText('No number for Grace Clarke')).toBeInTheDocument();
+    expect(screen.queryByText('No guardian, no contact')).not.toBeInTheDocument();
+  });
+
+  it('still says nobody is on file when the record names nobody at all', () => {
+    minors = [noGuardian];
+    render(<SafeguardingReviewPage />, { wrapper });
+
+    expect(screen.getByText('No guardian, no contact')).toBeInTheDocument();
+    expect(screen.queryByText(/No number for/)).not.toBeInTheDocument();
+  });
+
+  /**
+   * A deactivated guardian outranks a half-recorded contact in the chip,
+   * because "somebody held this child and has left" is the more urgent read
+   * and names the people to chase.
+   */
+  it('reports a deactivated guardian even when a contact name is also on file', () => {
+    minors = [{ ...inactiveGuardian, emergencyContactName: 'Grace Clarke' }];
+    render(<SafeguardingReviewPage />, { wrapper });
+
+    expect(screen.getByText(/Guardian inactive/)).toBeInTheDocument();
+    expect(screen.queryByText(/No number for/)).not.toBeInTheDocument();
   });
 
   it('shows an access (403) state and surfaces the API error message on error', () => {
