@@ -38,6 +38,7 @@ import {
 import type { CreateFellowshipMeetingRequest, FellowshipMeeting } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
+import { formatDate } from '@kairos/core';
 
 function toISODate(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -45,7 +46,7 @@ function toISODate(d: Date): string {
 
 function formatMeetingDate(iso: string | Date): string {
   const d = iso instanceof Date ? iso : new Date(iso);
-  return d.toLocaleDateString(undefined, {
+  return formatDate(d, {
     weekday: 'short',
     day: 'numeric',
     month: 'long',

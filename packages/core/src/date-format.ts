@@ -14,6 +14,16 @@ function parseDateInput(value: DateInput): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/**
+ * Any date, in UK order, with the options you pass.
+ *
+ * **The spelled-out form is deliberate where it is used.** Decided 12/12/2026:
+ * dd/mm/yyyy is the default and what `formatShortDate` gives, but "21 May
+ * 2026" reads better in some places and stays. Meeting and rollcall screens
+ * also carry a weekday, which numeric format would drop. A future sweep should
+ * not flatten these: the bug was ever passing `undefined` as the locale, not
+ * the choice of style.
+ */
 export function formatDate(
   value: DateInput,
   options: Intl.DateTimeFormatOptions,
@@ -42,6 +52,23 @@ export function formatShortDateTime(value: DateInput, fallback = '—'): string 
       hour: '2-digit',
       minute: '2-digit',
     },
+    fallback,
+  );
+}
+
+/**
+ * 24-hour time, zero-padded: `09:05`, `14:30`.
+ *
+ * en-GB already gives a 24-hour clock, so `hour12: false` is belt and braces.
+ * It is stated because the guarantee is the point of the helper: the callers
+ * replaced by this were passing `undefined` as the locale, which meant a
+ * device set to a US locale rendered "2:30 PM" from a component whose own
+ * documentation promised 24-hour.
+ */
+export function formatShortTime(value: DateInput, fallback = '\u2014'): string {
+  return formatDate(
+    value,
+    { hour: '2-digit', minute: '2-digit', hour12: false },
     fallback,
   );
 }

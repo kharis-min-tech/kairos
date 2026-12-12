@@ -5,7 +5,7 @@ import { CalendarRange } from 'lucide-react';
 import { Badge, Card, CardContent, Label } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
 import { useMyRota } from '@/hooks/use-me';
-import { formatDate } from '@kairos/core';
+import { formatDate, formatShortTime } from '@kairos/core';
 
 interface Props {
   branchDepartmentId: string;
@@ -40,7 +40,7 @@ function formatStartTime(startTime: string | null): string | null {
   if (Number.isNaN(h) || Number.isNaN(m)) return startTime;
   const date = new Date();
   date.setHours(h, m, 0, 0);
-  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return formatShortTime(date);
 }
 
 function statusBadgeClass(status: string): string {

@@ -51,10 +51,11 @@ import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 import { MemberPickerSheet } from '@/components/member-picker-sheet';
+import { formatDate } from '@kairos/core';
 
 function formatMeetingDate(iso: string | Date): string {
   const d = iso instanceof Date ? iso : new Date(iso);
-  return d.toLocaleDateString(undefined, {
+  return formatDate(d, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',

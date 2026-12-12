@@ -27,6 +27,7 @@ import type { FormSubmission, FormSubmissionStatus } from '@kairos/types';
 // all six, which is the drift FORM_DEFINITIONS exists to prevent.
 import { FORM_DEFINITIONS, isAwaitingAction } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { formatDate } from '@kairos/core';
 
 
 const STATUS_LABEL: Record<FormSubmissionStatus, string> = {
@@ -46,13 +47,13 @@ function subjectName(payload: Record<string, unknown> | undefined): string {
   return '—';
 }
 
-function formatDate(iso: string | Date): string {
-  const d = iso instanceof Date ? iso : new Date(iso);
-  return d.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+/**
+ * The spelled-out form, "21 May 2026". Named `longDate` rather than
+ * `formatDate` because that name now belongs to the shared helper, and a
+ * local one shadowing it is how this file ended up calling itself.
+ */
+function longDate(iso: string | Date | null | undefined): string {
+  return formatDate(iso, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export default function MyFormSubmissions() {
@@ -145,7 +146,7 @@ export default function MyFormSubmissions() {
                       {subject}
                     </Text>
                     <View style={styles.rowMetaLine}>
-                      <Text style={styles.rowMeta}>{formatDate(row.createdAt)}</Text>
+                      <Text style={styles.rowMeta}>{longDate(row.createdAt)}</Text>
                       {row.branchName ? (
                         <>
                           <Text style={styles.rowMetaDot}>·</Text>

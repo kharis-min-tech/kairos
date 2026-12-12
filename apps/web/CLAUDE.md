@@ -77,7 +77,8 @@ No Redux. No Jotai. No Context-as-state. If you reach for one of these, you're p
 
 ## Design system
 
-- Import primitives from `@kairos/ui`: `Button`, `Input`, `Card`, `Dialog`, `Badge`, `Select`, `Table`, `Textarea`, `Label`, `NumberStepper`, `CustomSelect`, `DateSelect`, `TimeSelect`.
+- Import primitives from `@kairos/ui`: `Button`, `Input`, `Card`, `Dialog`, `Badge`, `Select`, `Table`, `Textarea`, `Label`, `NumberStepper`, `CustomSelect`, `TimeSelect`.
+- **`DateSelect` is NOT in `@kairos/ui`**, despite what this line used to say. It lives at `apps/web/src/components/date-select.tsx` and is web-only. `DESIGN.md:67` has it right. `TimeSelect` genuinely is in the package, which is probably how the two got conflated.
 - **No `<input type="date">`** — `DateSelect` is the only date input. See `DESIGN.md §6`.
 - **No native `<select>`** — `CustomSelect` is the only dropdown.
 - **Modern Sanctuary palette** (see root `CLAUDE.md`): primary `#5D3FD3`, gold `#f8b537`, gradient `from-[#451ebb] to-[#5d3fd3]`. Use arbitrary Tailwind values — the design tokens haven't been swapped yet.

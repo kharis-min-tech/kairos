@@ -29,6 +29,7 @@ import {
   LineChart,
   Line,
 } from 'recharts';
+import { formatShortDate } from '@kairos/core';
 
 const DEFAULT_STATUS_COLORS: Record<string, string> = {
   New: '#5D3FD3',
@@ -328,7 +329,7 @@ function MemberSoulsTab() {
                             className="text-[10px]"
                           />
                         </td>
-                        <td className="py-2 text-muted-foreground text-xs">{soul.createdAt ? new Date(soul.createdAt).toLocaleDateString() : '—'}</td>
+                        <td className="py-2 text-muted-foreground text-xs">{soul.createdAt ? formatShortDate(soul.createdAt) : '—'}</td>
                       </tr>
                     ))}
                   </tbody>

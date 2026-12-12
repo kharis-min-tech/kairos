@@ -26,6 +26,7 @@ import type { ConsentStatus, ConsentType } from '@kairos/types';
 import { CONSENT_TYPE_LABEL, CONSENT_TYPE_DESCRIPTION } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { alert } from '@/lib/alert';
+import { formatShortDate } from '@kairos/core';
 
 export default function ConsentSettings() {
   const styles = useThemedStyles(makeStyles);
@@ -128,7 +129,7 @@ function ConsentCard({
         Current version: {status.currentVersion}
         {status.acceptedVersion ? ` · accepted: ${status.acceptedVersion}` : ''}
         {status.grantedAt
-          ? ` · ${new Date(status.grantedAt).toLocaleDateString()}`
+          ? ` · ${formatShortDate(status.grantedAt)}`
           : ''}
       </Text>
       {status.needsAccept ? (

@@ -37,6 +37,7 @@ import type {
 import { UniformGenderTarget } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { alert } from '@/lib/alert';
+import { formatDate, formatShortDate } from '@kairos/core';
 
 type Tab = 'schedule' | 'outfits';
 
@@ -114,7 +115,7 @@ export default function DepartmentUniforms() {
   async function confirmRemoveAssignment(a: DepartmentUniformScheduleWithOutfit) {
     const ok = await alert.confirm({
       title: 'Remove assignment?',
-      message: `Remove "${a.outfitName}" from ${new Date(a.serviceDate).toLocaleDateString()}.`,
+      message: `Remove "${a.outfitName}" from ${formatShortDate(a.serviceDate)}.`,
       confirmLabel: 'Remove',
       destructive: true,
     });
@@ -263,7 +264,7 @@ function ScheduleCard({
       <View style={{ flex: 1 }}>
         <Text style={styles.title}>{row.outfitName}</Text>
         <Text style={styles.meta}>
-          {new Date(row.serviceDate).toLocaleDateString(undefined, {
+          {formatDate(row.serviceDate, {
             weekday: 'short',
             month: 'short',
             day: 'numeric',

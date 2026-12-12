@@ -45,6 +45,7 @@ import type { DepartmentJoinRequestWithMember } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
+import { formatShortDate } from '@kairos/core';
 
 type Stage = 'open' | 'terminal' | 'all';
 
@@ -404,7 +405,7 @@ function ApplicantCard({
 
       {row.offeredAt ? (
         <Text style={styles.stageDetail}>
-          Offer sent {new Date(row.offeredAt).toLocaleDateString()}
+          Offer sent {formatShortDate(row.offeredAt)}
           {row.offerResponse ? ` · Response: ${row.offerResponse}` : ' · awaiting response'}
         </Text>
       ) : null}

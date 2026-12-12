@@ -3,6 +3,7 @@ export {
   formatDate,
   formatShortDate,
   formatShortDateTime,
+  formatShortTime,
 } from './date-format';
 
 export { CONTINENTS, COUNTRIES_BY_CONTINENT } from './countries';

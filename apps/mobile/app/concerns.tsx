@@ -26,6 +26,7 @@ import type { ConcernInboxItem } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
+import { formatDate } from '@kairos/core';
 
 type Tab = 'welfare' | 'safeguarding';
 
@@ -163,7 +164,7 @@ function ConcernRow({ row }: { row: ConcernInboxItem }) {
   const router = useRouter();
   const isVisit = row.type === 'visit';
   const Icon = isVisit ? Home : row.methods?.includes('phone_call') ? Phone : MessageCircle;
-  const dateLabel = new Date(row.contactedAt).toLocaleDateString(undefined, {
+  const dateLabel = formatDate(row.contactedAt, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

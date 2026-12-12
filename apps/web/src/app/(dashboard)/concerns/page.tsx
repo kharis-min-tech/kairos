@@ -12,6 +12,7 @@ import { api } from '@/lib/api';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useAuthStore } from '@/lib/auth-store';
 import type { ConcernInboxItem } from '@kairos/types';
+import { formatDate } from '@kairos/core';
 
 type Tab = 'welfare' | 'safeguarding';
 
@@ -145,7 +146,7 @@ function ConcernRow({ row }: { row: ConcernInboxItem }) {
       ? Phone
       : MessageCircle;
 
-  const dateLabel = new Date(row.contactedAt).toLocaleDateString(undefined, {
+  const dateLabel = formatDate(row.contactedAt, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

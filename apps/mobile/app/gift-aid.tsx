@@ -66,6 +66,7 @@ import {
 import { api } from '@/lib/api-client';
 import { alert } from '@/lib/alert';
 import { useAuthStore } from '@/store/auth';
+import { formatDate, formatShortDate } from '@kairos/core';
 
 /** The two coverages a donor may choose. `single` is an admin-entry case. */
 const COVERAGE_CHOICES: GiftAidCoverage[] = ['past_and_future', 'future'];
@@ -166,7 +167,7 @@ export default function GiftAid() {
                         {GIFT_AID_COVERAGE_LABEL[h.coverage as GiftAidCoverage] ?? h.coverage}
                       </Text>
                       <Text style={styles.historyMeta}>
-                        {h.declaredAt ? new Date(h.declaredAt).toLocaleDateString() : ''}
+                        {h.declaredAt ? formatShortDate(h.declaredAt) : ''}
                       </Text>
                     </View>
                     <Badge label={h.status} variant="neutral" size="sm" />
@@ -248,7 +249,7 @@ function ActiveDeclaration({
       </Text>
       {declaration.declaredAt ? (
         <Text style={styles.activeMeta}>
-          Declared {new Date(declaration.declaredAt).toLocaleDateString(undefined, {
+          Declared {formatDate(declaration.declaredAt, {
             day: 'numeric',
             month: 'long',
             year: 'numeric',
