@@ -131,9 +131,29 @@ dedicated column for it.
 |---|---|
 | **Tables** | `member_followups` (`member-followups.ts:37`), `follow_ups` (souls pipeline, `follow-ups.ts:6`), `mentor_followups` (`mentor-followups.ts:13`) |
 | **Data** | Free-text `notes`, contact methods, visit arrival/departure times, companion member ids, interest level, outcome, next follow-up date. On `member_followups`: `welfare_concern` and `safeguarding_concern`, the two orthogonal flags feeding the `/concerns` inboxes. |
-| **Period** | **Not defined.** Not mentioned in the privacy notice's retention section, though §2.3 tells members that safeguarding notes are collected. |
+| **Period** | **75 years from the date of contact for a follow-up carrying a safeguarding concern, 6 years for everything else.** Decided by the church 12/12/2026. 75 years is the IICSA recommendation and matches Church of England and Methodist practice; 6 years is the ordinary limitation period. Enforced by the retention cron, see below. Still absent from the privacy notice's retention section, though §2.3 tells members that safeguarding notes are collected: that is the remaining gap. |
 | **Basis** | Legitimate interests and safeguarding legal obligation |
 | **Enforced** | **`member_followups` cannot be deleted, by anybody, through any route.** Decided 12/12/2026: a follow-up is corrected, never destroyed. The two hard deletes that used to exist on the fellowship and department routes were removed, along with their api-client methods and the Delete control on both web tabs. `follow_ups` (souls) has neither a soft-delete column nor any delete. `mentor_followups` cannot be deleted either: its soft-delete route was replaced by `PATCH /api/new-believers/mentor-followups/:id` in the same change, confirmed 12/12/2026 that **no** follow-up in any table is deletable. `follow_ups` (souls) is the remaining one and has no delete to remove. |
+
+**How the period is enforced.** `runRetentionCron`
+(`apps/api/src/cron/retention.ts`) purges in two tiers, driven by
+`RETENTION_FOLLOWUP_DAYS` (2190) and `RETENTION_SAFEGUARDING_FOLLOWUP_DAYS`
+(27375) in `apps/api/wrangler.jsonc`. Three fail-safes, because this is the one
+purge in the system that can destroy the record an inquiry would ask for:
+
+1. **Both or nothing.** If either period is unset the whole follow-up purge is
+   skipped and both appear in the summary's `unset` list. A half-configured
+   policy cannot delete safeguarding rows on an ordinary clock.
+2. **Separate deletes per tier**, each with its own predicate, so a mistake can
+   only ever be about its own tier.
+3. **The ordinary delete names `safeguarding_concern = false` explicitly**
+   rather than relying on the cutoff to exclude those rows.
+
+Floors in `retention-policy.ts` refuse an obviously mistyped period: 365 days
+for the ordinary tier, 7300 for the safeguarding one. `mentor_followups` sits on
+the ordinary clock, since that table carries no concern flags; a disclosure
+belongs on a `member_followups` row where the flag and the 75-year clock apply.
+`follow_ups` (souls) is not purged at all and still has no defined period.
 
 A safeguarding concern that can never be deleted is the right behaviour, and it
 is now the deliberate version of it rather than the accidental one. The previous
