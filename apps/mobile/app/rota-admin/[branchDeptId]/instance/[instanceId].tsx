@@ -24,6 +24,7 @@ import {
   Avatar,
   Button,
   Card,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -257,9 +258,7 @@ export default function RotaInstanceDetail() {
               <Text style={styles.sectionTitle}>Assignments</Text>
               {assignments.length === 0 ? (
                 <Card padding="md">
-                  <Text style={styles.emptyText}>
-                    No slots on this instance yet.
-                  </Text>
+                  <EmptyState message="No slots on this instance yet." />
                 </Card>
               ) : (
                 assignments.map((a) => (
@@ -402,9 +401,7 @@ function PoolPickerSheet({
               style={{ marginVertical: spacing.md }}
             />
           ) : sorted.length === 0 ? (
-            <Text style={styles.emptyText}>
-              No pool members yet. Add them from web.
-            </Text>
+            <EmptyState message="No pool members yet. Add them from web." />
           ) : (
             <ScrollView style={{ maxHeight: 380 }}>
               {sorted

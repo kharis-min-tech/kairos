@@ -16,6 +16,7 @@ import { ChevronLeft, Flame, Calendar } from 'lucide-react-native';
 import {
   Badge,
   Card,
+  EmptyState,
   gradients,
   radii,
   spacing,
@@ -222,10 +223,7 @@ export default function MyAttendance() {
               </View>
             ) : (
               <Card padding="md">
-                <Text style={styles.emptyLine}>
-                  No service history in this window. Your attendance shows up here as
-                  soon as a leader records you at a service.
-                </Text>
+                <EmptyState message="No service history in this window. Your attendance shows up here as soon as a leader records you at a service." />
               </Card>
             )}
           </>
@@ -396,12 +394,6 @@ function makeStyles(c: ThemeColors) {
     minWidth: 60,
   },
   historyLabel: { ...typography.body, color: c.ink },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
   errorLine: {
     ...typography.body,
     color: c.danger,

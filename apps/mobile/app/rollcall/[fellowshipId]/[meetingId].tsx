@@ -28,6 +28,7 @@ import {
   Button,
   Card,
   colors,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -465,9 +466,7 @@ export default function RollcallMeeting() {
         ListEmptyComponent={
           !isBusy ? (
             <Card padding="md">
-              <Text style={styles.emptyLine}>
-                No members in this fellowship yet.
-              </Text>
+              <EmptyState message="No members in this fellowship yet." />
             </Card>
           ) : null
         }
@@ -755,11 +754,6 @@ function makeStyles(c: ThemeColors) {
     ...typography.body,
     fontSize: 13,
     fontWeight: '700',
-  },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    textAlign: 'center',
   },
   footnote: {
     ...typography.meta,

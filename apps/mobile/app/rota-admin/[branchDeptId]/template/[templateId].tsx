@@ -19,6 +19,7 @@ import {
   Badge,
   Button,
   Card,
+  EmptyState,
   Input,
   TimePicker,
   radii,
@@ -291,10 +292,7 @@ export default function RotaTemplateDetail() {
                 <ActivityIndicator color={c.primary} style={{ marginTop: spacing.sm }} />
               ) : (slots.data ?? []).length === 0 ? (
                 <Card padding="md">
-                  <Text style={styles.emptyText}>
-                    No roles yet. Add at least one role so the generator can fill
-                    positions from the pool.
-                  </Text>
+                  <EmptyState message="No roles yet. Add at least one role so the generator can fill positions from the pool." />
                 </Card>
               ) : (
                 (slots.data ?? [])
@@ -351,10 +349,7 @@ export default function RotaTemplateDetail() {
                 <ActivityIndicator color={c.primary} style={{ marginTop: spacing.sm }} />
               ) : (pool.data ?? []).length === 0 ? (
                 <Card padding="md">
-                  <Text style={styles.emptyText}>
-                    No pool members. Add people who can be assigned when instances
-                    are generated.
-                  </Text>
+                  <EmptyState message="No pool members. Add people who can be assigned when instances are generated." />
                 </Card>
               ) : (
                 (pool.data ?? []).map((row) => (
@@ -721,7 +716,6 @@ function makeStyles(c: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    emptyText: { ...typography.body, color: c.inkMuted, lineHeight: 20 },
     slotRow: {
       flexDirection: 'row',
       alignItems: 'center',

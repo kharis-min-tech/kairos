@@ -20,6 +20,7 @@ import {
   Badge,
   Button,
   Card,
+  EmptyState,
   Input,
   radii,
   spacing,
@@ -146,11 +147,13 @@ export default function SwapRequestsAdmin() {
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
         ) : rows.length === 0 ? (
           <Card padding="md">
-            <Text style={styles.emptyLine}>
-              {filter === 'pending'
-                ? 'No pending swaps right now.'
-                : 'Nothing here yet.'}
-            </Text>
+            <EmptyState
+              message={
+                filter === 'pending'
+                  ? 'No pending swaps right now.'
+                  : 'Nothing here yet.'
+              }
+            />
           </Card>
         ) : (
           <>
@@ -395,7 +398,6 @@ function makeStyles(c: ThemeColors) {
       gap: spacing.md,
     },
     contextLine: { ...typography.meta, color: c.inkMuted },
-    emptyLine: { ...typography.body, color: c.inkMuted },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
     dateTile: {
       width: 44,

@@ -30,6 +30,7 @@ import Mapbox, { MapView, Camera, PointAnnotation, MarkerView, ShapeSource, Line
 import {
   Badge,
   Card,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -290,10 +291,7 @@ export default function FellowshipsMap() {
           {pins.length === 0 && !fellowships.isLoading ? (
             <View style={styles.emptyOverlay}>
               <Card padding="md">
-                <Text style={styles.emptyText}>
-                  No fellowships with coordinates yet. Edit a fellowship or its
-                  parent branch and pick an address to place it on the map.
-                </Text>
+                <EmptyState message="No fellowships with coordinates yet. Edit a fellowship or its parent branch and pick an address to place it on the map." />
               </Card>
             </View>
           ) : null}
@@ -646,7 +644,6 @@ function makeStyles(c: ThemeColors) {
       right: spacing.md,
       top: spacing.md,
     },
-    emptyText: { ...typography.body, color: c.inkMuted, lineHeight: 20 },
     pin: {
       width: 30,
       height: 30,

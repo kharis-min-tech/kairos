@@ -27,6 +27,7 @@ import {
   Avatar,
   Badge,
   Card,
+  EmptyState,
   gradients,
   radii,
   spacing,
@@ -334,9 +335,7 @@ export default function SoulDetail() {
                   </View>
                 </Pressable>
               ) : (
-                <Text style={styles.emptyLine}>
-                  Not assigned to anyone yet. Reassignment lives on the web.
-                </Text>
+                <EmptyState message="Not assigned to anyone yet. Reassignment lives on the web." />
               )}
               {typeof s.daysSinceLastFollowUp === 'number' ? (
                 <Text style={styles.helpText}>
@@ -583,11 +582,6 @@ function makeStyles(c: ThemeColors) {
   },
   memberName: { ...typography.body, color: c.ink, fontWeight: '600' },
   memberMeta: { ...typography.meta, color: c.inkMuted },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    lineHeight: 19,
-  },
   followUpRow: {
     flexDirection: 'row',
     gap: spacing.md,

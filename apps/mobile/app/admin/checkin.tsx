@@ -297,11 +297,13 @@ export default function AdminCheckin() {
             roster.isLoading ? (
               <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xl }} />
             ) : (
-              <Text style={styles.emptyText}>
-                {debouncedSearch
-                  ? 'Nobody on the roll matches that name.'
-                  : 'No members on this roll.'}
-              </Text>
+              <EmptyState
+                message={
+                  debouncedSearch
+                    ? 'Nobody on the roll matches that name.'
+                    : 'No members on this roll.'
+                }
+              />
             )
           }
           ListFooterComponent={
@@ -488,13 +490,6 @@ function makeStyles(c: ThemeColors) {
     padding: spacing.xl,
     gap: spacing.xs,
   },
-  emptyText: {
-    ...typography.body,
-    color: c.inkFaded,
-    textAlign: 'center',
-    marginTop: spacing.xl,
-  },
-
   listContent: {
     padding: spacing.lg,
     paddingTop: spacing.md,

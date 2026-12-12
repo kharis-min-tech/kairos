@@ -31,6 +31,7 @@ import {
   Button,
   Card,
   DatePicker,
+  EmptyState,
   Input,
   TimePicker,
   radii,
@@ -205,13 +206,15 @@ export default function DepartmentRecruitment() {
 
         {!requests.isLoading && (requests.data ?? []).length === 0 ? (
           <Card padding="md">
-            <Text style={styles.emptyLine}>
-              {stage === 'open'
-                ? 'No active applications right now.'
-                : stage === 'terminal'
+            <EmptyState
+              message={
+                stage === 'open'
+                  ? 'No active applications right now.'
+                  : stage === 'terminal'
                   ? 'No closed applications yet.'
-                  : 'No applications yet.'}
-            </Text>
+                  : 'No applications yet.'
+              }
+            />
           </Card>
         ) : null}
 
@@ -1031,7 +1034,6 @@ function makeStyles(c: ThemeColors) {
       gap: spacing.lg,
     },
     contextLine: { ...typography.meta, color: c.inkMuted },
-    emptyLine: { ...typography.body, color: c.inkMuted },
     stageBlock: { gap: spacing.sm },
     stageHeader: {
       flexDirection: 'row',

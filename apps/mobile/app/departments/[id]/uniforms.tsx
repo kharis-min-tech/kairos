@@ -22,6 +22,7 @@ import {
   Button,
   Card,
   DatePicker,
+  EmptyState,
   Input,
   radii,
   spacing,
@@ -182,9 +183,7 @@ export default function DepartmentUniforms() {
             <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
           ) : (upcoming.data ?? []).length === 0 ? (
             <Card padding="md">
-              <Text style={styles.emptyLine}>
-                No upcoming assignments. Tap + to schedule an outfit for a service.
-              </Text>
+              <EmptyState message="No upcoming assignments. Tap + to schedule an outfit for a service." />
             </Card>
           ) : (
             (upcoming.data ?? []).map((a) => (
@@ -199,9 +198,7 @@ export default function DepartmentUniforms() {
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
         ) : activeOutfits.length === 0 ? (
           <Card padding="md">
-            <Text style={styles.emptyLine}>
-              No outfits yet. Tap + to add one. You&apos;ll need a hosted image URL.
-            </Text>
+            <EmptyState message="No outfits yet. Tap + to add one. You'll need a hosted image URL." />
           </Card>
         ) : (
           activeOutfits.map((o) => (
@@ -549,9 +546,7 @@ function AssignSheet({
   return (
     <SheetShell open title="Assign outfit to service" onClose={onClose}>
       {outfits.length === 0 ? (
-        <Text style={styles.emptyLine}>
-          Add an outfit first from the Outfits tab.
-        </Text>
+        <EmptyState message="Add an outfit first from the Outfits tab." />
       ) : (
         <>
           <View style={{ gap: 4 }}>
@@ -696,7 +691,6 @@ function makeStyles(c: ThemeColors) {
       gap: spacing.md,
     },
     contextLine: { ...typography.meta, color: c.inkMuted },
-    emptyLine: { ...typography.body, color: c.inkMuted },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
     titleLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     title: { ...typography.body, color: c.ink, fontWeight: '700', flex: 1 },

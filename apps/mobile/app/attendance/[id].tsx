@@ -16,6 +16,7 @@ import {
   Avatar,
   Badge,
   Card,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -167,7 +168,7 @@ export default function AttendanceServiceDetail() {
             </ScrollView>
 
             {filtered.length === 0 ? (
-              <Text style={styles.emptyText}>No attendance records.</Text>
+              <EmptyState message="No attendance records." />
             ) : (
               <>
                 {filtered.map((r) => (

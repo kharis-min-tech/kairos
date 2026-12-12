@@ -14,6 +14,7 @@ import type { OAuthAppConnection } from '@kairos/types';
 import {
   Button,
   Card,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -116,9 +117,7 @@ export default function AuthorizedAppsScreen() {
         ) : (apps.data ?? []).length === 0 ? (
           <Card padding="md" style={styles.emptyCard}>
             <AppWindow color={c.inkVeryFaded} size={28} strokeWidth={1.5} />
-            <Text style={styles.emptyText}>
-              No apps yet. When another Kharis app asks to sign you in, it will show up here.
-            </Text>
+            <EmptyState message="No apps yet. When another Kharis app asks to sign you in, it will show up here." />
           </Card>
         ) : (
           <View style={styles.list}>
@@ -191,7 +190,6 @@ function makeStyles(c: ThemeColors) {
     loadingCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     loadingText: { ...typography.body, color: c.inkMuted },
     emptyCard: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },
-    emptyText: { ...typography.body, color: c.inkMuted, textAlign: 'center', lineHeight: 20 },
     errorText: { ...typography.body, color: c.danger },
   });
 }
