@@ -79,11 +79,17 @@ describe('getCurrentConsentVersions', () => {
    * policy and confidentiality undertaking all had their text rewritten from
    * Kairos to iKharis. Marketing stays at 1.0 because its copy never named
    * the product, so there is nothing new to ask anybody.
+   *
+   * 2026-12-v3 is privacy alone. The draft notice in the app was replaced
+   * word for word by the approved Kharis Ministries Privacy Statement, which
+   * names a different controller, a different contact address, a wider set of
+   * people and a different retention section. Different words, so a stored
+   * acceptance of 2026-11-v2 does not carry over.
    */
   it('defaults to the current published version for terms + privacy + acceptable use + admin confidentiality, and 1.0 for marketing', () => {
     expect(getCurrentConsentVersions()).toEqual({
       terms: '2026-11-v2',
-      privacy: '2026-11-v2',
+      privacy: '2026-12-v3',
       marketing: '1.0',
       acceptable_use: '2026-11-v2',
       admin_confidentiality: '2026-11-v2',
@@ -101,7 +107,7 @@ describe('getCurrentConsentVersions', () => {
     expect(versions.acceptable_use).toBe('2027-01');
     expect(versions.admin_confidentiality).toBe('2027-02');
     // privacy falls back to its published default when the env var is unset
-    expect(versions.privacy).toBe('2026-11-v2');
+    expect(versions.privacy).toBe('2026-12-v3');
   });
 });
 
