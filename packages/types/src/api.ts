@@ -1031,6 +1031,8 @@ export interface DormantAttendee {
 
 export interface ListDormantAttendeesParams {
   branchId?: string;
+  page?: number;
+  limit?: number;
 }
 
 export interface ArchiveAttendeesRequest {
@@ -1053,6 +1055,8 @@ export interface DormantVisitor {
 
 export interface ListDormantVisitorsParams {
   branchId?: string;
+  page?: number;
+  limit?: number;
 }
 
 // ── Attendance (services) ──────────────────────────────────

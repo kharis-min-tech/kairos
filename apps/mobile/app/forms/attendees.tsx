@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, Check, Archive } from 'lucide-react-native';
 import {
   EmptyState,
@@ -30,6 +30,8 @@ import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 import { alert } from '@/lib/alert';
 
+const PAGE_SIZE = 50;
+
 /**
  * Dormant attendees — visitors captured from altar-call / first-timer forms
  * who never enrolled in the New Believers pipeline. Leaders review them here
@@ -48,14 +50,29 @@ export default function FormsAttendees() {
     (!!branchId && caps.has('branch:write', { kind: 'branch', id: branchId }));
   useRequireCapability(canAccess);
 
-  const rows = useQuery({
+  const rows = useInfiniteQuery({
     queryKey: ['forms', 'attendees', 'dormant'],
-    queryFn: async () => (await api.forms.attendees.dormant()).data ?? [],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const res = await api.forms.attendees.dormant({ page: pageParam, limit: PAGE_SIZE });
+      return res.data!;
+    },
+    getNextPageParam: (last) => {
+      const page = last.meta?.page ?? 1;
+      const totalPages = last.meta?.totalPages ?? 1;
+      return page < totalPages ? page + 1 : undefined;
+    },
   });
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const list = useMemo(() => rows.data ?? [], [rows.data]);
+  // Pages accumulate rather than replace, so every selected row stays on
+  // screen and "Archive N" keeps meaning what it says.
+  const list = useMemo(
+    () => (rows.data?.pages ?? []).flatMap((p) => p.data),
+    [rows.data],
+  );
+  const total = rows.data?.pages[0]?.meta?.total ?? list.length;
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -108,6 +125,12 @@ export default function FormsAttendees() {
         pipeline. Select and archive to declutter the list.
       </Text>
 
+      {list.length > 0 ? (
+        <Text style={styles.subMeta}>
+          Showing {list.length} of {total}
+        </Text>
+      ) : null}
+
       <ScrollView
         contentContainerStyle={styles.container}
         refreshControl={
@@ -158,6 +181,16 @@ export default function FormsAttendees() {
             );
           })
         )}
+
+        {rows.hasNextPage ? (
+          <Button
+            label={rows.isFetchingNextPage ? 'Loading…' : 'Load more'}
+            variant="secondary"
+            onPress={() => rows.fetchNextPage()}
+            loading={rows.isFetchingNextPage}
+            disabled={rows.isFetchingNextPage}
+          />
+        ) : null}
       </ScrollView>
 
       {selected.size > 0 ? (

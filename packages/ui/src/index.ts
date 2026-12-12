@@ -64,3 +64,5 @@ export {
 export type { CalendarProps, CalendarDay, CalendarRange } from './components/calendar';
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './components/tabs';
 export type { TabsProps, TabsTriggerProps, TabsContentProps } from './components/tabs';
+export { Pagination } from './components/pagination';
+export type { PaginationProps } from './components/pagination';

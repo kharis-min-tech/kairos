@@ -1,4 +1,4 @@
-import { eq, and, or, ilike, sql, desc, inArray } from 'drizzle-orm';
+import { eq, and, or, ilike, sql, desc, inArray, count } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
 import {
@@ -1526,19 +1526,52 @@ export async function exportSubmissionsToCSV(
   return lines.join('\n');
 }
 
+/**
+ * Rows per page for both dormant lists. Fifty rather than the twenty most
+ * list endpoints use: these are review queues worked through in a sitting,
+ * and each row is one line, so a smaller page would mean more paging for no
+ * gain. The route caps an explicit `limit` at 100.
+ */
+const DORMANT_PAGE_SIZE = 50;
+
 // ── Dormant attendee lifecycle ─────────────────────────────
 
+/**
+ * Dormant attendees, one page at a time.
+ *
+ * This had no LIMIT at all, and each row carries a correlated subquery
+ * counting that member's enrolments, so the cost was every dormant attendee
+ * in the branch multiplied by an extra query each. Nothing bounded either
+ * side. It grows with the church and is never pruned, because going dormant
+ * is what puts somebody on this list.
+ *
+ * `meta.total` is the load-bearing part rather than a nicety: the screen has
+ * a "Select all" feeding an archive action, so without a total it cannot tell
+ * an admin that the fifty rows in front of them are not all of them.
+ */
 export async function listDormantAttendees(
   db: Database,
   auth: AuthContext,
-  query: { branchId?: string },
+  query: { branchId?: string; page?: number; limit?: number },
 ) {
   const branchId = resolveScopedBranchId(auth, query.branchId);
   if (!(await canSeeAttendees(db, auth, branchId))) {
     throw new ForbiddenError('Only the Admin-dept leader, pastor, or admin can view attendees');
   }
 
-  const rows = await db
+  const page = query.page ?? 1;
+  const limit = query.limit ?? DORMANT_PAGE_SIZE;
+  const offset = (page - 1) * limit;
+
+  const where = and(
+    eq(members.homeBranchId, branchId),
+    eq(members.memberType, 'attendee'),
+    eq(members.isActive, true),
+    sql`${members.createdAt} < NOW() - INTERVAL '${sql.raw(String(DORMANT_ATTENDEE_DAYS))} days'`,
+  );
+
+  const [rows, [total]] = await Promise.all([
+    db
     .select({
       id: members.id,
       firstName: members.firstName,
@@ -1551,17 +1584,14 @@ export async function listDormantAttendees(
       )`,
     })
     .from(members)
-    .where(
-      and(
-        eq(members.homeBranchId, branchId),
-        eq(members.memberType, 'attendee'),
-        eq(members.isActive, true),
-        sql`${members.createdAt} < NOW() - INTERVAL '${sql.raw(String(DORMANT_ATTENDEE_DAYS))} days'`,
-      ),
-    )
-    .orderBy(members.createdAt);
+    .where(where)
+    .orderBy(members.createdAt)
+    .limit(limit)
+    .offset(offset),
+    db.select({ value: count() }).from(members).where(where),
+  ]);
 
-  return (rows as Array<{
+  const data = (rows as Array<{
     id: string;
     firstName: string;
     lastName: string;
@@ -1576,6 +1606,16 @@ export async function listDormantAttendees(
     createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
     hasEnrollment: Number(r.enrollmentCount ?? 0) > 0,
   }));
+
+  return {
+    data,
+    meta: {
+      page,
+      limit,
+      total: total!.value,
+      totalPages: Math.ceil(total!.value / limit),
+    },
+  };
 }
 
 // ── Dormant visitor lifecycle ──────────────────────────────
@@ -1585,36 +1625,46 @@ export async function listDormantAttendees(
 // by the Phase D cron; what's left in this list is stale first-time-visitor
 // shells with no follow-up engagement.
 
+/** Paged the same way as the attendee list, and for the same reasons. */
 export async function listDormantVisitors(
   db: Database,
   auth: AuthContext,
-  query: { branchId?: string },
+  query: { branchId?: string; page?: number; limit?: number },
 ) {
   const branchId = resolveScopedBranchId(auth, query.branchId);
   if (!(await canSeeAttendees(db, auth, branchId))) {
     throw new ForbiddenError('Only the Admin-dept leader, pastor, or admin can view visitors');
   }
 
-  const rows = await db
-    .select({
-      id: members.id,
-      firstName: members.firstName,
-      lastName: members.lastName,
-      phone: members.phone,
-      createdAt: members.createdAt,
-    })
-    .from(members)
-    .where(
-      and(
-        eq(members.homeBranchId, branchId),
-        eq(members.memberType, 'visitor'),
-        eq(members.isActive, true),
-        sql`${members.createdAt} < NOW() - INTERVAL '${sql.raw(String(DORMANT_VISITOR_DAYS))} days'`,
-      ),
-    )
-    .orderBy(members.createdAt);
+  const page = query.page ?? 1;
+  const limit = query.limit ?? DORMANT_PAGE_SIZE;
+  const offset = (page - 1) * limit;
 
-  return (rows as Array<{
+  const where = and(
+    eq(members.homeBranchId, branchId),
+    eq(members.memberType, 'visitor'),
+    eq(members.isActive, true),
+    sql`${members.createdAt} < NOW() - INTERVAL '${sql.raw(String(DORMANT_VISITOR_DAYS))} days'`,
+  );
+
+  const [rows, [total]] = await Promise.all([
+    db
+      .select({
+        id: members.id,
+        firstName: members.firstName,
+        lastName: members.lastName,
+        phone: members.phone,
+        createdAt: members.createdAt,
+      })
+      .from(members)
+      .where(where)
+      .orderBy(members.createdAt)
+      .limit(limit)
+      .offset(offset),
+    db.select({ value: count() }).from(members).where(where),
+  ]);
+
+  const data = (rows as Array<{
     id: string;
     firstName: string;
     lastName: string;
@@ -1627,6 +1677,16 @@ export async function listDormantVisitors(
     phone: r.phone,
     createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
   }));
+
+  return {
+    data,
+    meta: {
+      page,
+      limit,
+      total: total!.value,
+      totalPages: Math.ceil(total!.value / limit),
+    },
+  };
 }
 
 export async function archiveVisitors(

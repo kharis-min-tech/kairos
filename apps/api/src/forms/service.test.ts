@@ -20,6 +20,15 @@ function createChain(result: unknown = []) {
 
 let selectResults: unknown[];
 let selectCallIndex: number;
+/**
+ * Every chain `db.select()` handed back, in call order.
+ *
+ * `createChain` returns the same object from every method, so the arguments
+ * are the only record of what was actually asked for. Without this, a test can
+ * assert on the rows the double was told to return and learn nothing about
+ * whether the query was bounded.
+ */
+let selectChains: Array<Record<string, ReturnType<typeof vi.fn>>>;
 let insertValuesArgs: unknown[];
 let updateSetArgs: unknown[];
 
@@ -32,11 +41,19 @@ const mockDb = {
 function setupSelectSequence(...results: unknown[]) {
   selectResults = results;
   selectCallIndex = 0;
+  selectChains = [];
   (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
     const r = selectResults[selectCallIndex] ?? selectResults[selectResults.length - 1];
     selectCallIndex++;
-    return createChain(r);
+    const chain = createChain(r);
+    selectChains.push(chain as Record<string, ReturnType<typeof vi.fn>>);
+    return chain;
   });
+}
+
+/** The single argument a chain method was called with, or undefined. */
+function argOf(chainIndex: number, method: string): unknown {
+  return selectChains[chainIndex]?.[method]?.mock.calls[0]?.[0];
 }
 
 function setupInsert(...results: unknown[]) {
@@ -1771,6 +1788,7 @@ describe('searchMembers', () => {
 describe('listDormantAttendees', () => {
   it('returns dormant attendees with enrollment flag for an Admin-dept leader', async () => {
     // canSeeAttendees calls isAdminDeptLeader once; then the main query.
+    // Three selects now: the permission check, the page, then the count.
     setupSelectSequence(
       POSITIVE, // isAdminDeptLeader → positive
       [
@@ -1783,11 +1801,12 @@ describe('listDormantAttendees', () => {
           enrollmentCount: 0,
         },
       ],
+      [{ value: 1 }],
     );
     const { listDormantAttendees } = await import('./service');
-    const rows = await listDormantAttendees(mockDb, leaderAuth, {});
-    expect(rows.length).toBe(1);
-    expect(rows[0]!.hasEnrollment).toBe(false);
+    const result = await listDormantAttendees(mockDb, leaderAuth, {});
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]!.hasEnrollment).toBe(false);
   });
 
   it('forbids a plain member (not the Admin-dept leader)', async () => {
@@ -1802,6 +1821,88 @@ describe('listDormantAttendees', () => {
     const { listDormantAttendees } = await import('./service');
     const { ForbiddenError } = await import('@kairos/utils');
     await expect(listDormantAttendees(mockDb, memberAuth, {})).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  /**
+   * ── Pagination ──────────────────────────────────────────────────────────
+   *
+   * This list had no LIMIT at all, and carries a correlated subquery per row
+   * counting that member's enrolments. So the cost was (every dormant
+   * attendee in the branch) x (one extra query each), with nothing bounding
+   * either side. It is the same shape as the souls dashboard query that was
+   * capped earlier for the same reason.
+   *
+   * These assert on what the query ASKED FOR, via the chain arguments, not on
+   * the rows the double was told to return. A double returns whatever it was
+   * given whether the query is bounded or not, so a row-count assertion
+   * cannot tell a paginated query from an unbounded one.
+   */
+  it('asks for one page rather than the whole table', async () => {
+    setupSelectSequence(POSITIVE, [], [{ value: 0 }]);
+    const { listDormantAttendees } = await import('./service');
+    await listDormantAttendees(mockDb, leaderAuth, {});
+
+    // Chain 0 is the permission check; chain 1 is the page.
+    expect(argOf(1, 'limit')).toBe(50);
+    expect(argOf(1, 'offset')).toBe(0);
+  });
+
+  it('skips the earlier pages when a later one is asked for', async () => {
+    setupSelectSequence(POSITIVE, [], [{ value: 0 }]);
+    const { listDormantAttendees } = await import('./service');
+    await listDormantAttendees(mockDb, leaderAuth, { page: 3, limit: 25 });
+
+    expect(argOf(1, 'limit')).toBe(25);
+    expect(argOf(1, 'offset')).toBe(50);
+  });
+
+  /**
+   * The total is what makes truncation visible. Without it the screen shows
+   * fifty rows and cannot say whether that is all of them, which is how a
+   * "Select all" over a truncated list archives part of a branch while
+   * reading as though it archived the lot.
+   */
+  it('reports the total so the caller can tell there are more', async () => {
+    setupSelectSequence(
+      POSITIVE,
+      [{ id: subjectId, firstName: 'Jane', lastName: 'Doe', phone: null, createdAt: new Date('2026-01-01T00:00:00Z'), enrollmentCount: 0 }],
+      [{ value: 412 }],
+    );
+    const { listDormantAttendees } = await import('./service');
+    const result = await listDormantAttendees(mockDb, leaderAuth, {});
+
+    expect(result.data).toHaveLength(1);
+    expect(result.meta).toEqual({ page: 1, limit: 50, total: 412, totalPages: 9 });
+  });
+
+  it('still carries the enrolment flag through the new shape', async () => {
+    setupSelectSequence(
+      POSITIVE,
+      [{ id: subjectId, firstName: 'Jane', lastName: 'Doe', phone: '07123', createdAt: new Date('2026-01-01T00:00:00Z'), enrollmentCount: 2 }],
+      [{ value: 1 }],
+    );
+    const { listDormantAttendees } = await import('./service');
+    const result = await listDormantAttendees(mockDb, leaderAuth, {});
+    expect(result.data[0]!.hasEnrollment).toBe(true);
+  });
+});
+
+describe('listDormantVisitors pagination', () => {
+  it('asks for one page rather than the whole table', async () => {
+    setupSelectSequence(POSITIVE, [], [{ value: 0 }]);
+    const { listDormantVisitors } = await import('./service');
+    await listDormantVisitors(mockDb, leaderAuth, {});
+
+    expect(argOf(1, 'limit')).toBe(50);
+    expect(argOf(1, 'offset')).toBe(0);
+  });
+
+  it('reports the total', async () => {
+    setupSelectSequence(POSITIVE, [], [{ value: 77 }]);
+    const { listDormantVisitors } = await import('./service');
+    const result = await listDormantVisitors(mockDb, leaderAuth, {});
+    expect(result.meta.total).toBe(77);
+    expect(result.meta.totalPages).toBe(2);
   });
 });
 

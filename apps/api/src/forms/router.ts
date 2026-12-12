@@ -11,6 +11,7 @@ import {
   updateSubmissionSchema,
   exportSubmissionsQuerySchema,
   archiveAttendeesSchema,
+  listDormantQuerySchema,
 } from './schemas';
 import {
   submitForm,
@@ -107,12 +108,15 @@ formsRouter.patch(
 
 // ── Dormant attendee lifecycle ─────────────────────────────
 
-formsRouter.get('/attendees/dormant', async (c) => {
-  const auth = getAuth(c);
-  const branchId = c.req.query('branchId');
-  const result = await listDormantAttendees(db, auth, { branchId });
-  return c.json(successResponse(result));
-});
+formsRouter.get(
+  '/attendees/dormant',
+  zValidator('query', listDormantQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const result = await listDormantAttendees(db, auth, c.req.valid('query'));
+    return c.json(successResponse(result));
+  },
+);
 
 formsRouter.post(
   '/attendees/archive',
@@ -126,12 +130,15 @@ formsRouter.post(
 
 // ── Dormant visitor lifecycle (#4 Phase A) ─────────────────
 
-formsRouter.get('/visitors/dormant', async (c) => {
-  const auth = getAuth(c);
-  const branchId = c.req.query('branchId');
-  const result = await listDormantVisitors(db, auth, { branchId });
-  return c.json(successResponse(result));
-});
+formsRouter.get(
+  '/visitors/dormant',
+  zValidator('query', listDormantQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const result = await listDormantVisitors(db, auth, c.req.valid('query'));
+    return c.json(successResponse(result));
+  },
+);
 
 formsRouter.post(
   '/visitors/archive',
