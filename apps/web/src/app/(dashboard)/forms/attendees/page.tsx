@@ -19,6 +19,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  Pagination,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -91,10 +92,14 @@ export default function AttendeesPage() {
 function AttendeeCohortPanel() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const { data, isLoading, isError, error } = useDormantAttendees();
+  const [page, setPage] = useState(1);
+  const { data, isLoading, isError, error } = useDormantAttendees({ page });
   const archive = useArchiveAttendees();
 
-  const rows = data ?? [];
+  const rows = data?.data ?? [];
+  const meta = data?.meta;
+  // "All" means this page. The list is paged, and a selection cannot reach
+  // rows that were never fetched, so the control and its label both say so.
   const allSelected = rows.length > 0 && selected.size === rows.length;
 
   function toggle(id: string) {
@@ -108,6 +113,12 @@ function AttendeeCohortPanel() {
   function toggleAll() {
     setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)));
   }
+  function goToPage(next: number) {
+    // Cleared on page change. A selection the user can no longer see, feeding
+    // a bulk archive, is the worst version of this screen.
+    setSelected(new Set());
+    setPage(next);
+  }
   async function handleArchive() {
     const memberIds = [...selected];
     if (memberIds.length === 0) return;
@@ -120,7 +131,10 @@ function AttendeeCohortPanel() {
     <div className="space-y-4 pt-4">
       {selected.size > 0 ? (
         <div className="flex items-center justify-between rounded-lg bg-[#5D3FD3]/5 px-4 py-3">
-          <span className="text-sm font-medium text-foreground">{selected.size} selected</span>
+          <span className="text-sm font-medium text-foreground">
+            {selected.size} selected
+            {meta && meta.totalPages > 1 ? ' on this page' : ''}
+          </span>
           <Button onClick={() => setConfirmOpen(true)} className="bg-[#5D3FD3] hover:bg-[#451ebb]">
             Archive selected
           </Button>
@@ -140,7 +154,7 @@ function AttendeeCohortPanel() {
               <TableRow>
                 <TableHead className="w-10">
                   <Checkbox
-                    aria-label="Select all"
+                    aria-label="Select all on this page"
                     checked={allSelected}
                     onChange={toggleAll}
                   />
@@ -184,6 +198,19 @@ function AttendeeCohortPanel() {
         </Card>
       )}
 
+      {meta ? (
+        <Pagination
+          page={meta.page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          limit={meta.limit}
+          shown={rows.length}
+          onPageChange={goToPage}
+          noun="attendees"
+          disabled={archive.isPending}
+        />
+      ) : null}
+
       <ConfirmArchiveDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
@@ -202,10 +229,14 @@ function AttendeeCohortPanel() {
 function VisitorCohortPanel() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const { data, isLoading, isError, error } = useDormantVisitors();
+  const [page, setPage] = useState(1);
+  const { data, isLoading, isError, error } = useDormantVisitors({ page });
   const archive = useArchiveVisitors();
 
-  const rows = data ?? [];
+  const rows = data?.data ?? [];
+  const meta = data?.meta;
+  // "All" means this page. The list is paged, and a selection cannot reach
+  // rows that were never fetched, so the control and its label both say so.
   const allSelected = rows.length > 0 && selected.size === rows.length;
 
   function toggle(id: string) {
@@ -219,6 +250,12 @@ function VisitorCohortPanel() {
   function toggleAll() {
     setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)));
   }
+  function goToPage(next: number) {
+    // Cleared on page change. A selection the user can no longer see, feeding
+    // a bulk archive, is the worst version of this screen.
+    setSelected(new Set());
+    setPage(next);
+  }
   async function handleArchive() {
     const memberIds = [...selected];
     if (memberIds.length === 0) return;
@@ -231,7 +268,10 @@ function VisitorCohortPanel() {
     <div className="space-y-4 pt-4">
       {selected.size > 0 ? (
         <div className="flex items-center justify-between rounded-lg bg-[#5D3FD3]/5 px-4 py-3">
-          <span className="text-sm font-medium text-foreground">{selected.size} selected</span>
+          <span className="text-sm font-medium text-foreground">
+            {selected.size} selected
+            {meta && meta.totalPages > 1 ? ' on this page' : ''}
+          </span>
           <Button onClick={() => setConfirmOpen(true)} className="bg-[#5D3FD3] hover:bg-[#451ebb]">
             Archive selected
           </Button>
@@ -251,7 +291,7 @@ function VisitorCohortPanel() {
               <TableRow>
                 <TableHead className="w-10">
                   <Checkbox
-                    aria-label="Select all"
+                    aria-label="Select all on this page"
                     checked={allSelected}
                     onChange={toggleAll}
                   />
@@ -284,6 +324,19 @@ function VisitorCohortPanel() {
           </Table>
         </Card>
       )}
+
+      {meta ? (
+        <Pagination
+          page={meta.page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          limit={meta.limit}
+          shown={rows.length}
+          onPageChange={goToPage}
+          noun="visitors"
+          disabled={archive.isPending}
+        />
+      ) : null}
 
       <ConfirmArchiveDialog
         open={confirmOpen}

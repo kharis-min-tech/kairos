@@ -1642,8 +1642,13 @@ export function createApiClient(
         dormant: (params?: ListDormantAttendeesParams) => {
           const qs = new URLSearchParams();
           if (params?.branchId) qs.set('branchId', params.branchId);
+          // `!== undefined`, not truthiness: `page: 0` is invalid and should
+          // be rejected by the server rather than silently dropped here into
+          // a default of page 1.
+          if (params?.page !== undefined) qs.set('page', String(params.page));
+          if (params?.limit !== undefined) qs.set('limit', String(params.limit));
           const q = qs.toString();
-          return client.get<ApiResponse<DormantAttendee[]>>(`/api/forms/attendees/dormant${q ? `?${q}` : ''}`);
+          return client.get<ApiResponse<PaginatedResponse<DormantAttendee>>>(`/api/forms/attendees/dormant${q ? `?${q}` : ''}`);
         },
         archive: (data: ArchiveAttendeesRequest) =>
           client.post<ApiResponse<ArchiveAttendeesResult>>('/api/forms/attendees/archive', data),
@@ -1653,8 +1658,13 @@ export function createApiClient(
         dormant: (params?: ListDormantVisitorsParams) => {
           const qs = new URLSearchParams();
           if (params?.branchId) qs.set('branchId', params.branchId);
+          // `!== undefined`, not truthiness: `page: 0` is invalid and should
+          // be rejected by the server rather than silently dropped here into
+          // a default of page 1.
+          if (params?.page !== undefined) qs.set('page', String(params.page));
+          if (params?.limit !== undefined) qs.set('limit', String(params.limit));
           const q = qs.toString();
-          return client.get<ApiResponse<DormantVisitor[]>>(`/api/forms/visitors/dormant${q ? `?${q}` : ''}`);
+          return client.get<ApiResponse<PaginatedResponse<DormantVisitor>>>(`/api/forms/visitors/dormant${q ? `?${q}` : ''}`);
         },
         // Archive payload + result shapes mirror attendees one-to-one.
         archive: (data: ArchiveAttendeesRequest) =>

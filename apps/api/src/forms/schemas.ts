@@ -450,3 +450,16 @@ export type UpdateSubmissionInput = z.infer<typeof updateSubmissionSchema>;
 export type ExportSubmissionsQuery = z.infer<typeof exportSubmissionsQuerySchema>;
 export type MemberSearchQuery = z.infer<typeof memberSearchQuerySchema>;
 export type ArchiveAttendeesInput = z.infer<typeof archiveAttendeesSchema>;
+
+/**
+ * Both dormant lists. `limit` is capped at 100 rather than left open: each
+ * row of the attendee list carries a correlated subquery counting that
+ * member's enrolments, so an uncapped limit is an uncapped number of extra
+ * queries, which is the shape that takes a Worker down rather than making a
+ * screen slow.
+ */
+export const listDormantQuerySchema = z.object({
+  branchId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
