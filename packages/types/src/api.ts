@@ -467,8 +467,28 @@ export interface UpsertHealthRecordRequest {
 export type HealthRecordResponse = MemberHealthRecord | null;
 
 // ── Safeguarding review ────────────────────────────────────
-// An active minor whose guardian link is missing ('none') or points at a
-// deactivated member ('inactive') — surfaced for safeguarding follow-up.
+//
+// An active minor the branch cannot reach a responsible adult for.
+//
+// Two separate things make a child reachable and the queue needs both, because
+// they are not interchangeable:
+//
+//   * A GUARDIAN LINK is an access grant. It names another MEMBER, hands them
+//     the child's unredacted record plus read and write on the health record,
+//     and puts the child on their own "My children" screen. It needs the adult
+//     to have a login, so it cannot describe a parent who worships elsewhere.
+//   * An EMERGENCY CONTACT is three plain fields on the child's own record:
+//     name, telephone number and relationship. No login, no access, no member
+//     record. It is just somebody to ring.
+//
+// The queue used to measure the guardian link alone, which meant a child whose
+// mother attends another church, with her mobile number correctly on file, was
+// flagged in red forever and no action a Safeguarding Lead could take would
+// ever clear the row. A queue that cannot be worked to zero stops being read.
+//
+// So a child leaves this queue when EITHER is in place: a live guardian link,
+// or a telephone number on the emergency-contact fields. A name with no number
+// is not a contact anybody can ring, so it does not clear the row.
 
 export interface UnguardedMinor {
   id: string;
@@ -480,6 +500,64 @@ export interface UnguardedMinor {
   guardianStatus: 'none' | 'inactive';
   /** Comma-separated, primary first. A minor may have more than one. */
   guardianNames: string | null;
+  /**
+   * The name on the child's own emergency-contact fields, when one is recorded.
+   *
+   * A child with a telephone number on those fields is not in this queue at
+   * all, so a value here always means the contact is HALF recorded: there is a
+   * name and no way to ring it. That is a different job from finding a
+   * guardian, and the screen says so rather than leaving the reader to guess.
+   */
+  emergencyContactName: string | null;
+}
+
+/**
+ * One guardian of a member.
+ *
+ * Deliberately NOT the guardian's telephone number or email.
+ *
+ * A guardian link is branch-independent by design, so this list can name an
+ * adult at a branch the reader holds nothing over. Carrying their contact
+ * details here would hand a Safeguarding Lead at one branch the direct line of
+ * a member at another, which no grant of theirs allows them to read, through a
+ * screen about somebody else entirely. Name, photograph and branch is the same
+ * depth any member sees of any other.
+ *
+ * The number to ring in an emergency lives on the CHILD's own record, in the
+ * emergency-contact fields, which are gated on the child's branch where the
+ * reader's safeguarding grant actually applies.
+ */
+export interface MemberGuardianLink {
+  id: string;
+  memberId: string;
+  guardianMemberId: string;
+  guardianFirstName: string;
+  guardianLastName: string;
+  guardianPhotoUrl: string | null;
+  guardianBranchName: string;
+  /**
+   * False when the adult's own member record has been deactivated. The link
+   * survives, and is what the queue reports as `guardianStatus: 'inactive'`:
+   * somebody was named and is no longer there to ring.
+   */
+  guardianIsActive: boolean;
+  relationship: string | null;
+  isPrimary: boolean;
+}
+
+/**
+ * Attach an existing member as a guardian.
+ *
+ * `isPrimary` is accepted because the column exists and older data sets it.
+ * Nothing in the system reads it to make a decision: no access check, no
+ * notification, no email. Its only effect anywhere is the order of names in
+ * `UnguardedMinor.guardianNames`. Every active guardian has identical access
+ * and is equally contactable, so neither client offers it as a choice.
+ */
+export interface LinkGuardianRequest {
+  guardianMemberId: string;
+  relationship?: string;
+  isPrimary?: boolean;
 }
 
 // Task #4 Phase B: minor surfaced for SG-Lead review (dormant child shell).

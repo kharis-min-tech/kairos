@@ -3,7 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@kairos/database';
 import { members, memberRoles, memberGuardians, roles, branches, fellowshipMembers, memberHealthRecords, newBelieverEnrollments, departmentMembers } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
-import type { SwitchActiveBranchResponse, MemberHealthRecord } from '@kairos/types';
+import type { SwitchActiveBranchResponse, MemberHealthRecord, MemberGuardianLink } from '@kairos/types';
 import { isMinorMember, MINOR_AGE_THRESHOLD, CHURCH_SCOPE_ID, RoleScopeKind } from '@kairos/types';
 import type { Grant, RoleScope } from '@kairos/types';
 import { getActiveBranchId, generateTokenPair, revokeSessions } from '../auth/service';
@@ -1726,7 +1726,7 @@ export async function listUnguardedMinors(
     throw new ForbiddenError('You need safeguarding access to view this list');
   }
 
-  // "Unguarded" now means: no active guardian link pointing at an active adult.
+  // "Unguarded" means no active guardian link pointing at an active adult.
   // Before 0056 this was a left join on one column; a minor with two guardians
   // is only unguarded when BOTH are gone, which a single join cannot express.
   const hasLiveGuardian = sql`EXISTS (
@@ -1737,6 +1737,42 @@ export async function listUnguardedMinors(
       AND g.is_active = true
   )`;
 
+  /**
+   * A telephone number on the child's own emergency-contact fields.
+   *
+   * This is the second way a child is reachable, and the queue missed it
+   * entirely. A guardian link names another MEMBER and hands them the child's
+   * record, so it can only describe an adult who has a login here. A child
+   * whose mother attends a different church cannot have one, however complete
+   * her details are on file, so that child was flagged in red permanently and
+   * no action available to a Safeguarding Lead would ever clear the row. A
+   * queue that cannot be worked to zero is a queue that stops being read.
+   *
+   * The test is the NUMBER, not the name. A name with nobody to ring is not a
+   * contact, and treating it as one would close the row on a child the branch
+   * still cannot reach. `TRIM` because an empty-ish string is what a form
+   * leaves behind, and the column is merely nullable.
+   */
+  const hasContactNumber = sql`COALESCE(TRIM(${members.emergencyContactPhone}), '') <> ''`;
+
+  /**
+   * Built once and shared by the page and the count, rather than written out
+   * twice. The two conditions must be the same condition: a count over a
+   * different predicate than the rows is a total that describes a population
+   * nobody is looking at.
+   */
+  const queueConditions = [
+    eq(members.homeBranchId, branchId),
+    eq(members.isActive, true),
+    // is a protected minor
+    or(
+      eq(members.memberType, 'child'),
+      sql`${members.dateOfBirth} > (CURRENT_DATE - INTERVAL '${sql.raw(String(MINOR_AGE_THRESHOLD))} years')`,
+    ),
+    sql`NOT ${hasLiveGuardian}`,
+    sql`NOT ${hasContactNumber}`,
+  ];
+
   const rows = await db
     .select({
       id: members.id,
@@ -1744,6 +1780,11 @@ export async function listUnguardedMinors(
       lastName: members.lastName,
       dateOfBirth: members.dateOfBirth,
       branchName: branches.branchName,
+      // Half-recorded contacts. A child WITH a number is not in this queue, so
+      // a name here always means there is somebody to ask for and no way to
+      // ring them. Finding the number is a different job from finding a
+      // guardian and the screen should not make the reader guess which.
+      emergencyContactName: members.emergencyContactName,
       // Links that exist regardless of whether the adult is still active. This
       // separates "nobody was ever named" from "everyone named has been
       // deactivated" — different safeguarding problems with different actions.
@@ -1763,18 +1804,7 @@ export async function listUnguardedMinors(
     })
     .from(members)
     .innerJoin(branches, eq(members.homeBranchId, branches.id))
-    .where(
-      and(
-        eq(members.homeBranchId, branchId),
-        eq(members.isActive, true),
-        // is a protected minor
-        or(
-          eq(members.memberType, 'child'),
-          sql`${members.dateOfBirth} > (CURRENT_DATE - INTERVAL '${sql.raw(String(MINOR_AGE_THRESHOLD))} years')`,
-        ),
-        sql`NOT ${hasLiveGuardian}`,
-      ),
-    )
+    .where(and(...queueConditions))
     .orderBy(members.lastName, members.firstName)
     .limit(query.limit)
     .offset((query.page - 1) * query.limit);
@@ -1791,17 +1821,7 @@ export async function listUnguardedMinors(
   const [total] = await db
     .select({ value: count() })
     .from(members)
-    .where(
-      and(
-        eq(members.homeBranchId, branchId),
-        eq(members.isActive, true),
-        or(
-          eq(members.memberType, 'child'),
-          sql`${members.dateOfBirth} > (CURRENT_DATE - INTERVAL '${sql.raw(String(MINOR_AGE_THRESHOLD))} years')`,
-        ),
-        sql`NOT ${hasLiveGuardian}`,
-      ),
-    );
+    .where(and(...queueConditions));
 
   const data = rows.map((r) => ({
     id: r.id,
@@ -1813,6 +1833,7 @@ export async function listUnguardedMinors(
       | 'none'
       | 'inactive',
     guardianNames: r.guardianNames,
+    emergencyContactName: r.emergencyContactName,
   }));
 
   return paginatedResponse(data, total?.value ?? 0, query.page, query.limit);
@@ -2034,6 +2055,67 @@ async function loadGuardianLinkSubject(db: Database, auth: AuthContext, memberId
   }
 
   return subject;
+}
+
+/**
+ * Who currently guards this member.
+ *
+ * Without this the detach endpoint was unreachable by construction: removing a
+ * guardian takes that guardian's member id, and nothing in either client could
+ * discover it. The unguarded queue carries a comma-joined string of names, and
+ * a name is not an id.
+ *
+ * Note the deliberate asymmetry with the two writes. They gate on
+ * `safeguarding:write` over the subject's branch and nothing else, so a parent
+ * cannot add a second guardian to their own child; self-asserted guardianship
+ * over somebody else's record is the attack this feature has to refuse. The
+ * READ goes through `loadMemberForSafeguarding`, which also admits an active
+ * guardian of the subject, so a mother can see that the father is linked too.
+ * That widens nothing: she already holds the child's whole record.
+ *
+ * Two different "inactive"s meet here and only one of them filters. A link
+ * that was DETACHED is revoked and is left out; nobody needs a list of adults
+ * who used to hold a child's record, and the audit trail keeps that. A live
+ * link whose ADULT has since been deactivated stays in, carrying
+ * `guardianIsActive: false`, because that is exactly what the queue reports as
+ * `guardianStatus: 'inactive'` and a screen that dropped those rows would show
+ * an empty guardian list beside a chip naming two people.
+ */
+export async function listGuardians(
+  db: Database,
+  auth: AuthContext,
+  memberId: string,
+): Promise<MemberGuardianLink[]> {
+  await loadMemberForSafeguarding(db, memberId, auth, 'safeguarding:read');
+
+  const guardian = alias(members, 'guardian_member');
+  const guardianBranch = alias(branches, 'guardian_branch');
+
+  const rows = await db
+    .select({
+      id: memberGuardians.id,
+      memberId: memberGuardians.memberId,
+      guardianMemberId: memberGuardians.guardianMemberId,
+      guardianFirstName: guardian.firstName,
+      guardianLastName: guardian.lastName,
+      guardianPhotoUrl: guardian.photoUrl,
+      guardianBranchName: guardianBranch.branchName,
+      guardianIsActive: guardian.isActive,
+      relationship: memberGuardians.relationship,
+      isPrimary: memberGuardians.isPrimary,
+      // No telephone number and no email, on purpose. A guardian link is
+      // branch-independent, so this row can name an adult at a branch the
+      // reader holds nothing over; carrying their direct line here would hand
+      // out a member's contact details through a screen about somebody else.
+      // The number to ring in an emergency is on the CHILD's own record.
+    })
+    .from(memberGuardians)
+    .innerJoin(guardian, eq(memberGuardians.guardianMemberId, guardian.id))
+    .innerJoin(guardianBranch, eq(guardian.homeBranchId, guardianBranch.id))
+    .where(and(eq(memberGuardians.memberId, memberId), eq(memberGuardians.isActive, true)))
+    .orderBy(guardian.lastName, guardian.firstName);
+
+  return rows as MemberGuardianLink[];
 }
 
 /**

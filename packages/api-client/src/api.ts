@@ -47,6 +47,8 @@ import type {
   UnguardedMinorListResponse,
   DormantMinorListResponse,
   MinorsQueueParams,
+  MemberGuardianLink,
+  LinkGuardianRequest,
   ReviewMinorRequest,
   CreateFellowshipRequest,
   UpdateFellowshipRequest,
@@ -590,6 +592,38 @@ export function createApiClient(
       },
       reviewMinor: (id: string, data: ReviewMinorRequest) =>
         client.post<ApiResponse<{ id: string }>>(`/api/members/safeguarding/dormant-minors/${encodeURIComponent(id)}/review`, data),
+      /**
+       * Guardian links: who is responsible for a member.
+       *
+       * These three routes existed on the API, properly gated and audited, and
+       * were unreachable from either client because this namespace did not
+       * exist. So the safeguarding page listed children with no guardian and
+       * offered no way to attach one, and the parents' screen told people to
+       * ask their branch admin, who had no screen to do it on.
+       */
+      guardians: {
+        list: (memberId: string) =>
+          client.get<ApiResponse<MemberGuardianLink[]>>(
+            `/api/members/${encodeURIComponent(memberId)}/guardians`,
+          ),
+        attach: (memberId: string, data: LinkGuardianRequest) =>
+          client.post<ApiResponse<MemberGuardianLink | null>>(
+            `/api/members/${encodeURIComponent(memberId)}/guardians`,
+            data,
+          ),
+        /**
+         * Keyed by the GUARDIAN's member id, not the link id, matching the
+         * route. Detach deactivates the row rather than deleting it: grant
+         * resolution filters on `isActive`, so flipping the flag is what
+         * actually revokes the adult's access to the child's record, and
+         * destroying who once held it is the opposite of what a safeguarding
+         * audit needs.
+         */
+        detach: (memberId: string, guardianMemberId: string) =>
+          client.delete<ApiResponse<{ id: string } | null>>(
+            `/api/members/${encodeURIComponent(memberId)}/guardians/${encodeURIComponent(guardianMemberId)}`,
+          ),
+      },
       roles: {
         // `RoleCatalogEntry`, not an inline shape. The inline one predated
         // `scopeKind` and was the reason neither client could tell a
