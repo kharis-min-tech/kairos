@@ -36,6 +36,7 @@ interface ButtonProps {
   onLayout?: (e: LayoutChangeEvent) => void;
   /** Painted over the button's content, clipped to its corners (ripple, progress bar). */
   overlay?: React.ReactNode;
+  testID?: string;
 }
 
 export function Button({
@@ -53,6 +54,7 @@ export function Button({
   onPressIn,
   onLayout,
   overlay,
+  testID,
 }: ButtonProps) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
@@ -99,6 +101,7 @@ export function Button({
         onPressIn={isInert ? undefined : onPressIn}
         onLayout={onLayout}
         accessibilityRole="button"
+        testID={testID}
         accessibilityState={{ disabled: isDisabled, busy: loading || busy }}
         style={[...baseStyle, shadows.buttonHero, style]}
       >
@@ -127,6 +130,7 @@ export function Button({
       onPressIn={isInert ? undefined : onPressIn}
       onLayout={onLayout}
       accessibilityRole="button"
+      testID={testID}
       accessibilityState={{ disabled: isDisabled, busy: loading || busy }}
       style={[...baseStyle, variantStyle, style]}
     >

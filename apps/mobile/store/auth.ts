@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthTokens, MemberProfile } from '@kairos/types';
 import { setSessionTokens, api } from '@/lib/api-client';
 import * as biometric from '@/lib/biometric';
+import { clearAllListFilters } from '@/lib/list-filters';
 
 const KEY_ACCESS = 'kairos.access_token';
 const KEY_REFRESH = 'kairos.refresh_token';
@@ -155,6 +156,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   clearSession: async () => {
+    // Remembered list filters go with the session. They are held in memory
+    // for the life of the process, so without this the next person to sign in
+    // on a shared phone inherits the last one's view of a list, narrowed to a
+    // branch or a fellowship with nothing on screen saying so.
+    clearAllListFilters();
+
     // Live tokens + cached "who was signed in last" go, always.
     await Promise.all([
       SecureStore.deleteItemAsync(KEY_ACCESS),
