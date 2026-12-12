@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -24,8 +24,10 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
-import type { ServiceAttendanceRow } from '@kairos/types';
+import type { ServiceAttendanceResponse, ServiceAttendanceRow } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 
 const STATUS_TONE: Record<string, 'success' | 'gold' | 'info' | 'neutral'> = {
   Present: 'success',
@@ -47,26 +49,28 @@ export default function AttendanceServiceDetail() {
     queryFn: async () => (await api.attendance.getService(id!)).data ?? null,
   });
 
-  const attendance = useQuery({
-    queryKey: ['attendance', 'service', id, 'records'],
+  /**
+   * The register, a page at a time. The chip filter is part of the query key
+   * rather than a client-side `.filter`, because a filter over the rows
+   * already loaded would disagree with the tiles above it the moment a
+   * service runs past one page.
+   */
+  const attendance = usePagedQuery<ServiceAttendanceRow, ServiceAttendanceResponse>({
+    queryKey: ['attendance', 'service', id, 'records', statusFilter],
     enabled: !!id,
-    queryFn: async () => (await api.attendance.listAttendance(id!)).data ?? [],
+    fetchPage: (page, limit) =>
+      api.attendance.listAttendance(id!, {
+        page,
+        limit,
+        ...(statusFilter === 'all' ? {} : { status: statusFilter }),
+      }),
   });
 
-  const rows = attendance.data ?? [];
-  const filtered = useMemo(() => {
-    if (statusFilter === 'all') return rows;
-    return rows.filter((r) => r.attendanceStatus === statusFilter);
-  }, [rows, statusFilter]);
-
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { Present: 0, Late: 0, Virtual: 0 };
-    rows.forEach((r) => {
-      c[r.attendanceStatus] = (c[r.attendanceStatus] ?? 0) + 1;
-    });
-    return c;
-  }, [rows]);
-  const total = rows.length;
+  const filtered = attendance.rows;
+  // Both the tiles and the total come from the server, so they describe the
+  // service rather than the rows that happen to be on screen.
+  const counts = attendance.firstPage?.summary ?? { Present: 0, Late: 0, Virtual: 0 };
+  const total = counts.Present + counts.Late + counts.Virtual;
 
   const loading = service.isLoading || attendance.isLoading;
 
@@ -165,7 +169,19 @@ export default function AttendanceServiceDetail() {
             {filtered.length === 0 ? (
               <Text style={styles.emptyText}>No attendance records.</Text>
             ) : (
-              filtered.map((r) => <AttendeeRow key={r.memberId} row={r} onPress={() => router.push(`/members/${r.memberId}` as never)} />)
+              <>
+                {filtered.map((r) => (
+                  <AttendeeRow
+                    key={r.memberId}
+                    row={r}
+                    onPress={() => router.push(`/members/${r.memberId}` as never)}
+                  />
+                ))}
+                <ListFooter
+                  query={attendance}
+                  noun={statusFilter === 'all' ? 'attendees' : statusFilter.toLowerCase()}
+                />
+              </>
             )}
           </>
         )}

@@ -1,4 +1,4 @@
-import { and, desc, asc, eq, gte, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, asc, eq, gte, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { branches, giftAidDeclarations, members } from '@kairos/database';
 import {
@@ -19,7 +19,13 @@ import {
   renderDeclarationText,
   retentionReviewDateFor,
 } from '@kairos/types';
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@kairos/utils';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+  paginatedResponse,
+} from '@kairos/utils';
 import { authHasCapability } from '../lib/grants';
 import { recordAuditEvent, type RequestContext } from '../audit/service';
 import { AuditAction, AuditOutcome } from '@kairos/types';
@@ -600,6 +606,79 @@ export async function markInvalid(
  * or number, postcode in capitals with a space) so the join output can be
  * pasted straight into HMRC's spreadsheet.
  */
+/** The register's filters, shared by the paged read and the whole export. */
+function registerConditions(query: RegisterExportQuery): SQL[] {
+  const conditions: SQL[] = [eq(giftAidDeclarations.status, query.status)];
+  if (query.branchId) conditions.push(eq(giftAidDeclarations.branchId, query.branchId));
+  if (query.from) {
+    conditions.push(gte(giftAidDeclarations.declaredAt, query.from));
+  }
+  return conditions;
+}
+
+function selectRegisterRows(db: Database, where: SQL | undefined) {
+  return db
+    .select({
+      declaration: giftAidDeclarations,
+      branchName: branches.branchName,
+    })
+    .from(giftAidDeclarations)
+    .leftJoin(branches, eq(giftAidDeclarations.branchId, branches.id))
+    .where(where)
+    .orderBy(asc(giftAidDeclarations.lastName), asc(giftAidDeclarations.firstName));
+}
+
+type RegisterSelectRow = Awaited<ReturnType<typeof selectRegisterRows>>[number];
+
+/**
+ * One page of the claim register, for the admin screen.
+ *
+ * Deliberately a different function from `exportRegister` rather than the
+ * same one with an optional page, because an optional page that defaults to
+ * "everything" is how both routes came to be unbounded. The export stays
+ * whole: a truncated CSV is a corrupt claim schedule.
+ */
+export async function listRegister(
+  db: Database,
+  auth: AuthContext,
+  query: RegisterExportQuery & { page: number; limit: number },
+  ctx?: RequestContext,
+) {
+  enforceGiftAidAdmin(auth);
+
+  const conditions = registerConditions(query);
+  const where = and(...conditions);
+  const offset = (query.page - 1) * query.limit;
+
+  const [rows, [total]] = await Promise.all([
+    selectRegisterRows(db, where).limit(query.limit).offset(offset),
+    db.select({ value: count() }).from(giftAidDeclarations).where(where),
+  ]);
+
+  // Audited for the same reason the export is: a page of this register still
+  // carries donor names and home addresses. `total` goes in alongside
+  // `rowCount` so the trail says what was handed over AND out of how much.
+  await recordAuditEvent(db, {
+    actorMemberId: auth.memberId,
+    action: AuditAction.DonorRegisterExported,
+    outcome: AuditOutcome.Success,
+    targetType: 'gift_aid_register',
+    metadata: {
+      rowCount: rows.length,
+      total: total!.value,
+      page: query.page,
+      limit: query.limit,
+      status: query.status,
+      ...(query.branchId ? { branchId: query.branchId } : { scope: 'all_branches' }),
+      ...(query.from ? { from: query.from } : {}),
+      format: 'json',
+    },
+    ...(ctx && { ctx }),
+  });
+
+  return paginatedResponse(rows.map(toRegisterRow), total!.value, query.page, query.limit);
+}
+
 export async function exportRegister(
   db: Database,
   auth: AuthContext,
@@ -609,21 +688,9 @@ export async function exportRegister(
 ): Promise<GiftAidRegisterRow[]> {
   enforceGiftAidAdmin(auth);
 
-  const conditions: SQL[] = [eq(giftAidDeclarations.status, query.status)];
-  if (query.branchId) conditions.push(eq(giftAidDeclarations.branchId, query.branchId));
-  if (query.from) {
-    conditions.push(gte(giftAidDeclarations.declaredAt, query.from));
-  }
+  const conditions = registerConditions(query);
 
-  const rows = await db
-    .select({
-      declaration: giftAidDeclarations,
-      branchName: branches.branchName,
-    })
-    .from(giftAidDeclarations)
-    .leftJoin(branches, eq(giftAidDeclarations.branchId, branches.id))
-    .where(and(...conditions))
-    .orderBy(asc(giftAidDeclarations.lastName), asc(giftAidDeclarations.firstName));
+  const rows = await selectRegisterRows(db, and(...conditions));
 
   // The third bulk-export path, and the one the cyber-security checklist names
   // directly: "who exported or accessed donor/giving data". The register
@@ -652,7 +719,11 @@ export async function exportRegister(
     ...(ctx && { ctx }),
   });
 
-  return rows.map(({ declaration: d, branchName }) => ({
+  return rows.map(toRegisterRow);
+}
+
+function toRegisterRow({ declaration: d, branchName }: RegisterSelectRow): GiftAidRegisterRow {
+  return {
     title: d.title ?? '',
     name: `${d.firstName} ${d.lastName}`.trim(),
     // Its own column, not folded into `name`: `name` is pasted straight into
@@ -676,7 +747,7 @@ export async function exportRegister(
     cancelledAt: d.cancelledAt?.toISOString().slice(0, 10) ?? '',
     email: d.email ?? '',
     branchName: branchName ?? '',
-  }));
+  };
 }
 
 const REGISTER_COLUMNS: readonly (keyof GiftAidRegisterRow)[] = [

@@ -4,7 +4,8 @@ export const runtime = 'edge';
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Card, CardContent, Badge, Button, cn } from '@kairos/ui';
+import { Card, CardContent, Badge, Button, cn, Pagination } from '@kairos/ui';
+import { usePagination, type UsePaginationResult } from '@/hooks/use-pagination';
 import {
   GraduationCap,
   CalendarDays,
@@ -64,7 +65,15 @@ export default function MembershipPage() {
     isAdmin,
   );
   const { data: mine } = useMyMembership();
-  const { data: branchView } = useMembershipBranchView(isChampion || isAdmin || isGroupLeader);
+  // The two lists on the champion view page independently, so each keeps its
+  // own page state and moving one leaves the other where it was.
+  const waitlistPaging = usePagination();
+  const enrolledPaging = usePagination();
+  const { data: branchView } = useMembershipBranchView(isChampion || isAdmin || isGroupLeader, {
+    waitlistPage: waitlistPaging.page,
+    enrolledPage: enrolledPaging.page,
+    limit: waitlistPaging.limit,
+  });
 
   const cohorts = data?.cohorts ?? [];
 
@@ -107,7 +116,12 @@ export default function MembershipPage() {
           currently-admitted members from their branch. Read-only. Not shown
           to plain members. */}
       {branchView ? (
-        <ChampionBranchView view={branchView} scope={isChampion || isAdmin ? 'branch' : 'group'} />
+        <ChampionBranchView
+          view={branchView}
+          scope={isChampion || isAdmin ? 'branch' : 'group'}
+          waitlistPaging={waitlistPaging}
+          enrolledPaging={enrolledPaging}
+        />
       ) : null}
 
       {/* Cohort list is admin-only. Waitlist members shouldn't be sizing up
@@ -380,11 +394,20 @@ function MyMembershipCard({ mine }: { mine: ReturnType<typeof useMyMembership>['
 function ChampionBranchView({
   view,
   scope,
+  waitlistPaging,
+  enrolledPaging,
 }: {
   view: MembershipBranchViewResponse;
   scope: 'branch' | 'group';
+  waitlistPaging: UsePaginationResult;
+  enrolledPaging: UsePaginationResult;
 }) {
-  const { waitlist, enrolled } = view;
+  // The counts in the headings come off `meta`, which describes the list, not
+  // the page. `.length` would have counted the fifty rows loaded.
+  const waitlist = view.waitlist.data;
+  const enrolled = view.enrolled.data;
+  const waitlistTotal = view.waitlist.meta.total;
+  const enrolledTotal = view.enrolled.meta.total;
   const isGroup = scope === 'group';
   return (
     <Card>
@@ -393,7 +416,7 @@ function ChampionBranchView({
           <div className="flex items-center gap-2">
             <Users className="size-4 text-[#5D3FD3]" />
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              {isGroup ? 'Your people waiting' : 'Branch waitlist'} ({waitlist.length})
+              {isGroup ? 'Your people waiting' : 'Branch waitlist'} ({waitlistTotal})
             </h2>
           </div>
           {waitlist.length === 0 ? (
@@ -417,13 +440,22 @@ function ChampionBranchView({
               ))}
             </ul>
           )}
+          <Pagination
+            page={waitlistPaging.page}
+            totalPages={view.waitlist.meta.totalPages}
+            total={waitlistTotal}
+            limit={waitlistPaging.limit}
+            shown={waitlist.length}
+            onPageChange={waitlistPaging.setPage}
+            noun="waiting"
+          />
         </div>
 
         <div>
           <div className="flex items-center gap-2">
             <GraduationCap className="size-4 text-[#5D3FD3]" />
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              {isGroup ? 'Your people admitted' : 'Admitted from your branch'} ({enrolled.length})
+              {isGroup ? 'Your people admitted' : 'Admitted from your branch'} ({enrolledTotal})
             </h2>
           </div>
           {enrolled.length === 0 ? (
@@ -444,6 +476,15 @@ function ChampionBranchView({
               ))}
             </ul>
           )}
+          <Pagination
+            page={enrolledPaging.page}
+            totalPages={view.enrolled.meta.totalPages}
+            total={enrolledTotal}
+            limit={enrolledPaging.limit}
+            shown={enrolled.length}
+            onPageChange={enrolledPaging.setPage}
+            noun="admitted"
+          />
         </div>
       </CardContent>
     </Card>

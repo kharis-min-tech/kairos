@@ -24,6 +24,7 @@ vi.mock('./service', () => ({
   recordWithdrawal: vi.fn(),
   markInvalid: vi.fn(),
   exportRegister: vi.fn(),
+  listRegister: vi.fn(),
   registerToCsv: vi.fn(() => 'Title,Name\r\nMr,Ade Bolarinwa'),
 }));
 
@@ -226,14 +227,56 @@ describe('admin surface', () => {
   });
 
   it('routes /register before /:id', async () => {
-    (service.exportRegister as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (service.listRegister as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [],
+      meta: { page: 1, limit: 50, total: 0, totalPages: 0 },
+    });
     const token = await signTestToken();
     const res = await app.request('/api/gift-aid/register', {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(res.status).toBe(200);
-    expect(service.exportRegister).toHaveBeenCalled();
+    expect(service.listRegister).toHaveBeenCalled();
     expect(service.getDeclaration).not.toHaveBeenCalled();
+  });
+
+  it('serves the register a page at a time, with the house cap enforced', async () => {
+    (service.listRegister as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [],
+      meta: { page: 1, limit: 50, total: 0, totalPages: 0 },
+    });
+    const token = await signTestToken();
+    await app.request('/api/gift-aid/register', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(service.listRegister).toHaveBeenCalledWith(
+      mockDb,
+      expect.anything(),
+      expect.objectContaining({ page: 1, limit: 50 }),
+      expect.anything(),
+    );
+
+    (service.listRegister as ReturnType<typeof vi.fn>).mockClear();
+    const capped = await app.request('/api/gift-aid/register?limit=5000', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(capped.status).toBe(400);
+    expect(service.listRegister).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The CSV must keep taking the whole register. A page boundary inside an
+   * HMRC claim schedule is a corrupt export that nothing downstream catches.
+   */
+  it('does not page the CSV', async () => {
+    (service.exportRegister as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    const token = await signTestToken();
+    await app.request('/api/gift-aid/register.csv?limit=10', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const query = (service.exportRegister as ReturnType<typeof vi.fn>).mock.calls[0]![2];
+    expect(query).not.toHaveProperty('limit');
+    expect(query).not.toHaveProperty('page');
   });
 
   it('serves the tally, and does not mistake "stats" for a declaration id', async () => {

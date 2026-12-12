@@ -16,9 +16,11 @@ import {
   Textarea,
   TimeSelect,
   StatusText,
+  Pagination,
 } from '@kairos/ui';
 import { isAwaitingAction } from '@kairos/types';
 import { DateSelect } from '@/components/date-select';
+import { usePagination } from '@/hooks/use-pagination';
 import { MemberAvatar } from '@/components/member-avatar';
 import {
   useRotaTemplates,
@@ -195,34 +197,38 @@ function ScheduleSection({
   const [expandedInstanceId, setExpandedInstanceId] = useState<string | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'Draft' | 'Published' | 'Completed'>('all');
+  const { page, limit, setPage, reset } = usePagination();
 
   const today = todayIso();
   const ninetyDaysOut = new Date();
   ninetyDaysOut.setDate(ninetyDaysOut.getDate() + 90);
   const toIso = ninetyDaysOut.toISOString().slice(0, 10);
 
-  const { data: instances, isLoading } = useRotaInstances(branchDeptId, {
+  /**
+   * Both filters go to the server, not to a `.filter` over what came back.
+   * On a page they are not the same thing: the chips would narrow the fifty
+   * services loaded, and "Show cancelled (N)" would count the cancellations
+   * among those fifty rather than in the ninety-day window it names.
+   */
+  const { data: instancePage, isLoading } = useRotaInstances(branchDeptId, {
     from: today,
     to: toIso,
+    ...(statusFilter === 'all' ? {} : { status: statusFilter }),
+    includeCancelled: statusFilter === 'all' ? showCancelled : true,
+    page,
+    limit,
   });
+  const instances = instancePage?.data;
   const { data: templates } = useRotaTemplates(branchDeptId);
   const activeTemplates = useMemo(
     () => (templates ?? []).filter((t) => t.isActive),
     [templates],
   );
 
-  const list = useMemo(() => {
-    const sorted = [...(instances ?? [])].sort((a, b) =>
-      a.serviceDate.localeCompare(b.serviceDate),
-    );
-    return sorted.filter((inst) => {
-      if (!showCancelled && inst.status === 'Cancelled') return false;
-      if (statusFilter !== 'all' && inst.status !== statusFilter) return false;
-      return true;
-    });
-  }, [instances, showCancelled, statusFilter]);
-
-  const cancelledCount = (instances ?? []).filter((i) => i.status === 'Cancelled').length;
+  // The server orders by service date ascending and has applied both
+  // filters, so there is nothing left to do here.
+  const list = instances ?? [];
+  const cancelledCount = instancePage?.summary.cancelled ?? 0;
 
   return (
     <div className="space-y-6">
@@ -260,7 +266,10 @@ function ScheduleSection({
         ).map((opt) => (
           <button
             key={opt.v}
-            onClick={() => setStatusFilter(opt.v)}
+            onClick={() => {
+              setStatusFilter(opt.v);
+              reset();
+            }}
             className={`rounded-full px-3 py-1 transition-colors ${
               statusFilter === opt.v
                 ? 'bg-[#5D3FD3] text-white'
@@ -272,7 +281,10 @@ function ScheduleSection({
         ))}
         {cancelledCount > 0 && (
           <button
-            onClick={() => setShowCancelled((v) => !v)}
+            onClick={() => {
+              setShowCancelled((v) => !v);
+              reset();
+            }}
             className="ml-auto text-muted-foreground hover:text-foreground"
           >
             {showCancelled ? 'Hide cancelled' : `Show cancelled (${cancelledCount})`}
@@ -288,7 +300,7 @@ function ScheduleSection({
             <p className="text-sm text-muted-foreground">
               {activeTemplates.length === 0
                 ? 'No templates yet. Create a template first, then generate a schedule.'
-                : (instances ?? []).length === 0
+                : statusFilter === 'all' && !showCancelled
                   ? 'No upcoming rota instances. Click Generate Schedule to create them.'
                   : 'No services match the current filter.'}
             </p>
@@ -311,6 +323,18 @@ function ScheduleSection({
               currentUserId={currentUserId}
             />
           ))}
+          <Pagination
+            page={page}
+            totalPages={instancePage?.meta.totalPages ?? 1}
+            total={instancePage?.meta.total ?? 0}
+            limit={limit}
+            shown={list.length}
+            onPageChange={(p) => {
+              setPage(p);
+              setExpandedInstanceId(null);
+            }}
+            noun="services"
+          />
         </div>
       )}
     </div>
@@ -1296,14 +1320,25 @@ function SwapsSection({
   const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'rejected' | 'cancelled'>(
     'pending',
   );
-  const { data: requests, isLoading } = useRotaSwapRequests(branchDeptId, {
+  const { page, limit, setPage, reset } = usePagination();
+  const { data: requestPage, isLoading } = useRotaSwapRequests(branchDeptId, {
     status: statusFilter,
+    page,
+    limit,
   });
-  // Pull pending count separately so the tab badge always shows it, even when on a different tab.
-  const { data: pendingForCount } = useRotaSwapRequests(branchDeptId, { status: 'pending' });
+  const requests = requestPage?.data;
+  // Pull the pending count separately so the tab badge always shows it, even
+  // when another tab is open. One row is enough: the count comes off `meta`,
+  // which is the whole set rather than the rows fetched, so this no longer
+  // stops being true past fifty pending swaps.
+  const { data: pendingForCount } = useRotaSwapRequests(branchDeptId, {
+    status: 'pending',
+    page: 1,
+    limit: 1,
+  });
   const review = useReviewRotaSwapRequest();
 
-  const pendingCount = pendingForCount?.length ?? 0;
+  const pendingCount = pendingForCount?.meta.total ?? 0;
 
   const tabs: { v: typeof statusFilter; l: string; count?: number }[] = [
     { v: 'pending', l: 'Pending', count: pendingCount },
@@ -1332,7 +1367,10 @@ function SwapsSection({
         {tabs.map((tab) => (
           <button
             key={tab.v}
-            onClick={() => setStatusFilter(tab.v)}
+            onClick={() => {
+              setStatusFilter(tab.v);
+              reset();
+            }}
             className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
               statusFilter === tab.v
                 ? 'border-[#5D3FD3] text-[#5D3FD3]'
@@ -1463,6 +1501,15 @@ function SwapsSection({
               </Card>
             );
           })}
+          <Pagination
+            page={page}
+            totalPages={requestPage?.meta.totalPages ?? 1}
+            total={requestPage?.meta.total ?? 0}
+            limit={limit}
+            shown={requests.length}
+            onPageChange={setPage}
+            noun="swap requests"
+          />
         </div>
       )}
     </div>

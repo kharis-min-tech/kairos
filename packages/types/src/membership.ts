@@ -8,6 +8,8 @@
 // enrolment so branch leaders can still filter a roster. See
 // packages/database/src/schema/membership.ts for the full rationale.
 
+import type { PaginatedResponse } from './api';
+
 export type MembershipCohortStatus = 'planned' | 'active' | 'completed' | 'cancelled';
 export type MembershipEnrollmentStatus = 'enrolled' | 'graduated' | 'withdrawn' | 'deferred';
 
@@ -484,7 +486,18 @@ export interface MembershipBranchViewEnrolledRow {
   cohortStatus: MembershipCohortStatus;
   enrolledAt: string;
 }
+/**
+ * Two independent pages on one screen. Each carries its own `meta`, because
+ * each is a different cumulative list and both clients render the total as a
+ * section heading.
+ */
 export interface MembershipBranchViewResponse {
-  waitlist: MembershipBranchViewWaitlistRow[];
-  enrolled: MembershipBranchViewEnrolledRow[];
+  waitlist: PaginatedResponse<MembershipBranchViewWaitlistRow>;
+  enrolled: PaginatedResponse<MembershipBranchViewEnrolledRow>;
+}
+
+export interface MembershipBranchViewParams {
+  waitlistPage?: number;
+  enrolledPage?: number;
+  limit?: number;
 }

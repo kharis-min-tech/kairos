@@ -42,6 +42,8 @@ import type {
   RotaInstanceWithSummary,
 } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 
@@ -97,20 +99,20 @@ export default function RotaAdmin() {
       (await api.departments.rota.rotaStats(branchDeptId!, { windowDays: 60 })).data ?? null,
   });
 
-  const instances = useQuery({
+  const instances = usePagedQuery<RotaInstanceWithSummary>({
     queryKey: ['rota', 'instances', branchDeptId],
     enabled: !!branchDeptId,
-    queryFn: async () => {
+    fetchPage: (page, limit) => {
       const today = new Date().toISOString().slice(0, 10);
       const in90 = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
         .toISOString()
         .slice(0, 10);
-      return (
-        await api.departments.rota.listInstances(branchDeptId!, {
-          from: today,
-          to: in90,
-        })
-      ).data ?? [];
+      return api.departments.rota.listInstances(branchDeptId!, {
+        from: today,
+        to: in90,
+        page,
+        limit,
+      });
     },
   });
 
@@ -145,10 +147,9 @@ export default function RotaAdmin() {
   });
 
   const rows = useMemo(() => templates.data ?? [], [templates.data]);
-  const instRows = useMemo(
-    () => (instances.data ?? []).slice().sort((a, b) => a.serviceDate.localeCompare(b.serviceDate)),
-    [instances.data],
-  );
+  // The server already orders by service date ascending, and re-sorting here
+  // would only order within the page that happens to be loaded.
+  const instRows = instances.rows;
 
   const refresh = () => {
     templates.refetch();
@@ -256,15 +257,18 @@ export default function RotaAdmin() {
               </Text>
             </Card>
           ) : (
-            instRows.map((i) => (
-              <InstanceRow
-                key={i.id}
-                instance={i}
-                onPress={() =>
-                  router.push(`/rota-admin/${branchDeptId}/instance/${i.id}` as never)
-                }
-              />
-            ))
+            <>
+              {instRows.map((i) => (
+                <InstanceRow
+                  key={i.id}
+                  instance={i}
+                  onPress={() =>
+                    router.push(`/rota-admin/${branchDeptId}/instance/${i.id}` as never)
+                  }
+                />
+              ))}
+              <ListFooter query={instances} noun="instances" />
+            </>
           )}
         </View>
       </ScrollView>
