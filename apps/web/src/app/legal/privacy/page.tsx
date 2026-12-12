@@ -16,6 +16,19 @@ export const metadata: Metadata = {
  * does not make: the two would then disagree, and this copy is the one a
  * member reads while signed in.
  *
+ * ── KNOWN WRONG, and deliberately left alone ──────────────────────────────
+ *
+ * Section 2 says no Data Protection Officer is appointed. That is not true:
+ * Tianna Johnson is the DPO, confirmed 12/12/2026. A voluntary appointment
+ * carries the same duties as a required one, so Art. 13(1)(b) wants her
+ * contact details published here.
+ *
+ * Do NOT fix it by editing the text below. This page and the statement on the
+ * website would then disagree, which is the exact fault that replacing the
+ * draft removed. The statement is amended first, then re-transcribed here,
+ * then the consent version moves to 2026-12-v4. Tracked in
+ * `docs/security/ropa.md` §1.
+ *
  * If the system starts doing something this statement does not describe, the
  * fix is to get the statement amended and re-transcribe it, then bump
  * PRIVACY_VERSION and the matching default in

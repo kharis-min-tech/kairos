@@ -21,10 +21,36 @@ unavailable and a ROPA is mandatory regardless of the church's size.
 | ICO registration | **ZB659958.** Registered 13 February 2024, **expires 12 February 2027**. Payment Tier 1. Registered address 2A Orchard Road, Belvedere, Kent, DA17 5BP. |
 | Registered charity number | **1139291** |
 | Legal form | Charitable company limited by guarantee, **Companies House 07308725** |
-| **Data Protection Officer** | **Contradicted — see the note below this table.** These documents record **Tianna Johnson**; the approved privacy statement says none is appointed. |
+| **Data Protection Officer** | **Tianna Johnson**, confirmed 12/12/2026. Contact address to be published — see the note below this table. |
 | Published data protection contact | **dataprotection@kharis.org** (one calendar month response commitment), as named in the approved Kharis Ministries Privacy Statement §2. Changed from `privacy@kharis.org` on 12/12/2026. |
 
-**Unresolved, raised 12/12/2026.** The approved Kharis Ministries Privacy Statement §2 says: "We are not required by law to appoint a Data Protection Officer. Our Data Protection Team, overseen by the Board, is responsible for data protection." These documents record a designated DPO by name. Both cannot be true. If one is designated, the published statement is wrong and Art. 13(1)(b) wants their contact details; if none is, these documents are wrong. Somebody who knows which has to say.
+**Settled 12/12/2026: Tianna Johnson is the DPO.** The contradiction below is
+therefore resolved against the published statement, not against these
+documents. The approved Kharis Ministries Privacy Statement §2 currently says
+*"We are not required by law to appoint a Data Protection Officer. Our Data
+Protection Team, overseen by the Board, is responsible for data protection."*
+That is wrong, and it is the part that has to change.
+
+Whether the appointment was required or voluntary makes no difference to what
+follows from it. The ICO's position is that an organisation choosing to appoint
+a DPO when it need not takes on the same duties as one that must, so Articles
+37 to 39 apply in full and **Article 13(1)(b) requires her contact details to be
+given to data subjects.** The DPIA already relies on this: §2 records her
+Article 35(2) advice as mandatory rather than invited.
+
+**Open: which address to publish for her.** `dpia.md` §6 recommends a role
+address rather than a personal one so it survives the post changing. A
+dedicated `dpo@kharis.org` is the cleaner option, because
+`dataprotection@kharis.org` is published as the Data Protection Team's address
+and Article 13(1)(b) asks specifically for the DPO's.
+
+**Until the statement is amended, the app keeps publishing the wrong text**, and
+deliberately so: `apps/web/src/app/legal/privacy/page.tsx` is a word-for-word
+transcription, and editing the page alone would put the app and the website
+back into disagreement, which is the fault that was just removed. The fix is to
+amend the statement, re-transcribe it, and bump the consent version to
+`2026-12-v4`.
+
 
 | System | Kairos, an internal church administration platform. Pilot scope: **one branch, on production, structural seeding only, no member import.** |
 

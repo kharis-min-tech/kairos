@@ -7,7 +7,8 @@ Nothing here is marked compliant on the strength of an intention.
 **Controller:** **Kharis Ministries**, ICO registration **ZB659958**, operating
 as Kharis Church in member-facing copy — one body under two names
 (`dpia.md` §6). **Regime:** UK GDPR and the Data Protection Act 2018.
-**DPO:** contradicted, see `ropa.md` §1. **Published contact:**
+**DPO:** Tianna Johnson, confirmed 12/12/2026; her contact address is not yet
+published, see `ropa.md` §1. **Published contact:**
 dataprotection@kharis.org, with a one-calendar-month response commitment.
 
 One thing to establish before the table, because it changes how everything else
@@ -117,9 +118,11 @@ merge to `main` and a production dispatch.
 **Article 13(1)(b) — DPO contact details: NOT met.** A DPO is designated
 (Tianna Johnson), and where one is designated Article 13(1)(b) requires their
 contact details to be given to data subjects. **The approved statement publishes
-`dataprotection@kharis.org` and states that no DPO is appointed**, which these
-documents contradict. See the note in `ropa.md` §1; it has to be settled before
-either reading can be relied on.
+`dataprotection@kharis.org` and states that no DPO is appointed. That is wrong**
+— Tianna Johnson is the DPO, confirmed 12/12/2026 — **so this is a live
+Article 13(1)(b) gap** until §2 of the statement is amended and her address
+published. A voluntary appointment carries the same duties as a required one.
+See `ropa.md` §1.
 
 **Not met in accuracy.** Six statements in the published notice are
 contradicted by the code. Each is an Article 5(1)(a) exposure and all six are

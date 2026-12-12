@@ -538,10 +538,19 @@ screenshot, a logged URL, or a CSV export passed onward.
 
 ### R6 — Indefinite retention of everything
 
-**What.** No retention enforcement exists for any data type
-(`data-retention.md`). Compounding it, the privacy notice **publishes** periods
-the system does not keep, including "sign-in logs … kept for up to 90 days,
-then automatically deleted", which is false.
+**What.** *Originally:* no retention enforcement existed for any data type,
+and the privacy notice published periods the system did not keep, including
+"sign-in logs … kept for up to 90 days, then automatically deleted".
+
+*Now, 12/12/2026:* `runRetentionCron` enforces periods for sign-in rows (90
+days), outreach contacts (3 years), email change requests, OAuth codes, and
+follow-ups on two tiers (6 years, and 75 years where a safeguarding concern is
+flagged). The transparency half is closed differently: the notice is now the
+approved statement, whose §12 gives criteria rather than periods, so there is
+no published period left for the system to contradict. **Still unenforced:**
+member records, attendance, health records, form submissions, consent records
+and notification events, none of which has a decided period. See
+`data-retention.md`.
 
 **Harm.** Every data subject is affected. Harm is diffuse rather than acute:
 accumulating exposure, a larger blast radius for every other risk here, and —
@@ -707,8 +716,10 @@ a dated plan.
 > document will not invent one** — Article 13(1)(b) requires the DPO's contact
 > details to be given to data subjects, so the privacy notice currently
 > publishes only `dataprotection@kharis.org` and does not name a DPO at all.
-> **Since 12/12/2026 it goes further and says none is appointed, which this
-> document contradicts. See the note in `ropa.md` §1.**
+> **The approved statement goes further and says none is appointed. That is
+> wrong: Tianna Johnson is the DPO, confirmed 12/12/2026, so §2 of the
+> statement has to be amended and her contact address published. See the
+> note in `ropa.md` §1.**
 > **Recommended:** a role address rather than a personal one, so it survives the
 > post changing, and add it to the privacy notice alongside the existing contact.
 > **The statutory question matters separately:** an Article 37 DPO must be
