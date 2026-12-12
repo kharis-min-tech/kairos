@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { formatShortTime } from '@kairos/core';
 import {
   Modal,
   Platform,
@@ -145,15 +146,18 @@ function toHhMm(d: Date): string {
   return `${h}:${m}`;
 }
 
+/**
+ * 24-hour, which is what this component's own documentation has always said
+ * it shows. It did not: `toLocaleTimeString(undefined, ...)` takes the
+ * DEVICE's locale, so a phone set to a US locale rendered "2:30 PM" from a
+ * component promising otherwise.
+ */
 function formatDisplay(hhmm: string): string {
   const [h, m] = hhmm.split(':').map(Number);
   if (h === undefined || m === undefined) return hhmm;
   const d = new Date();
   d.setHours(h, m, 0, 0);
-  return d.toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatShortTime(d, hhmm);
 }
 
 function makeStyles(c: ThemeColors) {

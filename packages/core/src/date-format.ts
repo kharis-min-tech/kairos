@@ -45,3 +45,20 @@ export function formatShortDateTime(value: DateInput, fallback = '—'): string 
     fallback,
   );
 }
+
+/**
+ * 24-hour time, zero-padded: `09:05`, `14:30`.
+ *
+ * en-GB already gives a 24-hour clock, so `hour12: false` is belt and braces.
+ * It is stated because the guarantee is the point of the helper: the callers
+ * replaced by this were passing `undefined` as the locale, which meant a
+ * device set to a US locale rendered "2:30 PM" from a component whose own
+ * documentation promised 24-hour.
+ */
+export function formatShortTime(value: DateInput, fallback = '\u2014'): string {
+  return formatDate(
+    value,
+    { hour: '2-digit', minute: '2-digit', hour12: false },
+    fallback,
+  );
+}

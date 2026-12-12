@@ -500,7 +500,7 @@ export default function EnrollmentDetail() {
                   (mentorFollowups.data ?? []).map((f) => (
                     <View key={f.id} style={styles.mentorRow}>
                       <Text style={styles.mentorRowMeta}>
-                        {new Date(f.contactedAt).toLocaleDateString()}
+                        {formatShortDate(f.contactedAt)}
                         {f.mentorFirstName
                           ? ` · ${f.mentorFirstName} ${f.mentorLastName ?? ''}`.trim()
                           : ''}

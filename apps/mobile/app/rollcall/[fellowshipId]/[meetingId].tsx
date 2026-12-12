@@ -51,6 +51,7 @@ import {
   flushPendingRollcall,
   getPendingRollcall,
 } from '@/lib/rollcall-queue';
+import { formatDate } from '@kairos/core';
 
 const STATUS_ORDER: AttendanceStatus[] = ['Present', 'Absent', 'Late', 'Excused'];
 
@@ -102,7 +103,7 @@ function nextStatus(current: AttendanceStatus): AttendanceStatus {
 
 function formatMeetingDate(iso: string | Date): string {
   const d = iso instanceof Date ? iso : new Date(iso);
-  return d.toLocaleDateString(undefined, {
+  return formatDate(d, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',

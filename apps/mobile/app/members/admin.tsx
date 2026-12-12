@@ -26,6 +26,7 @@ import {
 import { api } from '@/lib/api-client';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
+import { formatShortDate } from '@kairos/core';
 
 type Tab = 'approval' | 'unguarded' | 'dormant';
 
@@ -281,11 +282,11 @@ export default function MembersAdmin() {
                     </Text>
                     <Text style={styles.meta}>
                       {m.dateOfBirth ? `DOB ${m.dateOfBirth} · ` : ''}
-                      Added {new Date(m.createdAt).toLocaleDateString()}
+                      Added {formatShortDate(m.createdAt)}
                     </Text>
                     {m.lastReviewedAt ? (
                       <Text style={styles.metaFaded}>
-                        Last review {new Date(m.lastReviewedAt).toLocaleDateString()}
+                        Last review {formatShortDate(m.lastReviewedAt)}
                         {m.lastReviewerName ? ` by ${m.lastReviewerName}` : ''}
                         {m.lastDecision ? ` · ${m.lastDecision}` : ''}
                       </Text>

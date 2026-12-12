@@ -11,7 +11,7 @@ import { useCapabilities } from '@/hooks/use-capabilities';
 import { useMyChildren } from '@/hooks/use-me';
 import { useFellowships, useAddFellowshipMember } from '@/hooks/use-fellowships';
 import { useWritableBranches } from '@/hooks/use-branches';
-import { CHURCH_SCOPE_LABEL, roleScopeLabel } from '@kairos/core';
+import { CHURCH_SCOPE_LABEL, formatDate, roleScopeLabel } from '@kairos/core';
 import { Button, CustomSelect, Badge } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
@@ -351,7 +351,7 @@ export default function MemberDetailPage() {
                 </p>
                 <p className="mt-1 text-sm text-emerald-700 dark:text-emerald-300">
                   Completed the class on{' '}
-                  {new Date(member.membershipClassCompletedAt).toLocaleDateString(undefined, {
+                  {formatDate(member.membershipClassCompletedAt, {
                     year: 'numeric',
                     month: 'long',
                     day: 'numeric',
@@ -681,7 +681,7 @@ function FollowupHistoryRow({ row }: { row: MemberFollowupHistoryItem }) {
       ? Phone
       : MessageCircle;
 
-  const dateLabel = new Date(row.contactedAt).toLocaleDateString(undefined, {
+  const dateLabel = formatDate(row.contactedAt, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

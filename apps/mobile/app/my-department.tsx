@@ -29,6 +29,7 @@ import {
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
+import { formatDate } from '@kairos/core';
 
 export default function MyDepartment() {
   const styles = useThemedStyles(makeStyles);
@@ -183,7 +184,7 @@ export default function MyDepartment() {
                     in general, so guard rather than assert. */}
                 {myMembership.joinDate ? (
                   <Text style={styles.membershipMeta}>
-                    Joined {new Date(myMembership.joinDate).toLocaleDateString(undefined, {
+                    Joined {formatDate(myMembership.joinDate, {
                       day: 'numeric',
                       month: 'long',
                       year: 'numeric',
@@ -195,7 +196,7 @@ export default function MyDepartment() {
                     <Calendar color={c.gold} size={14} strokeWidth={1.5} />
                     <Text style={styles.probationText}>
                       Probation ends{' '}
-                      {new Date(myMembership.probationEndDate).toLocaleDateString(undefined, {
+                      {formatDate(myMembership.probationEndDate, {
                         day: 'numeric',
                         month: 'short',
                       })}

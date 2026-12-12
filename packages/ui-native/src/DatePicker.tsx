@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { formatShortDate } from '@kairos/core';
 import {
   Modal,
   Platform,
@@ -151,14 +152,20 @@ function toIso(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * The value shown in the field itself, on all sixteen mobile screens that use
+ * this picker. dd/mm/yyyy, always.
+ *
+ * It used to call `toLocaleDateString(undefined, ...)`, which takes the
+ * DEVICE's locale rather than the church's. A phone set to a US locale
+ * rendered "May 21, 2026" in a UK church's form, and no amount of testing on a
+ * UK device would show it. The whole-month spelling also meant the field
+ * disagreed with the dd/mm/yyyy the rest of the product uses.
+ */
 function formatDisplay(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
   if (!y || !m || !d) return iso;
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+  return formatShortDate(new Date(y, m - 1, d), iso);
 }
 
 function makeStyles(c: ThemeColors) {

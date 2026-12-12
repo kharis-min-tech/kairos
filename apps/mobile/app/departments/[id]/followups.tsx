@@ -48,6 +48,7 @@ import { api } from '@/lib/api-client';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 import { MemberPickerSheet } from '@/components/member-picker-sheet';
+import { formatShortDate } from '@kairos/core';
 
 type Tab = 'overdue' | 'all';
 
@@ -280,7 +281,7 @@ function FollowupCard({ row }: { row: DepartmentFollowupWithDetails }) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const stamp = new Date(row.contactedAt).toLocaleDateString();
+  const stamp = formatShortDate(row.contactedAt);
   return (
     <Card padding="md" style={{ gap: 6 }}>
       <Pressable style={styles.row} onPress={() => router.push(`/members/${row.memberId}`)}>
@@ -300,7 +301,7 @@ function FollowupCard({ row }: { row: DepartmentFollowupWithDetails }) {
         <View style={styles.nextRow}>
           <Clock color={c.gold} size={12} strokeWidth={1.5} />
           <Text style={styles.nextText}>
-            Next follow-up {new Date(row.nextFollowUpDate).toLocaleDateString()}
+            Next follow-up {formatShortDate(row.nextFollowUpDate)}
           </Text>
         </View>
       ) : null}

@@ -11,7 +11,7 @@ import {
   Modal,
 } from 'react-native';
 import { alert } from '@/lib/alert';
-import { roleScopeLabel } from '@kairos/core';
+import { formatDate, roleScopeLabel } from '@kairos/core';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -58,15 +58,17 @@ import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 
-function formatDate(iso: string | Date | null | undefined): string {
-  if (!iso) return '—';
-  const d = iso instanceof Date ? iso : new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+/**
+ * The spelled-out form, "21 May 2026", as distinct from the numeric
+ * dd/mm/yyyy that `formatShortDate` gives. Named `longDate` rather than
+ * `formatDate` because that name now belongs to the shared helper, and a
+ * local one shadowing it is how this file ended up calling itself.
+ *
+ * The null and NaN guards this used to carry are in the shared helper, which
+ * returns the fallback for both.
+ */
+function longDate(iso: string | Date | null | undefined): string {
+  return formatDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 export default function MemberProfile() {
@@ -461,13 +463,13 @@ export default function MemberProfile() {
           <InfoRow
             icon={<Calendar color={c.primary} size={14} strokeWidth={1.5} />}
             label="Member since"
-            value={formatDate(m.membershipDate)}
+            value={longDate(m.membershipDate)}
           />
           {m.membershipClassCompletedAt ? (
             <InfoRow
               icon={<BadgeCheck color={c.gold} size={14} strokeWidth={1.5} />}
               label="Class completed"
-              value={formatDate(m.membershipClassCompletedAt)}
+              value={longDate(m.membershipClassCompletedAt)}
             />
           ) : null}
           {m.secondaryBranchId ? (
@@ -481,7 +483,7 @@ export default function MemberProfile() {
             <InfoRow
               icon={<Calendar color={c.primary} size={14} strokeWidth={1.5} />}
               label="Date of birth"
-              value={formatDate(m.dateOfBirth)}
+              value={longDate(m.dateOfBirth)}
             />
           ) : null}
         </Card>
@@ -689,7 +691,7 @@ export default function MemberProfile() {
                 <BadgeCheck color={c.gold} size={14} strokeWidth={1.5} />
                 <Text style={styles.confirmedLabel}>
                   Membership class completed{' '}
-                  {formatDate(m.membershipClassCompletedAt)}
+                  {longDate(m.membershipClassCompletedAt)}
                 </Text>
               </View>
             ) : null}
@@ -1011,7 +1013,7 @@ function FollowupHistoryRow({
   const c = useColors();
   const isVisit = row.type === 'visit';
   const Icon = isVisit ? Home : row.methods?.includes('phone_call') ? Phone : MessageCircle;
-  const dateLabel = new Date(row.contactedAt).toLocaleDateString(undefined, {
+  const dateLabel = formatDate(row.contactedAt, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

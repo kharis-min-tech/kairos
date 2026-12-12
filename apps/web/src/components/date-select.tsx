@@ -33,7 +33,16 @@ import { formatShortDate } from '@kairos/core';
  * `<input type="date">` or other ad-hoc pickers.
  */
 
-const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+/**
+ * Monday first, which is the UK convention and what the rest of the product
+ * already did. The two date surfaces disagreed: the filter calendars in
+ * `packages/ui` and `packages/ui-native` build their grid from a
+ * `mondayIndex`, while this one started the week on Sunday, so the same
+ * member saw a Sunday-first grid when picking a date and a Monday-first grid
+ * when filtering a list. Change `weekStartsOn` below and this array together
+ * or the column headings stop describing the columns.
+ */
+const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const POPOVER_WIDTH = 280;
 const POPOVER_GAP = 8;
@@ -179,8 +188,8 @@ export function DateSelect({
 
   const monthStart = startOfMonth(viewMonth);
   const monthEnd = endOfMonth(viewMonth);
-  const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
-  const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
+  const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
+  const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
   const days = eachDayOfInterval({ start: gridStart, end: gridEnd });
 
   const display = value ? formatShortDate(value, '') : '';

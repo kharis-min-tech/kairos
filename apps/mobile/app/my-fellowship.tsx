@@ -30,6 +30,7 @@ import {
 import { NEW_BELIEVER_STAGE_LABEL, type NewBelieverStageValue } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
+import { formatDate } from '@kairos/core';
 
 export default function MyFellowship() {
   const styles = useThemedStyles(makeStyles);
@@ -192,7 +193,7 @@ export default function MyFellowship() {
                   {nextMeeting.meetingTitle ?? 'Fellowship meeting'}
                 </Text>
                 <Text style={styles.sectionMeta}>
-                  {new Date(nextMeeting.meetingDate).toLocaleDateString(undefined, {
+                  {formatDate(nextMeeting.meetingDate, {
                     weekday: 'long',
                     day: 'numeric',
                     month: 'long',
@@ -262,7 +263,7 @@ export default function MyFellowship() {
                 {recentPast.map((m) => (
                   <View key={m.id} style={styles.meetingRow}>
                     <Text style={styles.meetingDate}>
-                      {new Date(m.meetingDate).toLocaleDateString(undefined, {
+                      {formatDate(m.meetingDate, {
                         day: 'numeric',
                         month: 'short',
                       })}
