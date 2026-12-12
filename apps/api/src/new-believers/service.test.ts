@@ -1024,3 +1024,200 @@ describe('new believers: a grant reaches the branch it names, and only that', ()
     ).toBeGreaterThan(asOperator);
   });
 });
+
+// ── listSessions ──────────────────────────────────────────
+//
+// Had no tests at all, which is how it stayed unbounded: sessions accrue per
+// week and are never trimmed, so the read grew for the life of the branch.
+
+describe('listSessions', () => {
+  const PAGE_1 = { page: 1, limit: 50 };
+
+  /** The nth select's chain, so a test can read the argument a method got. */
+  function chain(i: number): Record<string, ReturnType<typeof vi.fn>> {
+    const c = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[i]?.value;
+    if (!c) throw new Error(`no select at index ${i}`);
+    return c as Record<string, ReturnType<typeof vi.fn>>;
+  }
+
+  it('asks for one page rather than every session ever held', async () => {
+    setupSelectSequence([{ id: 'sess-1' }], [{ value: 412 }]);
+    const { listSessions } = await import('./service');
+    const res = await listSessions(mockDb, adminAuth, { page: 3, limit: 25 });
+    expect(chain(0)['limit']!.mock.calls[0]![0]).toBe(25);
+    expect(chain(0)['offset']!.mock.calls[0]![0]).toBe(50);
+    expect(res.meta).toEqual({ page: 3, limit: 25, total: 412, totalPages: 17 });
+  });
+
+  /**
+   * The total has to count the same set the page reads. `upcoming` is a
+   * filter on the page, so a count that ignored it would report the whole
+   * history as the total of an upcoming-only list.
+   */
+  it('counts the same filtered set the page reads, upcoming included', async () => {
+    setupSelectSequence([], [{ value: 4 }]);
+    const { listSessions } = await import('./service');
+    const res = await listSessions(mockDb, adminAuth, { ...PAGE_1, upcoming: true });
+    expect(chain(1)['where']!.mock.calls[0]![0]).toBe(chain(0)['where']!.mock.calls[0]![0]);
+    expect(res.meta.total).toBe(4);
+  });
+
+  it('returns a well-formed empty page for a branch with no sessions', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    const { listSessions } = await import('./service');
+    const res = await listSessions(mockDb, adminAuth, PAGE_1);
+    expect(res).toEqual({ data: [], meta: { page: 1, limit: 50, total: 0, totalPages: 0 } });
+  });
+
+  /**
+   * Pins CURRENT behaviour, which is not the behaviour it should have: a
+   * non-admin's `branchId` is discarded rather than refused, so asking for
+   * another branch silently answers about your own. That belongs to the RBAC
+   * sweep (the group that gates scope-lessly and then narrows to
+   * `auth.branchId`), not to pagination, and it is recorded here so that
+   * change has to be made deliberately rather than landing unnoticed.
+   */
+  it('discards a non-admin branchId instead of refusing it (pre-existing)', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    const { listSessions } = await import('./service');
+    await expect(
+      listSessions(mockDb, leaderOtherBranch, { ...PAGE_1, branchId }),
+    ).resolves.toMatchObject({ meta: { total: 0 } });
+    // The caller's OWN branch was bound, not the one they asked for.
+    const { boundValues } = await import('../test-helpers');
+    const bound = boundValues(chain(0)['where']!.mock.calls[0]![0]);
+    expect(bound).toContain(otherBranchId);
+    expect(bound).not.toContain(branchId);
+  });
+});
+
+// ── getSession, and the duplicate guard ───────────────────
+//
+// Both exist because paginating `listSessions` took away what two screens
+// were relying on. `sessions/[id]` listed every session and `.find()`-ed one
+// by id, and `sessions/new` listed every session to decide whether the
+// stage-and-date it was about to create already existed. Neither survives a
+// 50-row page, and neither had an alternative: there was no read by id, and
+// `createSession` had no uniqueness check of its own.
+
+describe('getSession', () => {
+  const sessionId = '770e8400-0000-0000-0000-00000000aa01';
+
+  it('reads a session by id rather than making the caller scan a list', async () => {
+    setupSelectSequence([{ id: sessionId, branchId, sessionStage: 'stage_1' }]);
+    const { getSession } = await import('./service');
+    const res = await getSession(mockDb, adminAuth, sessionId);
+    expect(res.id).toBe(sessionId);
+  });
+
+  it('throws NotFound for an id that does not exist', async () => {
+    setupSelectSequence([]);
+    const { getSession } = await import('./service');
+    const { NotFoundError } = await import('@kairos/utils');
+    await expect(getSession(mockDb, adminAuth, sessionId)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  /** A session is branch data, so reading one is a branch-scoped read. */
+  it('refuses a caller with no standing in the session branch', async () => {
+    setupSelectSequence([{ id: sessionId, branchId, sessionStage: 'stage_1' }]);
+    const { getSession } = await import('./service');
+    const { ForbiddenError } = await import('@kairos/utils');
+    await expect(
+      getSession(mockDb, leaderOtherBranch, sessionId),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe('createSession: the duplicate guard', () => {
+  function insertReturns(row: unknown) {
+    (mockDb.insert as ReturnType<typeof vi.fn>).mockImplementation(() => createChain([row]));
+  }
+
+  const base = {
+    branchId,
+    sessionStage: 'stage_1',
+    sessionDate: '2026-03-01T18:00:00Z',
+    location: 'Hall',
+    teacherId: '000-teacher',
+  };
+
+  /**
+   * The client check used to be the only one, and it read the whole session
+   * list to do it. A back-dated session past the first page slipped through
+   * it silently, which is why this moved to the server.
+   */
+  it('refuses a second session for the same stage on the same day', async () => {
+    // selects: teacher-or-above gate, branch scope, then the duplicate probe.
+    setupSelectSequence([{ id: 'dup-1' }]);
+    const { createSession } = await import('./service');
+    const { ConflictError } = await import('@kairos/utils');
+    await expect(createSession(mockDb, adminAuth, base)).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it('truncates the stored timestamp to a day in SQL', async () => {
+    setupSelectSequence([{ id: 'dup-1' }]);
+    const { createSession } = await import('./service');
+    await createSession(mockDb, adminAuth, { ...base, sessionDate: '2026-03-01T06:30:00Z' })
+      .catch(() => {});
+    const { boundValues, sqlChunks } = await import('../test-helpers');
+    // The probe is the last select before the insert: the authority gate
+    // queries first, so index 0 is not it.
+    const results = (mockDb.select as ReturnType<typeof vi.fn>).mock.results;
+    const probe = results[results.length - 1]?.value as
+      | { where: ReturnType<typeof vi.fn> }
+      | undefined;
+    const condition = probe?.where.mock.calls[0]?.[0];
+    // The column is day-truncated in SQL. The other half of the claim, that
+    // the value compared against it is the day rather than the timestamp, is
+    // asserted on `sessionDay` directly below: a value interpolated into a
+    // raw `sql` template is invisible to `boundValues`, so asserting it here
+    // passes whatever the code does.
+    expect(sqlChunks(condition)).toContain('DATE(');
+    expect(boundValues(condition)).toContain('stage_1');
+  });
+
+  it('reduces a timestamp to its day', async () => {
+    const { sessionDay } = await import('./service');
+    expect(sessionDay('2026-03-01T06:30:00Z')).toBe('2026-03-01');
+    expect(sessionDay('2026-03-01T23:59:59Z')).toBe('2026-03-01');
+  });
+
+  it('allows the same day at a different stage', async () => {
+    setupSelectSequence([]);
+    insertReturns({ id: 'sess-new', ...base });
+    const { createSession } = await import('./service');
+    const res = await createSession(mockDb, adminAuth, { ...base, sessionStage: 'stage_2' });
+    expect(res.id).toBe('sess-new');
+  });
+});
+
+// ── The page ceiling ──────────────────────────────────────
+//
+// There is no router suite for this module, so the cap is asserted on the
+// schema that enforces it. Without a max, `?limit=100000` is just accepted
+// and the page is the whole table again.
+
+describe('listSessionsQuerySchema', () => {
+  it('defaults to the first page at the house size', async () => {
+    const { listSessionsQuerySchema } = await import('./schemas');
+    expect(listSessionsQuerySchema.parse({})).toMatchObject({ page: 1, limit: 50 });
+  });
+
+  it('refuses a limit above the house cap', async () => {
+    const { listSessionsQuerySchema } = await import('./schemas');
+    expect(listSessionsQuerySchema.safeParse({ limit: 5000 }).success).toBe(false);
+  });
+
+  it('refuses page 0, rather than quietly serving page 1', async () => {
+    const { listSessionsQuerySchema } = await import('./schemas');
+    expect(listSessionsQuerySchema.safeParse({ page: 0 }).success).toBe(false);
+  });
+
+  it('coerces the strings a query string actually carries', async () => {
+    const { listSessionsQuerySchema } = await import('./schemas');
+    expect(listSessionsQuerySchema.parse({ page: '3', limit: '25' })).toMatchObject({
+      page: 3,
+      limit: 25,
+    });
+  });
+});

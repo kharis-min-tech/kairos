@@ -163,6 +163,39 @@ export function grantedElsewhere({
  * on code that binds every branch in the church; it is `not.toContain(HOME)`
  * that catches the leak.
  */
+/**
+ * BLIND SPOT, worth knowing before you assert on the result: a value
+ * interpolated into a raw ``sql`...${v}...` `` template does not come out
+ * here, and neither does an `ilike` pattern. Both appear in the condition
+ * tree in a shape this walk skips, so `expect(boundValues(c)).toContain(v)`
+ * on one of those is vacuously false and reads as a product bug.
+ *
+ * Comparison operators built by Drizzle (`eq`, `inArray`, `gte`, ...) do come
+ * out. For the other two, assert on the condition's shape, or on the fact
+ * that both queries were handed the identical condition object.
+ */
+/**
+ * The literal SQL fragments of a condition, in order. Use it to assert on the
+ * shape of a condition whose values `boundValues` cannot see: a
+ * day-truncated comparison shows up here as `DATE(`.
+ *
+ * The condition tree holds table references that cycle, so it cannot be
+ * JSON-stringified; this walks the chunks instead.
+ */
+export function sqlChunks(node: unknown, out: string[] = []): string[] {
+  if (node === null || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    for (const n of node) sqlChunks(n, out);
+    return out;
+  }
+  const o = node as Record<string, unknown>;
+  if (Array.isArray(o['value']) && o['value'].every((v) => typeof v === 'string')) {
+    out.push(...(o['value'] as string[]));
+  }
+  if (Array.isArray(o['queryChunks'])) sqlChunks(o['queryChunks'], out);
+  return out;
+}
+
 export function boundValues(node: unknown, out: unknown[] = []): unknown[] {
   if (node === null || node === undefined) return out;
   if (Array.isArray(node)) {

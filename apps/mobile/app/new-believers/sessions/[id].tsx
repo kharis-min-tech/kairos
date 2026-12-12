@@ -50,13 +50,10 @@ export default function NewBelieverSessionDetail() {
   const session = useQuery({
     queryKey: ['new-believers', 'sessions', id],
     enabled: !!id,
-    queryFn: async () => {
-      // list endpoint (no /sessions/:id) — filter by branch is fine for MVP;
-      // scan for the id in the returned list.
-      const res = await api.newBelievers.sessions.list();
-      const all = res.data ?? [];
-      return all.find((s) => s.id === id) ?? null;
-    },
+    // Read by id. This used to list every session and scan for the one it
+    // wanted, with a comment saying so; the list is paged now, so a session
+    // past the first page would not have been found.
+    queryFn: async () => (await api.newBelievers.sessions.get(id)).data ?? null,
   });
 
   const enrolled = useQuery({

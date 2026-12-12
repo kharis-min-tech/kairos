@@ -12,6 +12,7 @@ import type {
   ListDormantAttendeesParams,
   ArchiveAttendeesRequest,
   ListDormantVisitorsParams,
+  PageParams,
 } from '@kairos/types';
 
 // ── Caller capabilities (drives /forms landing + filter gating) ──
@@ -178,9 +179,9 @@ export function useArchiveVisitors() {
  * personal paper trail rather than a review surface. The endpoint and this
  * client method both existed for months with nothing on web calling them.
  */
-export function useMyFormSubmissions() {
+export function useMyFormSubmissions(params?: PageParams) {
   return useQuery({
-    queryKey: ['forms', 'me', 'submissions'],
-    queryFn: async () => (await api.forms.mySubmissions()).data ?? [],
+    queryKey: ['forms', 'me', 'submissions', params],
+    queryFn: async () => (await api.forms.mySubmissions(params)).data!,
   });
 }

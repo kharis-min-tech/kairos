@@ -413,12 +413,26 @@ export const memberSearchQuerySchema = z.object({
 });
 
 // ── Submissions list / detail / update ─────────────────────
+/**
+ * `form_submissions` is the highest-write table in the system and nothing
+ * trims it, so an unpaged read of it grows for the life of the branch. The
+ * CSV export at `/submissions/export` deliberately stays whole: a truncated
+ * export is a corrupt export, which is worse than a slow one.
+ */
 export const listSubmissionsQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
   formType: z.enum(formTypes).optional(),
   status: z.enum(formSubmissionStatuses).optional(),
   from: z.string().optional(),
   to: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+/** The caller's own paper trail. Same ceiling, no filters. */
+export const listMySubmissionsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 export const updateSubmissionSchema = z
@@ -446,6 +460,7 @@ export const archiveAttendeesSchema = z.object({
 
 export type SubmitFormInput = z.infer<typeof submitFormSchema>;
 export type ListSubmissionsQuery = z.infer<typeof listSubmissionsQuerySchema>;
+export type ListMySubmissionsQuery = z.infer<typeof listMySubmissionsQuerySchema>;
 export type UpdateSubmissionInput = z.infer<typeof updateSubmissionSchema>;
 export type ExportSubmissionsQuery = z.infer<typeof exportSubmissionsQuerySchema>;
 export type MemberSearchQuery = z.infer<typeof memberSearchQuerySchema>;

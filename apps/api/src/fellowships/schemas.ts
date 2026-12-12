@@ -160,3 +160,20 @@ export const listFellowshipFollowupsQuerySchema = z.object({
 export const overdueFellowshipFollowupsQuerySchema = z.object({
   days: z.coerce.number().int().positive().max(365).default(7),
 });
+
+/**
+ * Meetings accrue per week and are never trimmed, so an unpaged read of a
+ * long-running fellowship grows without a ceiling. Newest first, which is
+ * what every caller wants, so page 1 is the useful page.
+ */
+export const listMeetingsQuerySchema = z.object({
+  /**
+   * The register's calendar filter, moved server-side. It used to narrow the
+   * loaded array, which only reached what the page held.
+   */
+  from: z.string().optional(),
+  to: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type ListMeetingsQuery = z.infer<typeof listMeetingsQuerySchema>;

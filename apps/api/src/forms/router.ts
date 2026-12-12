@@ -8,6 +8,7 @@ import {
   submitFormSchema,
   memberSearchQuerySchema,
   listSubmissionsQuerySchema,
+  listMySubmissionsQuerySchema,
   updateSubmissionSchema,
   exportSubmissionsQuerySchema,
   archiveAttendeesSchema,
@@ -43,11 +44,15 @@ formsRouter.get('/me/capabilities', async (c) => {
 
 // Caller's own submissions — their personal paper trail across all branches.
 // No visibility gate: this is `submittedBy = auth.memberId`, not a review surface.
-formsRouter.get('/me/submissions', async (c) => {
-  const auth = getAuth(c);
-  const result = await listMySubmissions(db, auth);
-  return c.json(successResponse(result));
-});
+formsRouter.get(
+  '/me/submissions',
+  zValidator('query', listMySubmissionsQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const result = await listMySubmissions(db, auth, c.req.valid('query'));
+    return c.json(successResponse(result));
+  },
+);
 
 // Member typeahead for the altar-call search-and-select. Any logged-in member.
 formsRouter.get(

@@ -17,6 +17,7 @@ import {
   ForbiddenError,
   ValidationError,
   ConflictError,
+  paginatedResponse,
 } from '@kairos/utils';
 import { createEnrollmentInternal } from '../new-believers/service';
 import { createMemberShell, linkGuardians, type GuardianLink } from '../lib/member-shell';
@@ -91,6 +92,7 @@ import {
   payloadSchemaByFormType,
   isVisitorUnder16,
   type ListSubmissionsQuery,
+  type ListMySubmissionsQuery,
   type UpdateSubmissionInput,
   type ExportSubmissionsQuery,
   type MemberSearchQuery,
@@ -1178,7 +1180,14 @@ export async function getMyFormsCapabilities(db: Database, auth: AuthContext) {
  * review surface), this returns anything the caller submitted regardless of
  * branch or form-type visibility rules — it's their own paper trail.
  */
-export async function listMySubmissions(db: Database, auth: AuthContext) {
+/**
+ * The select both submission lists share, in one place so the row type can be
+ * derived from the query rather than written out beside it. `listSubmissions`
+ * has two early exits that return an empty page without querying, and an
+ * empty literal typed separately from the rows makes the function return a
+ * union: a caller then reads `.data` and gets `never[] | SubmissionRow[]`.
+ */
+function selectSubmissionRows(db: Database) {
   return db
     .select({
       id: formSubmissions.id,
@@ -1196,9 +1205,30 @@ export async function listMySubmissions(db: Database, auth: AuthContext) {
       updatedAt: formSubmissions.updatedAt,
     })
     .from(formSubmissions)
-    .innerJoin(branches, eq(formSubmissions.branchId, branches.id))
-    .where(eq(formSubmissions.submittedBy, auth.memberId))
-    .orderBy(desc(formSubmissions.createdAt));
+    .innerJoin(branches, eq(formSubmissions.branchId, branches.id));
+}
+
+/** One page of either submission list. */
+type SubmissionRow = Awaited<ReturnType<typeof selectSubmissionRows>>[number];
+
+export async function listMySubmissions(
+  db: Database,
+  auth: AuthContext,
+  query: ListMySubmissionsQuery,
+) {
+  const offset = (query.page - 1) * query.limit;
+  const where = eq(formSubmissions.submittedBy, auth.memberId);
+
+  const [rows, [total]] = await Promise.all([
+    selectSubmissionRows(db)
+      .where(where)
+      .orderBy(desc(formSubmissions.createdAt))
+      .limit(query.limit)
+      .offset(offset),
+    db.select({ value: count() }).from(formSubmissions).where(where),
+  ]);
+
+  return paginatedResponse(rows, total!.value, query.page, query.limit);
 }
 
 function submissionFilters(branchId: string, query: ListSubmissionsQuery | ExportSubmissionsQuery) {
@@ -1216,38 +1246,33 @@ export async function listSubmissions(
   query: ListSubmissionsQuery,
 ) {
   const branchId = resolveScopedBranchId(auth, query.branchId);
+  const offset = (query.page - 1) * query.limit;
+  /** Both early exits leave before the query runs and still owe a real page. */
+  const emptyPage = () => paginatedResponse<SubmissionRow>([], 0, query.page, query.limit);
+
   const visible = await getVisibleFormTypes(db, auth, branchId);
-  if (visible.length === 0) return [];
+  if (visible.length === 0) return emptyPage();
 
   // If the caller filtered by formType, enforce that it's within their visible set.
   if (query.formType && !visible.includes(query.formType as FormType)) {
-    return [];
+    return emptyPage();
   }
 
   const conditions = submissionFilters(branchId, query);
   // Hard-restrict to the caller's visible set (in addition to any explicit formType filter).
   conditions.push(inArray(formSubmissions.formType, visible));
+  const where = and(...conditions);
 
-  return db
-    .select({
-      id: formSubmissions.id,
-      formType: formSubmissions.formType,
-      branchId: formSubmissions.branchId,
-      branchName: branches.branchName,
-      submittedBy: formSubmissions.submittedBy,
-      subjectMemberId: formSubmissions.subjectMemberId,
-      payload: formSubmissions.payload,
-      status: formSubmissions.status,
-      linkedEntityType: formSubmissions.linkedEntityType,
-      linkedEntityId: formSubmissions.linkedEntityId,
-      notes: formSubmissions.notes,
-      createdAt: formSubmissions.createdAt,
-      updatedAt: formSubmissions.updatedAt,
-    })
-    .from(formSubmissions)
-    .innerJoin(branches, eq(formSubmissions.branchId, branches.id))
-    .where(and(...conditions))
-    .orderBy(desc(formSubmissions.createdAt));
+  const [rows, [total]] = await Promise.all([
+    selectSubmissionRows(db)
+      .where(where)
+      .orderBy(desc(formSubmissions.createdAt))
+      .limit(query.limit)
+      .offset(offset),
+    db.select({ value: count() }).from(formSubmissions).where(where),
+  ]);
+
+  return paginatedResponse(rows, total!.value, query.page, query.limit);
 }
 
 export async function getSubmission(db: Database, auth: AuthContext, id: string) {
@@ -1607,15 +1632,7 @@ export async function listDormantAttendees(
     hasEnrollment: Number(r.enrollmentCount ?? 0) > 0,
   }));
 
-  return {
-    data,
-    meta: {
-      page,
-      limit,
-      total: total!.value,
-      totalPages: Math.ceil(total!.value / limit),
-    },
-  };
+  return paginatedResponse(data, total!.value, page, limit);
 }
 
 // ── Dormant visitor lifecycle ──────────────────────────────
@@ -1678,15 +1695,7 @@ export async function listDormantVisitors(
     createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
   }));
 
-  return {
-    data,
-    meta: {
-      page,
-      limit,
-      total: total!.value,
-      totalPages: Math.ceil(total!.value / limit),
-    },
-  };
+  return paginatedResponse(data, total!.value, page, limit);
 }
 
 export async function archiveVisitors(

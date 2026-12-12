@@ -14,6 +14,7 @@ import type {
   ListFellowshipFollowupsParams,
   CreateFellowshipFollowupRequest,
   UpdateFellowshipFollowupRequest,
+  PageParams,
 } from '@kairos/types';
 
 // ── Fellowship queries ─────────────────────────────────────
@@ -124,14 +125,26 @@ export function useRemoveFellowshipMember() {
 
 // ── Meetings ───────────────────────────────────────────────
 
-export function useFellowshipMeetings(fellowshipId: string) {
+export function useFellowshipMeetings(
+  fellowshipId: string,
+  params?: { from?: string; to?: string } & PageParams,
+) {
   return useQuery({
-    queryKey: ['fellowships', fellowshipId, 'meetings'],
+    queryKey: ['fellowships', fellowshipId, 'meetings', params],
     queryFn: async () => {
-      const res = await api.fellowships.meetings.list(fellowshipId);
+      const res = await api.fellowships.meetings.list(fellowshipId, params);
       return res.data!;
     },
     enabled: !!fellowshipId,
+  });
+}
+
+/** One meeting by id, for a screen that knows which one it wants. */
+export function useFellowshipMeeting(fellowshipId: string, meetingId: string) {
+  return useQuery({
+    queryKey: ['fellowships', fellowshipId, 'meetings', meetingId],
+    queryFn: async () => (await api.fellowships.meetings.get(fellowshipId, meetingId)).data!,
+    enabled: !!fellowshipId && !!meetingId,
   });
 }
 

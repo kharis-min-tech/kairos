@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
-import { boundValues, grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
+import { boundValues, grantedElsewhere, groupGrant, sqlChunks, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3c: stub the leader-grant sync so service tests don't need to
@@ -52,6 +52,13 @@ function setupSelectSequence(...results: unknown[]) {
     selectCallIndex++;
     return createChain(r);
   });
+}
+
+/** The nth select's chain, so a test can read the argument a method got. */
+function selectChain(i: number): Record<string, ReturnType<typeof vi.fn>> {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[i]?.value;
+  if (!chain) throw new Error(`no select at index ${i}`);
+  return chain as Record<string, ReturnType<typeof vi.fn>>;
 }
 
 function setupInsert(result: unknown) {
@@ -117,6 +124,7 @@ import {
   addFellowshipMember,
   removeFellowshipMember,
   listMeetings,
+  getMeeting,
   createMeeting,
   updateMeeting,
   recordAttendance,
@@ -374,10 +382,99 @@ describe('removeFellowshipMember', () => {
 // ── listMeetings ──────────────────────────────────────────
 
 describe('listMeetings', () => {
+  const PAGE_1 = { page: 1, limit: 50 };
+
   it('returns meetings ordered by date', async () => {
-    setupSelectSequence([sampleFellowship], [sampleMeeting]);
-    const result = await listMeetings(mockDb, adminAuth, fellowshipId);
-    expect(result).toEqual([sampleMeeting]);
+    setupSelectSequence([sampleFellowship], [sampleMeeting], [{ value: 1 }]);
+    const result = await listMeetings(mockDb, adminAuth, fellowshipId, PAGE_1);
+    expect(result.data).toEqual([sampleMeeting]);
+  });
+
+  /**
+   * Meetings accrue per week and are never trimmed, so a fellowship running
+   * for three years returns 150 rows and a ten-year-old one returns 500.
+   */
+  it('asks for one page rather than every meeting ever held', async () => {
+    setupSelectSequence([sampleFellowship], [sampleMeeting], [{ value: 412 }]);
+    const result = await listMeetings(mockDb, adminAuth, fellowshipId, { page: 3, limit: 25 });
+    // select 0 is the fellowship load, select 1 is the page, select 2 the count.
+    expect(selectChain(1)['limit']!.mock.calls[0]![0]).toBe(25);
+    expect(selectChain(1)['offset']!.mock.calls[0]![0]).toBe(50);
+    expect(result.meta).toEqual({ page: 3, limit: 25, total: 412, totalPages: 17 });
+  });
+
+  /**
+   * The web register has a calendar filter over the meeting list. It filtered
+   * client-side, which was correct only while the list was the whole history:
+   * once it pages, picking a date outside the loaded page finds nothing and
+   * the register looks empty for a week that did happen.
+   */
+  it('filters by date range on the server, so the calendar can reach older meetings', async () => {
+    setupSelectSequence([sampleFellowship], [sampleMeeting], [{ value: 1 }]);
+    await listMeetings(mockDb, adminAuth, fellowshipId, {
+      ...PAGE_1,
+      from: '2026-01-01',
+      to: '2026-01-31',
+    });
+    const chunks = sqlChunks(selectChain(1)['where']!.mock.calls[0]![0]);
+    expect(chunks.join('')).toContain('>=');
+    expect(chunks.join('')).toContain('<=');
+  });
+
+  it('counts the filtered range, not the whole history', async () => {
+    setupSelectSequence([sampleFellowship], [sampleMeeting], [{ value: 4 }]);
+    const res = await listMeetings(mockDb, adminAuth, fellowshipId, {
+      ...PAGE_1,
+      from: '2026-01-01',
+    });
+    expect(selectChain(2)['where']!.mock.calls[0]![0]).toBe(
+      selectChain(1)['where']!.mock.calls[0]![0],
+    );
+    expect(res.meta.total).toBe(4);
+  });
+
+  it('reports a well-formed empty page for a fellowship that has never met', async () => {
+    setupSelectSequence([sampleFellowship], [], [{ value: 0 }]);
+    const result = await listMeetings(mockDb, adminAuth, fellowshipId, PAGE_1);
+    expect(result).toEqual({ data: [], meta: { page: 1, limit: 50, total: 0, totalPages: 0 } });
+  });
+});
+
+// ── getMeeting ────────────────────────────────────────────
+//
+// Added because `listMeetings` is now paged and the roll-call screen was
+// using the list as a lookup: it fetched every meeting of the fellowship and
+// `.find()`-ed the one in the route. Taking the roll call for a meeting
+// further back than one page would have silently shown "not found".
+
+describe('getMeeting', () => {
+  const meetingId = '880e8400-0000-0000-0000-0000000000b1';
+
+  it('reads one meeting by id rather than making the caller scan a list', async () => {
+    setupSelectSequence([sampleFellowship], [{ ...sampleMeeting, id: meetingId }]);
+    const result = await getMeeting(mockDb, adminAuth, fellowshipId, meetingId);
+    expect(result.id).toBe(meetingId);
+  });
+
+  it('throws NotFound for a meeting id the fellowship does not have', async () => {
+    setupSelectSequence([sampleFellowship], []);
+    await expect(getMeeting(mockDb, adminAuth, fellowshipId, meetingId)).rejects.toThrow(
+      /Meeting not found/,
+    );
+  });
+
+  /**
+   * The fellowship is loaded through `getFellowship`, which carries the
+   * access check, and the meeting is then matched on BOTH ids. A meeting id
+   * from another fellowship must not resolve just because the caller can
+   * read this one.
+   */
+  it('binds the fellowship as well as the meeting', async () => {
+    setupSelectSequence([sampleFellowship], [{ ...sampleMeeting, id: meetingId }]);
+    await getMeeting(mockDb, adminAuth, fellowshipId, meetingId);
+    const bound = boundValues(selectChain(1)['where']!.mock.calls[0]![0]);
+    expect(bound).toContain(meetingId);
+    expect(bound).toContain(fellowshipId);
   });
 });
 

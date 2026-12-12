@@ -1,20 +1,22 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  Button,
-  CustomSelect,
   Card,
   CardContent,
-  Table,
-  TableHeader,
-  TableBody,
-  TableHead,
-  TableRow,
-  TableCell,
+  CustomSelect,
+  Pagination,
   StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+Button,
 } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
+import { usePagination } from '@/hooks/use-pagination';
 import { Download } from 'lucide-react';
 import { formatShortDate } from '@kairos/core';
 import {
@@ -44,15 +46,27 @@ export default function SubmissionsPage() {
   const [selected, setSelected] = useState<FormSubmission | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  const { page, limit, setPage, reset } = usePagination();
   const { data, isLoading, isError, error } = useFormSubmissions(
     {
       formType: formType || undefined,
       status: status || undefined,
       from: from || undefined,
       to: to || undefined,
+      page,
+      limit,
     },
     { enabled: canSeeAny },
   );
+  const rows: FormSubmission[] = data?.data ?? [];
+  const meta = data?.meta;
+
+  // Back to page 1 whenever a filter moves. Narrowing a filter while on page
+  // 6 otherwise asks for page 6 of a shorter result and renders empty, which
+  // reads as "no matches" rather than "wrong page".
+  useEffect(() => {
+    reset();
+  }, [formType, status, from, to, reset]);
   const exportCsv = useExportFormSubmissions();
 
   if (capLoading) {
@@ -164,7 +178,7 @@ export default function SubmissionsPage() {
             {error instanceof Error ? error.message : 'Failed to load submissions.'}
           </CardContent>
         </Card>
-      ) : !data || data.length === 0 ? (
+      ) : rows.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
             No submissions match these filters.
@@ -183,7 +197,7 @@ export default function SubmissionsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.map((s) => {
+              {rows.map((s) => {
                 const payload = s.payload as unknown as Record<string, unknown>;
                 const anonymous =
                   s.formType === 'testimony' && payload.shareAnonymously === true;
@@ -226,6 +240,18 @@ export default function SubmissionsPage() {
           </Table>
         </Card>
       )}
+
+      {meta ? (
+        <Pagination
+          page={meta.page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          limit={meta.limit}
+          shown={rows.length}
+          onPageChange={setPage}
+          noun="submissions"
+        />
+      ) : null}
 
       <ReviewDrawer submission={selected} open={drawerOpen} onOpenChange={setDrawerOpen} />
     </div>

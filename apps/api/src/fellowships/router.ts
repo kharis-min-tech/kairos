@@ -12,6 +12,7 @@ import {
   createFellowshipSchema,
   updateFellowshipSchema,
   createMeetingSchema,
+  listMeetingsQuerySchema,
   updateMeetingSchema,
   addMemberSchema,
   recordAttendanceSchema,
@@ -33,6 +34,7 @@ import {
   addFellowshipMember,
   removeFellowshipMember,
   listMeetings,
+  getMeeting,
   createMeeting,
   updateMeeting,
   recordAttendance,
@@ -124,10 +126,18 @@ fellowshipsRouter.delete('/:id/members/:memberId', requireCapability('fellowship
 
 // ── Fellowship Meetings ────────────────────────────────────
 
-fellowshipsRouter.get('/:id/meetings', async (c) => {
+fellowshipsRouter.get('/:id/meetings', zValidator('query', listMeetingsQuerySchema), async (c) => {
   const auth = getAuth(c);
-  const meetings = await listMeetings(db, auth, c.req.param('id')!);
+  const meetings = await listMeetings(db, auth, c.req.param('id')!, c.req.valid('query'));
   return c.json(successResponse(meetings));
+});
+
+// One meeting, for the roll-call screen, which used to find it by scanning
+// the whole meeting list.
+fellowshipsRouter.get('/:id/meetings/:meetingId', async (c) => {
+  const auth = getAuth(c);
+  const meeting = await getMeeting(db, auth, c.req.param('id')!, c.req.param('meetingId')!);
+  return c.json(successResponse(meeting));
 });
 
 fellowshipsRouter.post('/:id/meetings', requireCapability('fellowship:write', fellowshipScope), zValidator('json', createMeetingSchema), async (c) => {

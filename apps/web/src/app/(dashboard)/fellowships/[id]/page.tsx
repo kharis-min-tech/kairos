@@ -32,6 +32,7 @@ import {
   DateFilterCalendar,
   useDateFilter,
   localDay,
+  monthWindow,
 } from '@/components/date-filter-calendar';
 import { formatDate, formatShortDate } from '@kairos/core';
 import { useConfirm } from '@/components/confirm-dialog';
@@ -82,9 +83,25 @@ export default function FellowshipDetailPage() {
 
   const { data: fellowship, isLoading, error } = useFellowship(id);
   const { data: members } = useFellowshipMembers(id);
-  const { data: meetings } = useFellowshipMeetings(id);
-  // The register runs down the page by date; the calendar picks one out.
-  const meetingFilter = useDateFilter(meetings ?? [], (m) => localDay(m.meetingDate));
+  // The register fetches BY MONTH and the calendar controls which month, the
+  // pattern the service register already uses. Filtering a loaded array was
+  // correct only while the list was the whole history: once it pages, picking
+  // a date outside the loaded page shows an empty week that did happen.
+  const [meetingMonth, setMeetingMonth] = useState(() => new Date());
+  const meetingWindow = monthWindow(meetingMonth);
+  const { data: meetingPage } = useFellowshipMeetings(id, {
+    // Local days to instants: the register is kept in the church's day, not
+    // in UTC, and `new Date('2026-10-01')` would be an hour out in summer.
+    from: new Date(`${meetingWindow.from}T00:00:00`).toISOString(),
+    to: new Date(`${meetingWindow.to}T23:59:59`).toISOString(),
+    page: 1,
+    limit: 100,
+  });
+  const meetings = meetingPage?.data;
+  const meetingFilter = useDateFilter(meetings ?? [], (m) => localDay(m.meetingDate), {
+    month: meetingMonth,
+    setMonth: setMeetingMonth,
+  });
   const { data: attendanceSummary } = useAttendanceSummary(id);
   const removeMember = useRemoveFellowshipMember();
   const addMember = useAddFellowshipMember();
@@ -140,7 +157,9 @@ export default function FellowshipDetailPage() {
     ] : []),
     ...(canManageFollowups ? [{ key: 'followups' as const, label: 'Followups' }] : []),
     ...(!isRestrictedView ? [
-      { key: 'meetings' as const, label: `Meetings${meetings ? ` (${meetings.length})` : ''}` },
+      // The month's total, from the server. `meetings.length` would read as
+      // the page size once the list pages.
+      { key: 'meetings' as const, label: `Meetings${meetingPage ? ` (${meetingPage.meta.total})` : ''}` },
       { key: 'attendance' as const, label: 'Attendance' },
     ] : []),
     ...(isAdminOrPastor ? [{ key: 'join-requests' as const, label: `Requests${joinRequests ? ` (${joinRequests.filter((r) => r.status === 'pending').length})` : ''}` }] : []),

@@ -59,6 +59,7 @@ import type {
   CreateJoinRequestRequest,
   ReviewJoinRequestRequest,
   PaginatedResponse,
+  PageParams,
   AdminDashboardStats,
   BranchDashboardStats,
   MemberDashboardStats,
@@ -260,6 +261,19 @@ import type {
 } from '@kairos/types';
 
 import { ApiClient } from './client';
+
+/**
+ * Forward page/limit on PRESENCE, not truthiness.
+ *
+ * `if (params?.page)` drops `page: 0`, so a caller's off-by-one bug became a
+ * silent page 1 instead of the 400 the server owes them. Sixteen call sites
+ * in this file hand-rolled that test. Present-but-invalid must reach the
+ * server and be rejected there.
+ */
+function setPaging(qs: URLSearchParams, params?: { page?: number; limit?: number }): void {
+  if (params?.page !== undefined) qs.set('page', String(params.page));
+  if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+}
 
 export function createApiClient(
   baseUrl: string,
@@ -632,8 +646,18 @@ export function createApiClient(
           client.patch<ApiResponse<FellowshipJoinRequest>>(`/api/fellowships/${encodeURIComponent(fellowshipId)}/join-requests/${encodeURIComponent(requestId)}`, data),
       },
       meetings: {
-        list: (fellowshipId: string) =>
-          client.get<ApiResponse<FellowshipMeeting[]>>(`/api/fellowships/${encodeURIComponent(fellowshipId)}/meetings`),
+        list: (fellowshipId: string, params?: PageParams) => {
+          const qs = new URLSearchParams();
+          setPaging(qs, params);
+          const q = qs.toString();
+          return client.get<ApiResponse<PaginatedResponse<FellowshipMeeting>>>(
+            `/api/fellowships/${encodeURIComponent(fellowshipId)}/meetings${q ? `?${q}` : ''}`,
+          );
+        },
+        get: (fellowshipId: string, meetingId: string) =>
+          client.get<ApiResponse<FellowshipMeeting>>(
+            `/api/fellowships/${encodeURIComponent(fellowshipId)}/meetings/${encodeURIComponent(meetingId)}`,
+          ),
         create: (fellowshipId: string, data: CreateFellowshipMeetingRequest) =>
           client.post<ApiResponse<FellowshipMeeting>>(`/api/fellowships/${encodeURIComponent(fellowshipId)}/meetings`, data),
         update: (fellowshipId: string, meetingId: string, data: Partial<CreateFellowshipMeetingRequest>) =>
@@ -1396,9 +1420,16 @@ export function createApiClient(
           const qs = new URLSearchParams();
           if (params?.branchId) qs.set('branchId', params.branchId);
           if (params?.upcoming) qs.set('upcoming', 'true');
+          setPaging(qs, params);
           const q = qs.toString();
-          return client.get<ApiResponse<NewBelieverSession[]>>(`/api/new-believers/sessions${q ? `?${q}` : ''}`);
+          return client.get<ApiResponse<PaginatedResponse<NewBelieverSession>>>(
+            `/api/new-believers/sessions${q ? `?${q}` : ''}`,
+          );
         },
+        get: (id: string) =>
+          client.get<ApiResponse<NewBelieverSession>>(
+            `/api/new-believers/sessions/${encodeURIComponent(id)}`,
+          ),
         create: (data: CreateNewBelieverSessionRequest) =>
           client.post<ApiResponse<NewBelieverSession>>('/api/new-believers/sessions', data),
         update: (id: string, data: UpdateNewBelieverSessionRequest) =>
@@ -1537,6 +1568,12 @@ export function createApiClient(
             `/api/membership/cohorts/${id}/admit`,
             data,
           ),
+        // NOT paged, deliberately. The roster feeds the session-marking and
+        // graduation tabs, which are whole-cohort operations: a page would
+        // mark and graduate only the rows that happened to be loaded. It is
+        // also bounded by cohort size rather than by time, so it does not
+        // grow the way the per-week lists do. Bounding it needs the marking
+        // and graduation work moved server-side first.
         enrollments: (
           id: string,
           params?: { status?: MembershipEnrollmentStatus; branchId?: string; search?: string },
@@ -1597,8 +1634,14 @@ export function createApiClient(
         client.get<ApiResponse<FormsCapabilities>>('/api/forms/me/capabilities'),
 
       // Caller's own submissions — personal paper trail across branches.
-      mySubmissions: () =>
-        client.get<ApiResponse<FormSubmission[]>>('/api/forms/me/submissions'),
+      mySubmissions: (params?: PageParams) => {
+        const qs = new URLSearchParams();
+        setPaging(qs, params);
+        const q = qs.toString();
+        return client.get<ApiResponse<PaginatedResponse<FormSubmission>>>(
+          `/api/forms/me/submissions${q ? `?${q}` : ''}`,
+        );
+      },
 
       // Submit a form (any logged-in member). Branch is forced server-side.
       submit: (formType: FormType, data: SubmitFormRequest) =>
@@ -1620,8 +1663,11 @@ export function createApiClient(
           if (params?.status) qs.set('status', params.status);
           if (params?.from) qs.set('from', params.from);
           if (params?.to) qs.set('to', params.to);
+          setPaging(qs, params);
           const q = qs.toString();
-          return client.get<ApiResponse<FormSubmission[]>>(`/api/forms/submissions${q ? `?${q}` : ''}`);
+          return client.get<ApiResponse<PaginatedResponse<FormSubmission>>>(
+            `/api/forms/submissions${q ? `?${q}` : ''}`,
+          );
         },
         get: (id: string) =>
           client.get<ApiResponse<FormSubmission>>(`/api/forms/submissions/${encodeURIComponent(id)}`),

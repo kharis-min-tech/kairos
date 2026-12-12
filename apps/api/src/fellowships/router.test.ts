@@ -200,11 +200,12 @@ describe('GET /api/fellowships/:id/members', () => {
 // ── GET /api/fellowships/:id/meetings ──────────────────────
 
 describe('GET /api/fellowships/:id/meetings', () => {
-  it('should return meetings list', async () => {
-    // listMeetings: first calls getFellowship (select), then its own select
+  it('should return a page of meetings', async () => {
+    // listMeetings: getFellowship, then the page, then the count beside it.
     mockDb.select
       .mockReturnValueOnce(chainTo([sampleFellowship]))  // getFellowship lookup
-      .mockReturnValueOnce(chainTo([sampleMeeting]));      // actual meetings query
+      .mockReturnValueOnce(chainTo([sampleMeeting]))     // the page
+      .mockReturnValueOnce(chainTo([{ value: 1 }]));     // the total
 
     const res = await app.request(`/api/fellowships/${TEST_IDS.fellowshipId}/meetings`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -213,6 +214,48 @@ describe('GET /api/fellowships/:id/meetings', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as any;
     expect(body.success).toBe(true);
+    expect(body.data.meta).toEqual({ page: 1, limit: 50, total: 1, totalPages: 1 });
+  });
+
+  /** The ceiling is the schema's job, so a caller cannot ask for the lot. */
+  it('rejects a limit above the house cap', async () => {
+    const res = await app.request(
+      `/api/fellowships/${TEST_IDS.fellowshipId}/meetings?limit=5000`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    expect(res.status).toBe(400);
+  });
+});
+
+// ── GET /api/fellowships/:id/meetings/:meetingId ───────────
+
+describe('GET /api/fellowships/:id/meetings/:meetingId', () => {
+  it('returns one meeting', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chainTo([sampleFellowship]))
+      .mockReturnValueOnce(chainTo([sampleMeeting]));
+
+    const res = await app.request(
+      `/api/fellowships/${TEST_IDS.fellowshipId}/meetings/${sampleMeeting.id}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.data.id).toBe(sampleMeeting.id);
+  });
+
+  it('404s for a meeting the fellowship does not have', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chainTo([sampleFellowship]))
+      .mockReturnValueOnce(chainTo([]));
+
+    const res = await app.request(
+      `/api/fellowships/${TEST_IDS.fellowshipId}/meetings/${sampleMeeting.id}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+
+    expect(res.status).toBe(404);
   });
 });
 

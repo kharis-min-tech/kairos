@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Plus } from 'lucide-react';
-import { Button } from '@kairos/ui';
+import { Button, Pagination } from '@kairos/ui';
 import { useMembers } from '@/hooks/use-members';
 import { useSessions } from '@/hooks/use-new-believers';
+import { usePagination } from '@/hooks/use-pagination';
 import { useAuthStore } from '@/lib/auth-store';
 import type { NewBelieverSession } from '@kairos/types';
 import { CreateSessionDialog } from './_components/create-session-dialog';
@@ -31,12 +32,26 @@ export default function SessionsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const { data: sessionData, isLoading } = useSessions(branchId ? { branchId } : undefined);
+  const { page, limit, setPage, reset } = usePagination();
+  const { data: sessionData, isLoading } = useSessions({
+    ...(branchId ? { branchId } : {}),
+    page,
+    limit,
+  });
   const { data: memberData } = useMembers(
     branchId ? { branchId, limit: 500 } : undefined,
   );
 
-  const sessions = useMemo(() => sessionData ?? [], [sessionData]);
+  // Newest first, so page 1 holds everything upcoming and the recent past;
+  // later pages are purely historical and the split below renders as such.
+  const sessions = useMemo(() => sessionData?.data ?? [], [sessionData]);
+  const meta = sessionData?.meta;
+
+  // Back to page 1 when the branch changes, so a later page of one branch
+  // cannot be requested of another and render as "no sessions".
+  useEffect(() => {
+    reset();
+  }, [branchId, reset]);
   const teacherOptions = useMemo(
     () =>
       (memberData?.data ?? []).map((member) => ({
@@ -68,6 +83,9 @@ export default function SessionsPage() {
   const nextSession = upcoming[0];
 
   // Default selection follows: next-upcoming → most-recent-past → none.
+  // Also re-seeds after a page change, because the previously selected id is
+  // no longer among the rows on screen and the detail pane would be showing
+  // a session the list beside it does not contain.
   useEffect(() => {
     if (selectedId && sessions.some((session) => session.id === selectedId)) return;
     const fallback = upcoming[0] ?? past[0];
@@ -92,7 +110,8 @@ export default function SessionsPage() {
           <div>
             <h1 className="text-3xl font-semibold tracking-[-0.02em]">New Believers Sessions</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {sessions.length} session{sessions.length === 1 ? '' : 's'}
+              {meta?.total ?? sessions.length} session
+              {(meta?.total ?? sessions.length) === 1 ? '' : 's'}
               {nextSession && (
                 <>
                   {' · '}
@@ -175,6 +194,18 @@ export default function SessionsPage() {
                 </div>
               </section>
             )}
+
+            {meta ? (
+              <Pagination
+                page={meta.page}
+                totalPages={meta.totalPages}
+                total={meta.total}
+                limit={meta.limit}
+                shown={sessions.length}
+                onPageChange={setPage}
+                noun="sessions"
+              />
+            ) : null}
           </aside>
 
           <main>
