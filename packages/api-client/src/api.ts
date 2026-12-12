@@ -1380,8 +1380,16 @@ export function createApiClient(
           client.get<ApiResponse<MentorFollowupItem[]>>(`/api/new-believers/enrollments/${enrollmentId}/mentor-followups`),
         createMentorFollowup: (enrollmentId: string, data: CreateMentorFollowupRequest) =>
           client.post<ApiResponse<MentorFollowupItem>>(`/api/new-believers/enrollments/${enrollmentId}/mentor-followups`, data),
-        deleteMentorFollowup: (followupId: string) =>
-          client.delete<ApiResponse<{ id: string }>>(`/api/new-believers/mentor-followups/${followupId}`),
+        // No delete. No follow-up in this system is deletable, in any table
+        // (12/12/2026); this is the correction path that replaces it.
+        updateMentorFollowup: (
+          followupId: string,
+          data: { note?: string; contactedAt?: string },
+        ) =>
+          client.patch<ApiResponse<MentorFollowupItem>>(
+            `/api/new-believers/mentor-followups/${encodeURIComponent(followupId)}`,
+            data,
+          ),
       },
       sessions: {
         list: (params?: SessionListParams) => {

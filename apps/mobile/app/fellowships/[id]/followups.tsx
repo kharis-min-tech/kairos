@@ -445,8 +445,6 @@ function CreateSheet({
         }
         payload.visitOutcome = visitOutcome!;
         if (companions.length > 0) payload.companionMemberIds = companions;
-        if (welfareConcern) payload.welfareConcern = true;
-        if (safeguardingConcern) payload.safeguardingConcern = true;
         // Legacy status derivation
         if (visitOutcome === 'present') {
           payload.contactStatus = ContactStatus.Successful;
@@ -456,6 +454,11 @@ function CreateSheet({
           payload.contactStatus = ContactStatus.CallBackLater;
         }
       }
+
+      // Outside the contact/visit branches: a concern is a property of the
+      // follow-up, not of the visit shape.
+      payload.welfareConcern = welfareConcern;
+      payload.safeguardingConcern = safeguardingConcern;
 
       if (notes.trim()) payload.notes = notes.trim();
       if (nextDate) payload.nextFollowUpDate = nextDate;
@@ -746,20 +749,22 @@ function CreateSheet({
           />
         </View>
 
-        {type === 'visit' ? (
-          <>
-            <CheckboxRow
-              label="Welfare concern noted"
-              value={welfareConcern}
-              onToggle={() => setWelfareConcern((v) => !v)}
-            />
-            <CheckboxRow
-              label="Safeguarding matter"
-              value={safeguardingConcern}
-              onToggle={() => setSafeguardingConcern((v) => !v)}
-            />
-          </>
-        ) : null}
+        {/* Concerns belong to the FOLLOW-UP, not to the visit shape. These sat
+            inside the visit branch until 12/12/2026, which meant a welfare or
+            safeguarding disclosure made on a phone call had nowhere to go, and
+            a phone is where most calls get logged. Shown for an unreached
+            contact too: "no answer for three weeks and I am worried" is itself
+            a welfare concern. */}
+        <CheckboxRow
+          label="Welfare concern noted"
+          value={welfareConcern}
+          onToggle={() => setWelfareConcern((v) => !v)}
+        />
+        <CheckboxRow
+          label="Safeguarding matter"
+          value={safeguardingConcern}
+          onToggle={() => setSafeguardingConcern((v) => !v)}
+        />
 
         <DatePicker
           label="Next follow-up (optional)"

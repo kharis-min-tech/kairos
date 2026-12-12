@@ -586,8 +586,6 @@ function FollowupForm({
       }
       payload.visitOutcome = visitOutcome!;
       if (companions.length > 0) payload.companionMemberIds = companions;
-      payload.welfareConcern = welfareConcern;
-      payload.safeguardingConcern = safeguardingConcern;
       if (visitOutcome === 'present') {
         payload.contactStatus = ContactStatus.Successful;
       } else if (visitOutcome === 'not_present') {
@@ -596,6 +594,16 @@ function FollowupForm({
         payload.contactStatus = ContactStatus.CallBackLater;
       }
     }
+
+    // Outside the contact/visit branches: a concern is a property of the
+    // follow-up, not of the visit shape. Inside the visit branch, which is
+    // where these two lived until 12/12/2026, a disclosure made on a phone
+    // call could not be flagged at all.
+    //
+    // Always sent, never omitted when false, because on a correction an
+    // omitted flag means "keep the value I am clearing".
+    payload.welfareConcern = welfareConcern;
+    payload.safeguardingConcern = safeguardingConcern;
 
     // Sent even when empty on an edit. The create path could omit a blank
     // field and let the column default apply; a correction that omits one is
@@ -863,22 +871,27 @@ function FollowupForm({
             />
           </div>
 
-          {type === 'visit' && (
-            <div className="space-y-2">
-              <CheckboxRow
-                id="fellowship-fu-welfare"
-                label="Welfare concern noted"
-                checked={welfareConcern}
-                onToggle={() => setWelfareConcern((v) => !v)}
-              />
-              <CheckboxRow
-                id="fellowship-fu-safeguarding"
-                label="Safeguarding matter"
-                checked={safeguardingConcern}
-                onToggle={() => setSafeguardingConcern((v) => !v)}
-              />
-            </div>
-          )}
+          {/* Concerns belong to the FOLLOW-UP, not to the visit shape. They sat
+              inside the `type === 'visit'` branch until 12/12/2026, which
+              meant a welfare or safeguarding disclosure made on a phone call
+              had nowhere to go: the person taking the call could write it in
+              the notes, where nothing reads it, and the /concerns inbox never
+              heard. Shown for an unreached contact too — "no answer for three
+              weeks and I am worried" is itself a welfare concern. */}
+          <div className="space-y-2">
+            <CheckboxRow
+              id="fellowship-fu-welfare"
+              label="Welfare concern noted"
+              checked={welfareConcern}
+              onToggle={() => setWelfareConcern((v) => !v)}
+            />
+            <CheckboxRow
+              id="fellowship-fu-safeguarding"
+              label="Safeguarding matter"
+              checked={safeguardingConcern}
+              onToggle={() => setSafeguardingConcern((v) => !v)}
+            />
+          </div>
 
           <div className="space-y-1">
             <Label htmlFor="fellowship-fu-next">Next follow-up (optional)</Label>

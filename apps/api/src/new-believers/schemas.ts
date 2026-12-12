@@ -99,6 +99,17 @@ export const createMentorFollowupSchema = z.object({
   contactedAt: z.string().min(1).optional(),
 });
 
+/**
+ * Correcting a mentor follow-up. There is no delete counterpart: no follow-up
+ * in this system is deletable, in any table, by anybody (12/12/2026). The note
+ * stays required and non-empty, because blanking it is deletion wearing an
+ * edit's clothes.
+ */
+export const updateMentorFollowupSchema = z.object({
+  note: z.string().min(1).max(2000).optional(),
+  contactedAt: z.string().min(1).optional(),
+});
+
 export const NB_REMOVAL_REASONS = [
   'awol',
   'withdrew',
