@@ -44,9 +44,9 @@ table survives staffing changes — but somebody has to be written into each one
 > scale. Where there is no deputy, write that down as an accepted
 > single-point-of-failure rather than leaving the cell blank.
 
-Contact point already published to data subjects: **privacy@kharis.org**, with a
-one-calendar-month response commitment (`privacy/page.tsx:357-366`). The ICO
-complaint route is published at `privacy/page.tsx:367-380`, and again in the
+Contact point already published to data subjects: **dataprotection@kharis.org**,
+with a one-calendar-month response commitment (approved privacy statement §13).
+The ICO complaint route is published at §14 of the same statement, and again in the
 Acceptable Use Policy and the Confidentiality Undertaking.
 
 ---
@@ -469,7 +469,7 @@ investigate today — which is the point.
 Read out, with no further detail:
 
 > It is 14:10 on a Tuesday. A Fellowship Leader at the pilot branch emails
-> privacy@kharis.org. She says that last Sunday she was shown, on another
+> dataprotection@kharis.org. She says that last Sunday she was shown, on another
 > leader's phone, a Kairos screen listing the medical conditions and allergies
 > of several children in the Sunday school — including two who are not in her
 > fellowship and one whose family specifically asked that her epilepsy not be

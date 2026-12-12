@@ -21,8 +21,11 @@ unavailable and a ROPA is mandatory regardless of the church's size.
 | ICO registration | **ZB659958.** Registered 13 February 2024, **expires 12 February 2027**. Payment Tier 1. Registered address 2A Orchard Road, Belvedere, Kent, DA17 5BP. |
 | Registered charity number | **1139291** |
 | Legal form | Charitable company limited by guarantee, **Companies House 07308725** |
-| **Data Protection Officer** | **Tianna Johnson.** Contact details not yet supplied — see `dpia.md` §6. |
-| Published data protection contact | **privacy@kharis.org** (one calendar month response commitment). Does not name the DPO, which Article 13(1)(b) requires. |
+| **Data Protection Officer** | **Contradicted — see the note below this table.** These documents record **Tianna Johnson**; the approved privacy statement says none is appointed. |
+| Published data protection contact | **dataprotection@kharis.org** (one calendar month response commitment), as named in the approved Kharis Ministries Privacy Statement §2. Changed from `privacy@kharis.org` on 12/12/2026. |
+
+**Unresolved, raised 12/12/2026.** The approved Kharis Ministries Privacy Statement §2 says: "We are not required by law to appoint a Data Protection Officer. Our Data Protection Team, overseen by the Board, is responsible for data protection." These documents record a designated DPO by name. Both cannot be true. If one is designated, the published statement is wrong and Art. 13(1)(b) wants their contact details; if none is, these documents are wrong. Somebody who knows which has to say.
+
 | System | Kairos, an internal church administration platform. Pilot scope: **one branch, on production, structural seeding only, no member import.** |
 
 **On the two names.** Kharis Ministries is the legal name and the registered

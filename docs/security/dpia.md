@@ -706,7 +706,9 @@ a dated plan.
 > The name is confirmed. **No contact address has been supplied and this
 > document will not invent one** — Article 13(1)(b) requires the DPO's contact
 > details to be given to data subjects, so the privacy notice currently
-> publishes only `privacy@kharis.org` and does not name a DPO at all.
+> publishes only `dataprotection@kharis.org` and does not name a DPO at all.
+> **Since 12/12/2026 it goes further and says none is appointed, which this
+> document contradicts. See the note in `ropa.md` §1.**
 > **Recommended:** a role address rather than a personal one, so it survives the
 > post changing, and add it to the privacy notice alongside the existing contact.
 > **The statutory question matters separately:** an Article 37 DPO must be
@@ -726,7 +728,7 @@ a dated plan.
 | ICO registration | **ZB659958.** Registered 13 February 2024, **expires 12 February 2027**. Payment Tier 1. Registered address 2A Orchard Road, Belvedere, Kent, DA17 5BP. |
 | Registered charity number | **1139291** |
 | Legal form | Charitable company limited by guarantee, **Companies House 07308725** |
-| Published DP contact | **privacy@kharis.org**, one calendar month response |
+| Published DP contact | **dataprotection@kharis.org**, one calendar month response |
 
 **The two names denote one body.** There is therefore no Article 26
 joint-controller arrangement and no internal Article 28 agreement to put in

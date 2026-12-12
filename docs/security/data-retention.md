@@ -464,6 +464,15 @@ and for how long, which is the question an auditor asks.
 | "Attendance records are kept for 3 years on a rolling basis" | **Gone.** Nothing expires attendance; no period is now published for it. |
 | "When a child turns 18, their record transitions to the standard adult retention" | **Gone.** The threshold is 16 (`packages/types/src/minor.ts:10`) and the cron transitions at 16. The approved statement states no age. |
 | "Kairos uses a single first-party cookie to keep you signed in during a session" | **Now accurate.** The approved statement §11 says iKharis "stores sign-in information in your browser's local storage or on your device", which is what `apps/web/src/lib/auth-store.ts` does. |
+**Mapbox, and why it is not named.** The draft told people that typing into an
+address field sends those characters to Mapbox, who may process them outside the
+UK / EEA. The approved statement does not name Mapbox, or any other individual
+tool, among its processors. Asked on 12/12/2026, the church decided the existing
+wording covers it and that naming specific tools is not the approach: §8 lists
+categories of recipient, which is what Art. 13(1)(e) asks for, and §9 covers the
+transfer. Mapbox is live and receives typed address fragments and coordinates;
+that is recorded here rather than in the statement.
+
 | "an audit log of who views, changes or exports records" (approved statement §10) | **Now true.** It was not when the draft said it. `AuditAction` gained `member_updated`, `member_exported`, `submissions_exported` and `donor_register_exported` in November 2026, so the claim the approved statement makes is one the system keeps. |
 
 All four legal pages already carry a "Draft for review" banner saying they have
