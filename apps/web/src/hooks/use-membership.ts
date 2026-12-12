@@ -3,6 +3,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type {
+  MembershipBranchViewParams,
   MembershipClassDay,
   CreateMembershipCohortRequest,
   UpdateMembershipCohortRequest,
@@ -115,11 +116,14 @@ export function useMyMembership() {
  * branches they cover. Gated in the API (403 for non-champions), so opt in
  * with `enabled` on the caller's side rather than firing for everyone.
  */
-export function useMembershipBranchView(enabled: boolean = true) {
+export function useMembershipBranchView(
+  enabled: boolean = true,
+  params?: MembershipBranchViewParams,
+) {
   return useQuery({
-    queryKey: [KEY, 'branch-view'],
+    queryKey: [KEY, 'branch-view', params],
     queryFn: async () => {
-      const res = await api.membership.branchView();
+      const res = await api.membership.branchView(params);
       return res.data!;
     },
     enabled,

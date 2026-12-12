@@ -138,7 +138,10 @@ import type {
   RosterResponse,
   RecordServiceAttendanceRequest,
   RecordAttendanceResult,
-  ServiceAttendanceRow,
+  RotaInstanceListResponse,
+  RotaInstanceStatus,
+  ServiceAttendanceResponse,
+  ServiceAttendanceStatus,
   SelfCheckInResult,
   SelfCheckInCandidate,
   QrTokenPayload,
@@ -183,6 +186,7 @@ import type {
   MembershipEnrollmentDetail,
   MembershipGraduationReadiness,
   MembershipBranchViewResponse,
+  MembershipBranchViewParams,
   MyGiftAidStatus,
   GiftAidDeclaration,
   GiftAidDeclarationRequest,
@@ -253,7 +257,6 @@ import type {
   RotaPoolMember,
   RotaPoolMemberWithDetails,
   RotaInstance,
-  RotaInstanceWithSummary,
   RotaAssignment,
   RotaAssignmentWithDetails,
   RotaSwapRequest,
@@ -1026,12 +1029,28 @@ export function createApiClient(
         },
 
         // Instances
-        listInstances: (branchDeptId: string, params?: { from?: string; to?: string }) => {
+        listInstances: (
+          branchDeptId: string,
+          params?: {
+            from?: string;
+            to?: string;
+            status?: RotaInstanceStatus;
+            /** Defaults to true server-side; pass false to hide cancellations. */
+            includeCancelled?: boolean;
+          } & PageParams,
+        ) => {
           const qs = new URLSearchParams();
           if (params?.from) qs.set('from', params.from);
           if (params?.to) qs.set('to', params.to);
+          if (params?.status) qs.set('status', params.status);
+          if (params?.includeCancelled !== undefined) {
+            qs.set('includeCancelled', String(params.includeCancelled));
+          }
+          setPaging(qs, params);
           const query = qs.toString();
-          return client.get<ApiResponse<RotaInstanceWithSummary[]>>(`/api/departments/${encodeURIComponent(branchDeptId)}/rota-instances${query ? `?${query}` : ''}`);
+          return client.get<ApiResponse<RotaInstanceListResponse>>(
+            `/api/departments/${encodeURIComponent(branchDeptId)}/rota-instances${query ? `?${query}` : ''}`,
+          );
         },
         getInstance: (branchDeptId: string, instanceId: string) =>
           client.get<ApiResponse<RotaInstance & { assignments: RotaAssignmentWithDetails[] }>>(
@@ -1068,11 +1087,19 @@ export function createApiClient(
             `/api/departments/${encodeURIComponent(branchDeptId)}/rota-instances/${encodeURIComponent(instanceId)}/assignments/${encodeURIComponent(assignmentId)}/swap-requests`,
             data,
           ),
-        listSwapRequests: (branchDeptId: string, params?: { status?: 'pending' | 'approved' | 'rejected' | 'cancelled' }) => {
+        listSwapRequests: (
+          branchDeptId: string,
+          params?: {
+            status?: 'pending' | 'approved' | 'rejected' | 'cancelled';
+          } & PageParams,
+        ) => {
           const qs = new URLSearchParams();
           if (params?.status) qs.set('status', params.status);
+          setPaging(qs, params);
           const query = qs.toString();
-          return client.get<ApiResponse<RotaSwapRequestWithDetails[]>>(`/api/departments/${encodeURIComponent(branchDeptId)}/rota-swap-requests${query ? `?${query}` : ''}`);
+          return client.get<ApiResponse<PaginatedResponse<RotaSwapRequestWithDetails>>>(
+            `/api/departments/${encodeURIComponent(branchDeptId)}/rota-swap-requests${query ? `?${query}` : ''}`,
+          );
         },
         reviewSwapRequest: (
           branchDeptId: string,
@@ -1474,10 +1501,21 @@ export function createApiClient(
        * Champion's / admin's read-only view of their branch's waitlist +
        * admitted members. Multi-branch Champions see the union.
        */
-      branchView: () =>
-        client.get<ApiResponse<MembershipBranchViewResponse>>(
-          '/api/membership/branch-view',
-        ),
+      branchView: (params?: MembershipBranchViewParams) => {
+        const qs = new URLSearchParams();
+        // The two lists page independently, so each gets its own param.
+        if (params?.waitlistPage !== undefined) {
+          qs.set('waitlistPage', String(params.waitlistPage));
+        }
+        if (params?.enrolledPage !== undefined) {
+          qs.set('enrolledPage', String(params.enrolledPage));
+        }
+        if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+        const query = qs.toString();
+        return client.get<ApiResponse<MembershipBranchViewResponse>>(
+          `/api/membership/branch-view${query ? `?${query}` : ''}`,
+        );
+      },
 
       /**
        * The interest pool. Enrolment is not self-service: a member expresses
@@ -1749,8 +1787,21 @@ export function createApiClient(
       },
       recordAttendance: (serviceId: string, data: RecordServiceAttendanceRequest) =>
         client.post<ApiResponse<RecordAttendanceResult>>(`/api/attendance/services/${encodeURIComponent(serviceId)}/records`, data),
-      listAttendance: (serviceId: string) =>
-        client.get<ApiResponse<ServiceAttendanceRow[]>>(`/api/attendance/services/${encodeURIComponent(serviceId)}/records`),
+      // Paged, with a server-computed status tally. `summary` describes the
+      // whole service whichever page is on screen, so a register never has
+      // to add up the rows it happens to hold.
+      listAttendance: (
+        serviceId: string,
+        params?: PageParams & { status?: ServiceAttendanceStatus },
+      ) => {
+        const qs = new URLSearchParams();
+        setPaging(qs, params);
+        if (params?.status) qs.set('status', params.status);
+        const query = qs.toString();
+        return client.get<ApiResponse<ServiceAttendanceResponse>>(
+          `/api/attendance/services/${encodeURIComponent(serviceId)}/records${query ? `?${query}` : ''}`,
+        );
+      },
       // There is no unverified `selfCheckIn` any more. Attendance is recorded
       // only where somebody was seen: the member scans the rotating desk code
       // (`selfCheckInQr`), or an usher scans the member's code and records it.
@@ -1949,13 +2000,21 @@ export function createApiClient(
           { reason },
         ),
 
-      register: (params?: { from?: string; status?: GiftAidStatus; branchId?: string }) => {
+      /**
+       * The on-screen register, paged. `registerCsv` below takes the whole
+       * thing, and must keep doing so: a claim schedule cut at a page
+       * boundary is corrupt and nothing downstream would notice.
+       */
+      register: (
+        params?: { from?: string; status?: GiftAidStatus; branchId?: string } & PageParams,
+      ) => {
         const qs = new URLSearchParams();
         if (params?.from) qs.set('from', params.from);
         if (params?.status) qs.set('status', params.status);
         if (params?.branchId) qs.set('branchId', params.branchId);
+        setPaging(qs, params);
         const query = qs.toString();
-        return client.get<ApiResponse<GiftAidRegisterRow[]>>(
+        return client.get<ApiResponse<PaginatedResponse<GiftAidRegisterRow>>>(
           `/api/gift-aid/register${query ? `?${query}` : ''}`,
         );
       },

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -30,6 +30,8 @@ import {
 } from '@kairos/ui-native';
 import type { RotaSwapRequestWithDetails } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 
@@ -75,24 +77,20 @@ export default function SwapRequestsAdmin() {
         caps.has('branch:write', { kind: 'branch', id: dept.data.branchId });
   useRequireCapability(canAccess);
 
-  const requests = useQuery({
+  const requests = usePagedQuery<RotaSwapRequestWithDetails>({
     queryKey: ['rota', 'swap-requests', branchDeptId, filter],
     enabled: !!branchDeptId,
-    queryFn: async () =>
-      (
-        await api.departments.rota.listSwapRequests(branchDeptId!, {
-          ...(filter === 'all' ? {} : { status: filter }),
-        })
-      ).data ?? [],
+    fetchPage: (page, limit) =>
+      api.departments.rota.listSwapRequests(branchDeptId!, {
+        ...(filter === 'all' ? {} : { status: filter }),
+        page,
+        limit,
+      }),
   });
 
-  const rows = useMemo(
-    () =>
-      (requests.data ?? [])
-        .slice()
-        .sort((a, b) => b.createdAt.toString().localeCompare(a.createdAt.toString())),
-    [requests.data],
-  );
+  // The server already orders newest first, and re-sorting here would only
+  // order within the page that happens to be loaded.
+  const rows = requests.rows;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -155,14 +153,17 @@ export default function SwapRequestsAdmin() {
             </Text>
           </Card>
         ) : (
-          rows.map((r) => (
-            <SwapCard
-              key={r.id}
-              row={r}
-              onApprove={() => setReviewFor({ row: r, decision: 'approved' })}
-              onReject={() => setReviewFor({ row: r, decision: 'rejected' })}
-            />
-          ))
+          <>
+            {rows.map((r) => (
+              <SwapCard
+                key={r.id}
+                row={r}
+                onApprove={() => setReviewFor({ row: r, decision: 'approved' })}
+                onReject={() => setReviewFor({ row: r, decision: 'rejected' })}
+              />
+            ))}
+            <ListFooter query={requests} noun="swap requests" />
+          </>
         )}
       </ScrollView>
 

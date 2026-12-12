@@ -2,7 +2,11 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { CreateFellowshipFollowupRequest } from '@kairos/types';
+import type {
+  CreateFellowshipFollowupRequest,
+  PageParams,
+  RotaInstanceStatus,
+} from '@kairos/types';
 
 // ── Global catalogue ───────────────────────────────────────
 
@@ -779,7 +783,15 @@ export function useRegenerateRotaInstance() {
   });
 }
 
-export function useRotaInstances(branchDeptId: string, params?: { from?: string; to?: string }) {
+export function useRotaInstances(
+  branchDeptId: string,
+  params?: {
+    from?: string;
+    to?: string;
+    status?: RotaInstanceStatus;
+    includeCancelled?: boolean;
+  } & PageParams,
+) {
   return useQuery({
     queryKey: ['departments', branchDeptId, 'rota-instances', params],
     queryFn: async () => {
@@ -844,7 +856,10 @@ export function useCreateRotaSwapRequest() {
   });
 }
 
-export function useRotaSwapRequests(branchDeptId: string, params?: { status?: 'pending' | 'approved' | 'rejected' | 'cancelled' }) {
+export function useRotaSwapRequests(
+  branchDeptId: string,
+  params?: { status?: 'pending' | 'approved' | 'rejected' | 'cancelled' } & PageParams,
+) {
   return useQuery({
     queryKey: ['departments', branchDeptId, 'rota-swap-requests', params],
     queryFn: async () => {

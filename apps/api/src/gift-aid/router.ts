@@ -20,11 +20,13 @@ import {
   publicDeclarationSchema,
   recordWithdrawalSchema,
   registerExportQuerySchema,
+  registerQuerySchema,
   withdrawMineSchema,
 } from './schemas';
 import {
   declareMine,
   exportRegister,
+  listRegister,
   getDeclaration,
   getMyGiftAidStatus,
   getDeclarationStats,
@@ -120,10 +122,10 @@ giftAidRouter.post('/me/withdraw', zValidator('json', withdrawMineSchema), async
  * membership module: the scope is constant, so a scope-resolving closure
  * would only restate it.
  */
-giftAidRouter.get('/register', zValidator('query', registerExportQuerySchema), async (c) => {
+giftAidRouter.get('/register', zValidator('query', registerQuerySchema), async (c) => {
   const auth = getAuth(c);
-  const rows = await exportRegister(db, auth, c.req.valid('query'), extractRequestContext(c));
-  return c.json(successResponse(rows));
+  const result = await listRegister(db, auth, c.req.valid('query'), extractRequestContext(c));
+  return c.json(successResponse(result));
 });
 
 giftAidRouter.get('/register.csv', zValidator('query', registerExportQuerySchema), async (c) => {

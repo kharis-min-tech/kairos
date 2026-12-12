@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
-import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
+import { boundValues, grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 function createChain(result: unknown = []) {
@@ -40,6 +40,15 @@ function setupSelectSequence(...results: unknown[]) {
     return createChain(r);
   });
 }
+
+/** The nth select's chain, so a test can read the argument a method got. */
+function selectChain(i: number): Record<string, ReturnType<typeof vi.fn>> {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[i]?.value;
+  if (!chain) throw new Error(`no select at index ${i}`);
+  return chain as Record<string, ReturnType<typeof vi.fn>>;
+}
+
+const PAGE_1 = { page: 1, limit: 50 };
 
 function setupInsertSequence(...results: unknown[]) {
   insertResults = results;
@@ -319,32 +328,146 @@ describe('listInstances', () => {
     ];
     setupSelectSequence(
       [sampleBd], // bd
-      rows, // instance rows
-      [{ instanceId, total: 4, filled: 3 }], // counts
+      rows, // the page of instances
+      [{ value: 1 }], // the total beside it
+      [{ value: 0 }], // the window's cancelled count
+      [{ instanceId, total: 4, filled: 3 }], // slot counts, over the page's ids
       [
         { instanceId, memberId: memberId1, firstName: 'A', lastName: 'B', photoUrl: null, sortOrder: 0 },
         { instanceId, memberId: memberId2, firstName: 'C', lastName: 'D', photoUrl: null, sortOrder: 1 },
       ], // assigned member rows
     );
     const result = await listInstances(mockDb, leaderAuth, branchDeptId, {
+      ...PAGE_1,
       from: '2026-05-01',
       to: '2026-05-31',
     });
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]).toMatchObject({
       id: instanceId,
       templateName: 'Sunday Choir',
       totalSlots: 4,
       filledSlots: 3,
       openSlots: 1,
     });
-    expect(result[0]!.assignedMembers).toHaveLength(2);
+    expect(result.data[0]!.assignedMembers).toHaveLength(2);
   });
 
-  it('returns empty array when no instances found', async () => {
-    setupSelectSequence([sampleBd], []);
-    const result = await listInstances(mockDb, leaderAuth, branchDeptId, {});
-    expect(result).toEqual([]);
+  /**
+   * The early exit skips both fan-out queries and still owes a real page: a
+   * client reading `.data` off a bare array gets `undefined` and throws
+   * rather than rendering an empty rota.
+   */
+  it('returns a well-formed empty page when no instances are found', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 0 }], [{ value: 0 }]);
+    const result = await listInstances(mockDb, leaderAuth, branchDeptId, PAGE_1);
+    expect(result).toEqual({
+      data: [],
+      meta: { page: 1, limit: 50, total: 0, totalPages: 0 },
+      summary: { cancelled: 0 },
+    });
+  });
+
+  it('asks for one page rather than the whole rota history', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 0 }], [{ value: 0 }]);
+    await listInstances(mockDb, leaderAuth, branchDeptId, { page: 3, limit: 20 });
+    // select 0 is the branch department, select 1 is the page.
+    expect(selectChain(1)['limit']!.mock.calls[0]![0]).toBe(20);
+    expect(selectChain(1)['offset']!.mock.calls[0]![0]).toBe(40);
+  });
+
+  /**
+   * `from` and `to` are BOTH optional, so the default read was the whole
+   * history of the department, and each row then drove two more queries.
+   */
+  it('reports the total so a caller can tell the history is longer', async () => {
+    const rows = [{ id: instanceId, branchDepartmentId: branchDeptId, serviceDate: '2026-05-10' }];
+    setupSelectSequence([sampleBd], rows, [{ value: 318 }], [{ value: 0 }], [], []);
+    const result = await listInstances(mockDb, leaderAuth, branchDeptId, { page: 1, limit: 20 });
+    expect(result.meta).toEqual({ page: 1, limit: 20, total: 318, totalPages: 16 });
+  });
+
+  /**
+   * The chips and the "Show cancelled (N)" toggle on the rota tab used to
+   * filter the rows the tab held. Paged, that stops being the same thing:
+   * the toggle would count the cancellations among the first fifty services
+   * rather than in the window it names. So the filters move to the query and
+   * the cancelled count comes back as a summary over the whole window.
+   */
+  it('narrows the page by status', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 0 }], [{ value: 0 }]);
+    await listInstances(mockDb, leaderAuth, branchDeptId, { ...PAGE_1, status: 'Draft' });
+    expect(boundValues(selectChain(1)['where']!.mock.calls[0]![0])).toContain('Draft');
+    expect(boundValues(selectChain(2)['where']!.mock.calls[0]![0])).toContain('Draft');
+  });
+
+  it('drops cancelled services when the caller asks it to', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 0 }], [{ value: 0 }]);
+    await listInstances(mockDb, leaderAuth, branchDeptId, {
+      ...PAGE_1,
+      includeCancelled: false,
+    });
+    expect(boundValues(selectChain(1)['where']!.mock.calls[0]![0])).toContain('Cancelled');
+  });
+
+  it('keeps cancelled services by default, as every caller got before the flag', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 0 }], [{ value: 0 }]);
+    await listInstances(mockDb, leaderAuth, branchDeptId, PAGE_1);
+    expect(boundValues(selectChain(1)['where']!.mock.calls[0]![0])).not.toContain('Cancelled');
+  });
+
+  it('counts cancellations across the whole window, not the page', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 318 }], [{ value: 27 }]);
+    const result = await listInstances(mockDb, leaderAuth, branchDeptId, {
+      ...PAGE_1,
+      includeCancelled: false,
+    });
+    expect(result.summary).toEqual({ cancelled: 27 });
+    // The cancelled count must ignore both the page window and the filters
+    // that hide cancellations, or it can only ever report zero.
+    expect(selectChain(3)['limit']).not.toHaveBeenCalled();
+    expect(boundValues(selectChain(3)['where']!.mock.calls[0]![0])).toContain('Cancelled');
+    expect(result.meta.total).toBe(318);
+  });
+
+  /**
+   * Stated with a status rather than the cancelled flag, because both the
+   * page's filter and the cancelled count bind the literal 'Cancelled' and
+   * `boundValues` cannot tell `=` from `<>`. A status the count must NOT
+   * carry makes the claim decidable.
+   */
+  it('counts cancellations outside the chips the caller has set', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 0 }], [{ value: 27 }]);
+    const result = await listInstances(mockDb, leaderAuth, branchDeptId, {
+      ...PAGE_1,
+      status: 'Draft',
+    });
+    expect(result.summary).toEqual({ cancelled: 27 });
+    expect(boundValues(selectChain(3)['where']!.mock.calls[0]![0])).not.toContain('Draft');
+  });
+
+  /**
+   * This is what makes the whole function safe rather than just tidy. The
+   * slot counts and the member previews are fanned out with
+   * `inArray(instanceIds)`, so bounding the first query bounds all three.
+   * Without it, a department with three years of rotas ran two unbounded
+   * aggregate queries over every instance it had ever had.
+   */
+  it('fans the two aggregate queries out over the page only', async () => {
+    const rows = [
+      { id: instanceId, branchDepartmentId: branchDeptId, serviceDate: '2026-05-10' },
+      { id: 'inst-2', branchDepartmentId: branchDeptId, serviceDate: '2026-05-17' },
+    ];
+    setupSelectSequence([sampleBd], rows, [{ value: 318 }], [{ value: 0 }], [], []);
+    await listInstances(mockDb, leaderAuth, branchDeptId, { page: 1, limit: 2 });
+
+    const pageIds = [instanceId, 'inst-2'];
+    for (const i of [4, 5]) {
+      const bound = boundValues(selectChain(i)['where']!.mock.calls[0]![0]);
+      expect(bound, `select ${i} is scoped to the page's ids`).toEqual(
+        expect.arrayContaining(pageIds),
+      );
+    }
   });
 });
 
@@ -648,13 +771,13 @@ const SCOPE_ENTRY_POINTS: ScopeEntry[] = [
   ['addPoolMember', 'lead', (a) => addPoolMember(mockDb, a, branchDeptId, templateId, { memberId: memberId1 })],
   ['removePoolMember', 'lead', (a) => removePoolMember(mockDb, a, branchDeptId, templateId, poolMemberId)],
   ['generateRota', 'lead', (a) => generateRota(mockDb, a, branchDeptId, templateId, { weeks: 1, startDate: '2026-01-04' })],
-  ['listInstances', 'branch', (a) => listInstances(mockDb, a, branchDeptId, {})],
+  ['listInstances', 'branch', (a) => listInstances(mockDb, a, branchDeptId, PAGE_1)],
   ['getInstance', 'branch', (a) => getInstance(mockDb, a, branchDeptId, instanceId)],
   ['regenerateInstance', 'lead', (a) => regenerateInstance(mockDb, a, branchDeptId, instanceId)],
   ['updateInstanceStatus', 'lead', (a) => updateInstanceStatus(mockDb, a, branchDeptId, instanceId, { status: 'Published' })],
   ['updateAssignment', 'lead', (a) => updateAssignment(mockDb, a, branchDeptId, instanceId, assignmentId, { status: 'Confirmed' })],
   ['createSwapRequest', 'branch', (a) => createSwapRequest(mockDb, a, branchDeptId, instanceId, assignmentId, {})],
-  ['listSwapRequests', 'branch', (a) => listSwapRequests(mockDb, a, branchDeptId, {})],
+  ['listSwapRequests', 'branch', (a) => listSwapRequests(mockDb, a, branchDeptId, PAGE_1)],
   ['reviewSwapRequest', 'lead', (a) => reviewSwapRequest(mockDb, a, branchDeptId, swapRequestId, { decision: 'approved' })],
   ['getRotaStats', 'branch', (a) => getRotaStats(mockDb, a, branchDeptId, {})],
 ];
@@ -808,5 +931,55 @@ describe('createSwapRequest: a grant elsewhere is not department leadership at h
         {},
       ),
     ).resolves.toBeDefined();
+  });
+});
+
+// ── listSwapRequests ──────────────────────────────────────
+
+describe('listSwapRequests pagination', () => {
+  it('asks for one page rather than every swap ever requested', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 0 }]);
+    await listSwapRequests(mockDb, leaderAuth, branchDeptId, { page: 2, limit: 25 });
+    expect(selectChain(1)['limit']!.mock.calls[0]![0]).toBe(25);
+    expect(selectChain(1)['offset']!.mock.calls[0]![0]).toBe(25);
+  });
+
+  /**
+   * The filter is on `rota_instances.branch_department_id`, which is two
+   * joins away from `rota_swap_requests`. A count taken straight off the
+   * swap table would count every branch's requests, so the total would be
+   * larger than the list and offer pages that come back empty.
+   */
+  it('counts through the same two joins the page reads', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 7 }]);
+    const res = await listSwapRequests(mockDb, leaderAuth, branchDeptId, PAGE_1);
+    expect(selectChain(2)['innerJoin']).toHaveBeenCalledTimes(2);
+    expect(selectChain(2)['where']!.mock.calls[0]![0]).toBe(
+      selectChain(1)['where']!.mock.calls[0]![0],
+    );
+    expect(res.meta.total).toBe(7);
+  });
+
+  it('returns a well-formed empty page when nothing is pending', async () => {
+    setupSelectSequence([sampleBd], [], [{ value: 0 }]);
+    const res = await listSwapRequests(mockDb, leaderAuth, branchDeptId, {
+      ...PAGE_1,
+      status: 'pending',
+    });
+    expect(res).toEqual({ data: [], meta: { page: 1, limit: 50, total: 0, totalPages: 0 } });
+  });
+});
+
+describe('the rota page ceilings', () => {
+  it('both schemas default to the first page at the house size', async () => {
+    const { listInstancesQuerySchema, listSwapRequestsQuerySchema } = await import('./schemas');
+    expect(listInstancesQuerySchema.parse({})).toMatchObject({ page: 1, limit: 50 });
+    expect(listSwapRequestsQuerySchema.parse({})).toMatchObject({ page: 1, limit: 50 });
+  });
+
+  it('both refuse a limit above the house cap', async () => {
+    const { listInstancesQuerySchema, listSwapRequestsQuerySchema } = await import('./schemas');
+    expect(listInstancesQuerySchema.safeParse({ limit: 5000 }).success).toBe(false);
+    expect(listSwapRequestsQuerySchema.safeParse({ limit: 5000 }).success).toBe(false);
   });
 });

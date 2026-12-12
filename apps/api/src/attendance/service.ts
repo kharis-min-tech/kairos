@@ -15,7 +15,13 @@ import {
   fellowshipMeetingAttendance,
 } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
-import { NotFoundError, ForbiddenError, ConflictError, ValidationError } from '@kairos/utils';
+import {
+  NotFoundError,
+  ForbiddenError,
+  ConflictError,
+  ValidationError,
+  paginatedResponse,
+} from '@kairos/utils';
 import { createMemberShell } from '../lib/member-shell';
 import { authHasAnyCapability, branchIdsVisibleFor, ANY_SCOPE } from '../lib/grants';
 import { signQrToken, verifyQrToken } from './self-check-in-qr';
@@ -952,25 +958,69 @@ export async function listSelfCheckInCandidates(
     });
 }
 
-export async function listAttendance(db: Database, auth: AuthContext, serviceId: string) {
+/** The statuses the register tallies, so a status with nobody in it reads 0. */
+const ATTENDANCE_TALLY_STATUSES = ['Present', 'Late', 'Virtual'] as const;
+
+export type AttendanceTally = Record<(typeof ATTENDANCE_TALLY_STATUSES)[number], number>;
+
+export async function listAttendance(
+  db: Database,
+  auth: AuthContext,
+  serviceId: string,
+  query: { page: number; limit: number; status?: 'Present' | 'Late' | 'Virtual' },
+) {
   await getService(db, auth, serviceId);
 
-  return db
-    .select({
-      serviceId: serviceAttendance.serviceId,
-      memberId: serviceAttendance.memberId,
-      memberFirstName: members.firstName,
-      memberLastName: members.lastName,
-      attendanceStatus: serviceAttendance.attendanceStatus,
-      arrivalTime: serviceAttendance.arrivalTime,
-      isFirstTimeVisitor: serviceAttendance.isFirstTimeVisitor,
-      recordedBy: serviceAttendance.recordedBy,
-      recordedAt: serviceAttendance.recordedAt,
-    })
-    .from(serviceAttendance)
-    .innerJoin(members, eq(serviceAttendance.memberId, members.id))
-    .where(eq(serviceAttendance.serviceId, serviceId))
-    .orderBy(members.lastName, members.firstName);
+  // `service` scopes the tally, `where` scopes the page and its total. The
+  // two differ only by `status`, which is the point: filtering to Late must
+  // not make the summary describe the late arrivals alone.
+  const service = eq(serviceAttendance.serviceId, serviceId);
+  const where = query.status
+    ? and(service, eq(serviceAttendance.attendanceStatus, query.status))
+    : service;
+  const offset = (query.page - 1) * query.limit;
+
+  const [rows, [total], tallyRows] = await Promise.all([
+    db
+      .select({
+        serviceId: serviceAttendance.serviceId,
+        memberId: serviceAttendance.memberId,
+        memberFirstName: members.firstName,
+        memberLastName: members.lastName,
+        attendanceStatus: serviceAttendance.attendanceStatus,
+        arrivalTime: serviceAttendance.arrivalTime,
+        isFirstTimeVisitor: serviceAttendance.isFirstTimeVisitor,
+        recordedBy: serviceAttendance.recordedBy,
+        recordedAt: serviceAttendance.recordedAt,
+      })
+      .from(serviceAttendance)
+      .innerJoin(members, eq(serviceAttendance.memberId, members.id))
+      .where(where)
+      .orderBy(members.lastName, members.firstName)
+      .limit(query.limit)
+      .offset(offset),
+    db.select({ value: count() }).from(serviceAttendance).where(where),
+    // The tally, over the WHOLE service rather than the page. The register
+    // screens counted these client-side, which was right only while the list
+    // was complete: paged, the tally and the total would both describe fifty
+    // people instead of the service.
+    db
+      .select({ attendanceStatus: serviceAttendance.attendanceStatus, value: count() })
+      .from(serviceAttendance)
+      .where(service)
+      .groupBy(serviceAttendance.attendanceStatus),
+  ]);
+
+  const summary = Object.fromEntries(
+    ATTENDANCE_TALLY_STATUSES.map((s) => [s, 0]),
+  ) as AttendanceTally;
+  for (const r of tallyRows as Array<{ attendanceStatus: string; value: number }>) {
+    if ((ATTENDANCE_TALLY_STATUSES as readonly string[]).includes(r.attendanceStatus)) {
+      summary[r.attendanceStatus as keyof AttendanceTally] = r.value;
+    }
+  }
+
+  return { ...paginatedResponse(rows, total!.value, query.page, query.limit), summary };
 }
 
 // ── Reports ────────────────────────────────────────────────

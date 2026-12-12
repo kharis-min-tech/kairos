@@ -188,9 +188,20 @@ export const registerExportQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
 });
 
+/**
+ * The on-screen register, which pages. The CSV uses the schema above and
+ * stays whole: an HMRC claim schedule cut at a page boundary is corrupt, and
+ * nothing downstream would notice.
+ */
+export const registerQuerySchema = registerExportQuerySchema.extend({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 export type PublicDeclarationInput = z.infer<typeof publicDeclarationSchema>;
 export type MyDeclarationInput = z.infer<typeof myDeclarationSchema>;
 export type RecordWithdrawalInput = z.infer<typeof recordWithdrawalSchema>;
 export type ListDeclarationsQuery = z.infer<typeof listDeclarationsQuerySchema>;
 export type RegisterExportQuery = z.infer<typeof registerExportQuerySchema>;
+export type RegisterQuery = z.infer<typeof registerQuerySchema>;
 export const GIFT_AID_HOUSE_COLUMN_MAX = GIFT_AID_HOUSE_MAX;

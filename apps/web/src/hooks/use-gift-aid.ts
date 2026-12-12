@@ -6,6 +6,7 @@ import type {
   GiftAidDeclarationRequest,
   GiftAidListParams,
   GiftAidStatus,
+  PageParams,
   PublicGiftAidDeclarationRequest,
   RecordGiftAidWithdrawalRequest,
 } from '@kairos/types';
@@ -110,11 +111,13 @@ export function useMarkGiftAidInvalid() {
   });
 }
 
-export function useGiftAidRegister(params?: {
-  from?: string;
-  status?: GiftAidStatus;
-  branchId?: string;
-}) {
+/**
+ * One page of the claim register. `useExportGiftAidRegister` below takes the
+ * whole register as a CSV and is the right tool for a claim.
+ */
+export function useGiftAidRegister(
+  params?: { from?: string; status?: GiftAidStatus; branchId?: string } & PageParams,
+) {
   return useQuery({
     queryKey: ['gift-aid', 'register', params],
     queryFn: async () => (await api.giftAid.register(params)).data!,

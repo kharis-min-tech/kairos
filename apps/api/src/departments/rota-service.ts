@@ -1,4 +1,4 @@
-import { eq, and, gte, lte, asc, desc, inArray, sql } from 'drizzle-orm';
+import { eq, ne, and, gte, lte, asc, desc, count, inArray, sql } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
 import {
@@ -11,12 +11,13 @@ import {
   rotaSwapRequests,
   members,
 } from '@kairos/database';
-import type { AuthContext } from '@kairos/types';
+import type { AuthContext, RotaInstanceStatus } from '@kairos/types';
 import {
   NotFoundError,
   ForbiddenError,
   ConflictError,
   ValidationError,
+  paginatedResponse,
 } from '@kairos/utils';
 import {
   computeServiceDates,
@@ -558,19 +559,13 @@ export async function generateRota(
 
 // ── Instances & assignments ────────────────────────────────
 
-export async function listInstances(
-  db: Database,
-  auth: AuthContext,
-  branchDeptId: string,
-  query: { from?: string; to?: string },
-) {
-  const bd = await loadBranchDepartment(db, branchDeptId);
-  enforceBranchScope(auth, bd);
-  const conditions = [eq(rotaInstances.branchDepartmentId, branchDeptId)];
-  if (query.from) conditions.push(gte(rotaInstances.serviceDate, query.from));
-  if (query.to) conditions.push(lte(rotaInstances.serviceDate, query.to));
-
-  const rows = await db
+/**
+ * The instance select, in one place so the row type can be derived from the
+ * query. The early exit below returns an empty page without running it, and
+ * an empty literal typed separately makes the function return a union.
+ */
+function selectInstanceRows(db: Database) {
+  return db
     .select({
       id: rotaInstances.id,
       branchDepartmentId: rotaInstances.branchDepartmentId,
@@ -585,12 +580,80 @@ export async function listInstances(
       templateStartTime: rotaTemplates.defaultStartTime,
     })
     .from(rotaInstances)
-    .leftJoin(rotaTemplates, eq(rotaInstances.templateId, rotaTemplates.id))
-    .where(and(...conditions))
-    .orderBy(asc(rotaInstances.serviceDate));
+    .leftJoin(rotaTemplates, eq(rotaInstances.templateId, rotaTemplates.id));
+}
 
-  if (rows.length === 0) return [];
+/** One row of the rota list: the instance plus its slot and member summary. */
+type InstanceWithSummary = Awaited<ReturnType<typeof selectInstanceRows>>[number] & {
+  totalSlots: number;
+  filledSlots: number;
+  openSlots: number;
+  assignedMembers: Array<{
+    memberId: string;
+    firstName: string;
+    lastName: string;
+    photoUrl: string | null;
+  }>;
+};
 
+export async function listInstances(
+  db: Database,
+  auth: AuthContext,
+  branchDeptId: string,
+  query: {
+    from?: string;
+    to?: string;
+    page: number;
+    limit: number;
+    status?: RotaInstanceStatus;
+    includeCancelled?: boolean;
+  },
+) {
+  const bd = await loadBranchDepartment(db, branchDeptId);
+  enforceBranchScope(auth, bd);
+
+  // `window` is the date range the caller asked about. `where` is that range
+  // narrowed by the tab's filters. The cancelled count below runs against
+  // the window, so "Show cancelled (27)" counts the window's cancellations
+  // and not whichever of them happen to be on this page.
+  const windowConditions = [eq(rotaInstances.branchDepartmentId, branchDeptId)];
+  if (query.from) windowConditions.push(gte(rotaInstances.serviceDate, query.from));
+  if (query.to) windowConditions.push(lte(rotaInstances.serviceDate, query.to));
+  const window = and(...windowConditions);
+
+  const conditions = [...windowConditions];
+  if (query.status) conditions.push(eq(rotaInstances.status, query.status));
+  else if (query.includeCancelled === false) {
+    conditions.push(ne(rotaInstances.status, 'Cancelled'));
+  }
+  const where = and(...conditions);
+  const offset = (query.page - 1) * query.limit;
+
+  const [rows, [total], [cancelled]] = await Promise.all([
+    selectInstanceRows(db)
+    .where(where)
+    .orderBy(asc(rotaInstances.serviceDate))
+    .limit(query.limit)
+    .offset(offset),
+    db.select({ value: count() }).from(rotaInstances).where(where),
+    db
+      .select({ value: count() })
+      .from(rotaInstances)
+      .where(and(window, eq(rotaInstances.status, 'Cancelled'))),
+  ]);
+
+  const summary = { cancelled: cancelled!.value };
+  const page = (data: InstanceWithSummary[]) => ({
+    ...paginatedResponse(data, total!.value, query.page, query.limit),
+    summary,
+  });
+
+  if (rows.length === 0) return page([]);
+
+  // The page's ids, and therefore the bound on both queries below. This is
+  // what makes the function safe rather than merely tidy: each row drives a
+  // slot count and a member preview, so an unbounded first query meant two
+  // unbounded aggregates over every rota the department had ever had.
   const instanceIds = rows.map((r) => r.id);
 
   const counts = await db
@@ -639,18 +702,20 @@ export async function listInstances(
     memberMap.set(r.instanceId, arr);
   }
 
-  return rows.map((r) => {
-    const c = countMap.get(r.id);
-    const total = c?.total ?? 0;
-    const filled = c?.filled ?? 0;
-    return {
-      ...r,
-      totalSlots: total,
-      filledSlots: filled,
-      openSlots: Math.max(total - filled, 0),
-      assignedMembers: memberMap.get(r.id) ?? [],
-    };
-  });
+  return page(
+    rows.map((r) => {
+      const c = countMap.get(r.id);
+      const slots = c?.total ?? 0;
+      const filled = c?.filled ?? 0;
+      return {
+        ...r,
+        totalSlots: slots,
+        filledSlots: filled,
+        openSlots: Math.max(slots - filled, 0),
+        assignedMembers: memberMap.get(r.id) ?? [],
+      };
+    }),
+  );
 }
 
 export async function getInstance(
@@ -986,7 +1051,11 @@ export async function listSwapRequests(
   db: Database,
   auth: AuthContext,
   branchDeptId: string,
-  query: { status?: 'pending' | 'approved' | 'rejected' | 'cancelled' },
+  query: {
+    status?: 'pending' | 'approved' | 'rejected' | 'cancelled';
+    page: number;
+    limit: number;
+  },
 ) {
   const bd = await loadBranchDepartment(db, branchDeptId);
   enforceBranchScope(auth, bd);
@@ -994,8 +1063,11 @@ export async function listSwapRequests(
   // Filter swap requests through assignment → instance → branchDepartment
   const conditions = [eq(rotaInstances.branchDepartmentId, branchDeptId)];
   if (query.status) conditions.push(eq(rotaSwapRequests.status, query.status));
+  const where = and(...conditions);
+  const offset = (query.page - 1) * query.limit;
 
-  return db
+  const [rows, [total]] = await Promise.all([
+    db
     .select({
       id: rotaSwapRequests.id,
       assignmentId: rotaSwapRequests.assignmentId,
@@ -1013,8 +1085,22 @@ export async function listSwapRequests(
     .from(rotaSwapRequests)
     .innerJoin(rotaAssignments, eq(rotaSwapRequests.assignmentId, rotaAssignments.id))
     .innerJoin(rotaInstances, eq(rotaAssignments.instanceId, rotaInstances.id))
-    .where(and(...conditions))
-    .orderBy(desc(rotaSwapRequests.createdAt));
+    .where(where)
+    .orderBy(desc(rotaSwapRequests.createdAt))
+    .limit(query.limit)
+    .offset(offset),
+    // Counted through the SAME two joins the page reads. The condition is on
+    // `rota_instances.branch_department_id`, which is two tables away, so a
+    // count straight off `rota_swap_requests` would count every branch's.
+    db
+      .select({ value: count() })
+      .from(rotaSwapRequests)
+      .innerJoin(rotaAssignments, eq(rotaSwapRequests.assignmentId, rotaAssignments.id))
+      .innerJoin(rotaInstances, eq(rotaAssignments.instanceId, rotaInstances.id))
+      .where(where),
+  ]);
+
+  return paginatedResponse(rows, total!.value, query.page, query.limit);
 }
 
 export async function reviewSwapRequest(

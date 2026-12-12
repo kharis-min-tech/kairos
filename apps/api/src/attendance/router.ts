@@ -10,6 +10,7 @@ import {
   updateServiceSchema,
   listServicesQuerySchema,
   rosterQuerySchema,
+  listAttendanceQuerySchema,
   recordAttendanceSchema,
   trendsQuerySchema,
   missingMembersQuerySchema,
@@ -307,11 +308,16 @@ attendanceRouter.get('/self-check-in/candidates', async (c) => {
   return c.json(successResponse(result));
 });
 
-attendanceRouter.get('/services/:id/records', requireRollRead, async (c) => {
-  const auth = getAuth(c);
-  const result = await listAttendance(db, auth, c.req.param('id')!);
-  return c.json(successResponse(result));
-});
+attendanceRouter.get(
+  '/services/:id/records',
+  requireRollRead,
+  zValidator('query', listAttendanceQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const result = await listAttendance(db, auth, c.req.param('id')!, c.req.valid('query'));
+    return c.json(successResponse(result));
+  },
+);
 
 attendanceRouter.get('/services/:id', async (c) => {
   const auth = getAuth(c);
