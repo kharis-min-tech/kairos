@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
 import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 
+vi.mock('../notifications/concerns', () => ({ dispatchConcernsRaised: vi.fn() }));
+
 function createChain(result: unknown = []) {
   const chain: Record<string, unknown> = {};
   const methods = [
@@ -71,6 +73,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+import { dispatchConcernsRaised } from '../notifications/concerns';
 import {
   createFollowup,
   updateFollowup,
@@ -363,5 +366,136 @@ describe('department follow-ups: cross-branch scoping', () => {
     await expect(
       listFollowupsForMember(mockDb, leadInHome, branchDeptId, memberAId),
     ).resolves.toBeDefined();
+  });
+});
+
+// ── concerns ──────────────────────────────────────────────
+//
+// Until this PR the two concern flags were written to the row and dispatched
+// nothing: the inbox was pull-only, so a safeguarding concern reached nobody
+// until somebody chose to open the tab.
+
+describe('createFollowup — raising a concern', () => {
+  function lastConcernCall() {
+    const calls = vi.mocked(dispatchConcernsRaised).mock.calls;
+    return calls[calls.length - 1]?.[1];
+  }
+
+  it('announces a safeguarding concern with the department branch', async () => {
+    setupSelectSequence([sampleBd], [{ id: 'dm-1' }]);
+    setupInsert([
+      { id: followupId, memberId: memberAId, welfareConcern: false, safeguardingConcern: true },
+    ]);
+    await createFollowup(mockDb, adminAuth, branchDeptId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+      safeguardingConcern: true,
+    });
+    // The subject's branch, taken from the department, not the caller's.
+    expect(lastConcernCall()).toEqual({
+      branchId,
+      followupId,
+      welfare: false,
+      safeguarding: true,
+    });
+  });
+
+  it('announces a welfare concern', async () => {
+    setupSelectSequence([sampleBd], [{ id: 'dm-1' }]);
+    setupInsert([
+      { id: followupId, memberId: memberAId, welfareConcern: true, safeguardingConcern: false },
+    ]);
+    await createFollowup(mockDb, adminAuth, branchDeptId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+      welfareConcern: true,
+    });
+    expect(lastConcernCall()).toMatchObject({ welfare: true, safeguarding: false });
+  });
+
+  it('announces nothing for an ordinary follow-up', async () => {
+    setupSelectSequence([sampleBd], [{ id: 'dm-1' }]);
+    setupInsert([
+      { id: followupId, memberId: memberAId, welfareConcern: false, safeguardingConcern: false },
+    ]);
+    await createFollowup(mockDb, adminAuth, branchDeptId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+    });
+    expect(lastConcernCall()).toMatchObject({ welfare: false, safeguarding: false });
+  });
+});
+
+describe('updateFollowup — the fields that were silently dropped', () => {
+  function patchSent() {
+    const setFn = vi.mocked(mockDb.update).mock.results[0]!.value as Record<
+      string,
+      ReturnType<typeof vi.fn>
+    >;
+    return setFn['set']!.mock.calls[0]![0] as Record<string, unknown>;
+  }
+
+  it('writes the concern flags', async () => {
+    setupSelectSequence(
+      [sampleBd],
+      [{ id: followupId, branchDepartmentId: branchDeptId, recordedById: leaderAuth.memberId, welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: false, safeguardingConcern: true }]);
+    await updateFollowup(mockDb, adminAuth, branchDeptId, followupId, {
+      safeguardingConcern: true,
+    });
+    // The patch stopped at assignedToId, so ticking "safeguarding concern" on
+    // an edit returned 200 and changed nothing at all.
+    expect(patchSent()['safeguardingConcern']).toBe(true);
+  });
+
+  it('writes the rest of the 0046 visit-shape fields too', async () => {
+    setupSelectSequence(
+      [sampleBd],
+      [{ id: followupId, branchDepartmentId: branchDeptId, recordedById: leaderAuth.memberId, welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: false, safeguardingConcern: false }]);
+    await updateFollowup(mockDb, adminAuth, branchDeptId, followupId, {
+      type: 'visit',
+      visitOutcome: 'present',
+      contactReached: true,
+      companionMemberIds: [memberBId],
+    });
+    // Same defect, same line. The Zod schema accepts all twelve.
+    expect(patchSent()).toMatchObject({
+      type: 'visit',
+      visitOutcome: 'present',
+      contactReached: true,
+      companionMemberIds: [memberBId],
+    });
+  });
+
+  it('announces a concern raised on an edit', async () => {
+    setupSelectSequence(
+      [sampleBd],
+      [{ id: followupId, branchDepartmentId: branchDeptId, recordedById: leaderAuth.memberId, welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: false, safeguardingConcern: true }]);
+    await updateFollowup(mockDb, adminAuth, branchDeptId, followupId, {
+      safeguardingConcern: true,
+    });
+    expect(vi.mocked(dispatchConcernsRaised).mock.calls[0]![1]).toMatchObject({
+      safeguarding: true,
+    });
+  });
+
+  it('does not re-announce a concern that was already set', async () => {
+    setupSelectSequence(
+      [sampleBd],
+      [{ id: followupId, branchDepartmentId: branchDeptId, recordedById: leaderAuth.memberId, welfareConcern: false, safeguardingConcern: true }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: false, safeguardingConcern: true }]);
+    await updateFollowup(mockDb, adminAuth, branchDeptId, followupId, { notes: 'typo fixed' });
+    // Editing the notes on a flagged row must not fire again, or the inbox
+    // trains its readers to ignore the alert.
+    expect(vi.mocked(dispatchConcernsRaised).mock.calls[0]![1]).toMatchObject({
+      welfare: false,
+      safeguarding: false,
+    });
   });
 });

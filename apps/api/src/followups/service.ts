@@ -12,6 +12,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { AuthContext } from '@kairos/types';
 import { NotFoundError, ForbiddenError } from '@kairos/utils';
 import { authHasCapability } from '../lib/grants';
+import { dispatchConcernsRaised } from '../notifications/concerns';
 import type { CreateBranchFollowupInput, FollowupQueueQuery } from './schemas';
 
 /**
@@ -97,6 +98,17 @@ export async function createBranchFollowup(
       nextFollowUpDate: input.nextFollowUpDate ?? null,
     })
     .returning();
+
+  // Awaited, not floated: CF Workers cancel un-awaited promises the moment the
+  // response returns, so a .catch(...) tail never runs and nobody is told.
+  // dispatchConcernsRaised swallows its own errors, so this cannot fail the
+  // write that has already happened.
+  await dispatchConcernsRaised(db, {
+    branchId: subject.homeBranchId,
+    followupId: created!.id,
+    welfare: created!.welfareConcern,
+    safeguarding: created!.safeguardingConcern,
+  });
 
   return created!;
 }

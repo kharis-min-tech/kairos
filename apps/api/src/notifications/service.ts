@@ -10,6 +10,7 @@ import {
   NOTIFICATION_DEFAULT_CADENCE,
   NotificationCategory,
   NotificationCadence,
+  isAlwaysOnCategory,
   type NotificationEventType,
 } from '@kairos/types';
 import { logger, sendNotificationEmail } from '@kairos/utils';
@@ -57,7 +58,9 @@ async function loadPreferences(
 
   for (const memberId of memberIds) {
     const row = stored.get(memberId);
-    if (category === NotificationCategory.Security) {
+    // A stored row for a locked category is ignored rather than honoured. It
+    // can exist: rows written before a category became locked stay behind.
+    if (isAlwaysOnCategory(category)) {
       out.set(memberId, { category, enabled: true, cadence: 'immediate' });
       continue;
     }
@@ -232,7 +235,7 @@ export async function listEffectivePreferences(
   const out: EffectivePreference[] = [];
   for (const category of Object.values(NotificationCategory)) {
     const row = storedMap.get(category);
-    if (category === NotificationCategory.Security) {
+    if (isAlwaysOnCategory(category)) {
       out.push({ category, enabled: true, cadence: 'immediate' });
       continue;
     }
@@ -250,7 +253,12 @@ export async function upsertPreference(
   memberId: string,
   patch: { category: NotificationCategory; enabled: boolean; cadence: NotificationCadence },
 ): Promise<EffectivePreference> {
-  if (patch.category === NotificationCategory.Security) {
+  // Refused at the API, not only in the UI. The settings page disables the
+  // control for a locked category, but the browser is a guardrail and not a
+  // perimeter: a direct PUT reached this function and stored a row that the
+  // dispatcher then ignored, so the member was told they had switched
+  // safeguarding alerts off and had not.
+  if (isAlwaysOnCategory(patch.category)) {
     return { category: patch.category, enabled: true, cadence: 'immediate' };
   }
 

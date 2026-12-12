@@ -150,3 +150,35 @@ export async function resolveSafeguardingLeads(db: Database, branchId: string): 
     );
   return Array.from(new Set(rows.map((r) => r.memberId)));
 }
+
+/**
+ * The church's Safeguarding Head. Church-scoped, so **no branch argument**.
+ *
+ * That missing parameter is the whole point: `SafeguardingHead` is one of the
+ * three church-scoped roles, and a church grant names the charity rather than
+ * a branch. Its `member_roles.branch_id` holds the grantee's home branch and
+ * is only a query handle, never the grant's reach, so filtering this on a
+ * branch would return the Head for their own branch and nobody for any other
+ * one, which is the exact failure the RBAC sweep spent eight PRs removing.
+ *
+ * `scope_kind = 'church'` is asserted rather than assumed. A row for this role
+ * written with a branch scope is a malformed grant, and a malformed grant must
+ * not quietly become a recipient of special-category data.
+ *
+ * A list, and empty is a real state: not every church has appointed one.
+ */
+export async function resolveSafeguardingHead(db: Database): Promise<string[]> {
+  const rows = await db
+    .select({ memberId: memberRoles.memberId })
+    .from(memberRoles)
+    .innerJoin(roles, eq(memberRoles.roleId, roles.id))
+    .where(
+      and(
+        eq(memberRoles.isActive, true),
+        eq(memberRoles.scopeKind, 'church'),
+        eq(roles.isActive, true),
+        eq(roles.roleName, 'Safeguarding Head'),
+      ),
+    );
+  return Array.from(new Set(rows.map((r) => r.memberId)));
+}

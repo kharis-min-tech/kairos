@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
 import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 
+vi.mock('../notifications/concerns', () => ({ dispatchConcernsRaised: vi.fn() }));
+
 function createChain(result: unknown = []) {
   const chain: Record<string, unknown> = {};
   const methods = [
@@ -72,6 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+import { dispatchConcernsRaised } from '../notifications/concerns';
 import {
   createFellowshipFollowup,
   updateFellowshipFollowup,
@@ -388,5 +391,129 @@ describe('fellowship follow-ups: cross-branch scoping', () => {
     await expect(
       listFellowshipFollowups(mockDb, leaderInHome, fellowshipId, {}),
     ).resolves.toBeDefined();
+  });
+});
+
+// ── concerns ──────────────────────────────────────────────
+//
+// The fellowship twin of the department cases. Same two defects: the concern
+// flags dispatched nothing, and the update patch never wrote them.
+
+describe('createFellowshipFollowup — raising a concern', () => {
+  function lastConcernCall() {
+    const calls = vi.mocked(dispatchConcernsRaised).mock.calls;
+    return calls[calls.length - 1]?.[1];
+  }
+
+  it('announces a safeguarding concern with the fellowship branch', async () => {
+    setupSelectSequence([sampleFellowship], [{ id: 'fm-1' }]);
+    setupInsert([
+      { id: followupId, memberId: memberAId, welfareConcern: false, safeguardingConcern: true },
+    ]);
+    await createFellowshipFollowup(mockDb, adminAuth, fellowshipId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+      safeguardingConcern: true,
+    });
+    expect(lastConcernCall()).toEqual({
+      branchId,
+      followupId,
+      welfare: false,
+      safeguarding: true,
+    });
+  });
+
+  it('announces a welfare concern', async () => {
+    setupSelectSequence([sampleFellowship], [{ id: 'fm-1' }]);
+    setupInsert([
+      { id: followupId, memberId: memberAId, welfareConcern: true, safeguardingConcern: false },
+    ]);
+    await createFellowshipFollowup(mockDb, adminAuth, fellowshipId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+      welfareConcern: true,
+    });
+    expect(lastConcernCall()).toMatchObject({ welfare: true, safeguarding: false });
+  });
+
+  it('announces nothing for an ordinary follow-up', async () => {
+    setupSelectSequence([sampleFellowship], [{ id: 'fm-1' }]);
+    setupInsert([
+      { id: followupId, memberId: memberAId, welfareConcern: false, safeguardingConcern: false },
+    ]);
+    await createFellowshipFollowup(mockDb, adminAuth, fellowshipId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+    });
+    expect(lastConcernCall()).toMatchObject({ welfare: false, safeguarding: false });
+  });
+});
+
+describe('updateFellowshipFollowup — the fields that were silently dropped', () => {
+  function patchSent() {
+    const setFn = vi.mocked(mockDb.update).mock.results[0]!.value as Record<
+      string,
+      ReturnType<typeof vi.fn>
+    >;
+    return setFn['set']!.mock.calls[0]![0] as Record<string, unknown>;
+  }
+
+  it('writes the concern flags', async () => {
+    setupSelectSequence(
+      [sampleFellowship],
+      [{ id: followupId, fellowshipId, welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: true, safeguardingConcern: false }]);
+    await updateFellowshipFollowup(mockDb, adminAuth, fellowshipId, followupId, {
+      welfareConcern: true,
+    });
+    expect(patchSent()['welfareConcern']).toBe(true);
+  });
+
+  it('writes the rest of the 0046 visit-shape fields too', async () => {
+    setupSelectSequence(
+      [sampleFellowship],
+      [{ id: followupId, fellowshipId, welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: false, safeguardingConcern: false }]);
+    await updateFellowshipFollowup(mockDb, adminAuth, fellowshipId, followupId, {
+      type: 'visit',
+      visitKind: 'in_person',
+      interestLevel: 'interested',
+    });
+    expect(patchSent()).toMatchObject({
+      type: 'visit',
+      visitKind: 'in_person',
+      interestLevel: 'interested',
+    });
+  });
+
+  it('announces a concern raised on an edit', async () => {
+    setupSelectSequence(
+      [sampleFellowship],
+      [{ id: followupId, fellowshipId, welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: false, safeguardingConcern: true }]);
+    await updateFellowshipFollowup(mockDb, adminAuth, fellowshipId, followupId, {
+      safeguardingConcern: true,
+    });
+    expect(vi.mocked(dispatchConcernsRaised).mock.calls[0]![1]).toMatchObject({
+      safeguarding: true,
+    });
+  });
+
+  it('does not re-announce a concern that was already set', async () => {
+    setupSelectSequence(
+      [sampleFellowship],
+      [{ id: followupId, fellowshipId, welfareConcern: true, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: true, safeguardingConcern: false }]);
+    await updateFellowshipFollowup(mockDb, adminAuth, fellowshipId, followupId, {
+      notes: 'typo fixed',
+    });
+    expect(vi.mocked(dispatchConcernsRaised).mock.calls[0]![1]).toMatchObject({
+      welfare: false,
+      safeguarding: false,
+    });
   });
 });

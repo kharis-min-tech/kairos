@@ -68,6 +68,12 @@ import {
   digestRotaSwapRequested,
   digestUniformScheduleSet,
 } from './templates/rota';
+import {
+  renderWelfareConcernRaised,
+  renderSafeguardingConcernRaised,
+  digestWelfareConcernRaised,
+  digestSafeguardingConcernRaised,
+} from './templates/concerns';
 
 export interface RenderedEmail {
   subject: string;
@@ -215,5 +221,15 @@ export const TEMPLATE_REGISTRY: Record<string, TemplateEntry> = {
     category: NotificationCategory.Uniform,
     render: renderUniformScheduleSet,
     digestLine: digestUniformScheduleSet,
+  },
+  [NotificationEventType.ConcernsWelfareRaised]: {
+    category: NotificationCategory.Concerns,
+    render: renderWelfareConcernRaised,
+    digestLine: digestWelfareConcernRaised,
+  },
+  [NotificationEventType.ConcernsSafeguardingRaised]: {
+    category: NotificationCategory.Concerns,
+    render: renderSafeguardingConcernRaised,
+    digestLine: digestSafeguardingConcernRaised,
   },
 };
