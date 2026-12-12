@@ -99,3 +99,37 @@ describe('Community tab — People segment on the projected row', () => {
     expect(queryByText('ada@example.com')).toBeNull();
   });
 });
+
+/**
+ * The directory was capped at fifty with no load-more, so member fifty-one
+ * existed only to somebody who already knew enough of their name to search
+ * for them. The search is server-side, so paging and searching compose.
+ */
+describe('Community tab — the directory pages', () => {
+  it('asks for a page and says how many members there are', async () => {
+    mockMembersList.mockResolvedValue({
+      success: true,
+      data: {
+        data: [coreRow],
+        meta: { page: 1, limit: 50, total: 412, totalPages: 9 },
+      },
+    });
+    const { findByText } = renderScreen();
+
+    expect(await findByText('Showing 1 of 412 members')).toBeTruthy();
+    expect(mockMembersList).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, limit: 50, approvalStatus: 'approved' }),
+    );
+  });
+
+  it('offers no load-more when the whole directory fits', async () => {
+    mockMembersList.mockResolvedValue({
+      success: true,
+      data: { data: [coreRow], meta: { page: 1, limit: 50, total: 1, totalPages: 1 } },
+    });
+    const { findByText, queryByText } = renderScreen();
+
+    expect(await findByText('Ada Lovelace')).toBeTruthy();
+    expect(queryByText('Load more')).toBeNull();
+  });
+});

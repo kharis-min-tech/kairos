@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFlag } from '../lib/query-flags';
 
 const serviceScheduleItemSchema = z.object({
   day: z.string().min(1),
@@ -43,7 +44,7 @@ export const assignLeadershipSchema = z.object({
 });
 
 export const getLeadershipQuerySchema = z.object({
-  includeHistory: z.coerce.boolean().optional().default(false),
+  includeHistory: booleanFlag.optional().default(false),
 });
 
 /**

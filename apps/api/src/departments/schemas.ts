@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFlag } from '../lib/query-flags';
 
 export const createBranchDepartmentSchema = z.object({
   branchId: z.string().uuid(),
@@ -207,7 +208,7 @@ export const updateOutfitSchema = z.object({
 });
 
 export const listOutfitsQuerySchema = z.object({
-  includeInactive: z.coerce.boolean().optional(),
+  includeInactive: booleanFlag.optional(),
 });
 
 export const assignScheduleSchema = z.object({

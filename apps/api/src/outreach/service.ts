@@ -301,11 +301,6 @@ export async function listPrograms(
     conditions.push(eq(outreachPrograms.branchId, query.branchId));
   }
 
-  // Filters
-  if (query.isCompleted !== undefined) {
-    conditions.push(eq(outreachPrograms.isCompleted, query.isCompleted));
-  }
-
   if (query.coordinatorId) {
     conditions.push(eq(outreachPrograms.coordinatorId, query.coordinatorId));
   }
@@ -323,10 +318,28 @@ export async function listPrograms(
     conditions.push(ilike(outreachPrograms.programName, term));
   }
 
+  /**
+   * Two condition sets, because the page asks two questions.
+   *
+   * `visibleConditions` is the set of programmes this caller can see, after
+   * branch scope, search, coordinator and dates. The Active/Completed tally
+   * is counted over that.
+   *
+   * `conditions` adds `isCompleted` and scopes the page and its total. The
+   * tally must not honour `isCompleted`: it narrows the one dimension the
+   * tally reports, so the tab you are not looking at would always read zero,
+   * which is the exact number a tab count exists to contradict.
+   */
+  const visibleConditions = [...conditions];
+  if (query.isCompleted !== undefined) {
+    conditions.push(eq(outreachPrograms.isCompleted, query.isCompleted));
+  }
+
   const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const visibleWhere = visibleConditions.length > 0 ? and(...visibleConditions) : undefined;
   const offset = (query.page - 1) * query.limit;
 
-  const [rows, [total]] = await Promise.all([
+  const [rows, [total], statusRows] = await Promise.all([
     db
       .select({
         id: outreachPrograms.id,
@@ -359,7 +372,20 @@ export async function listPrograms(
       .select({ count: count() })
       .from(outreachPrograms)
       .where(where),
+    db
+      .select({ isCompleted: outreachPrograms.isCompleted, value: count() })
+      .from(outreachPrograms)
+      .where(visibleWhere)
+      .groupBy(outreachPrograms.isCompleted),
   ]);
+
+  // Both sides present and zeroed first: a tab reading nothing because it
+  // holds no programmes is indistinguishable from the tally having failed.
+  const summary = { active: 0, completed: 0 };
+  for (const row of statusRows as Array<{ isCompleted: boolean | null; value: number }>) {
+    if (row.isCompleted) summary.completed = Number(row.value);
+    else summary.active = Number(row.value);
+  }
 
   // Fetch creator names for programs that have a createdBy value
   const creatorIds = [...new Set(rows.filter(r => r.createdBy).map(r => r.createdBy!))];
@@ -491,6 +517,7 @@ export async function listPrograms(
       total: total!.count,
       totalPages: Math.ceil(total!.count / query.limit),
     },
+    summary,
   };
 }
 

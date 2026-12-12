@@ -28,3 +28,18 @@ export function usePagination(limit: number = WEB_PAGE_SIZE): UsePaginationResul
   const reset = useCallback(() => setPage(1), []);
   return { page, limit, setPage, reset };
 }
+
+/**
+ * Page count from a total and a page size.
+ *
+ * Most list endpoints return `meta.totalPages` and need none of this. A few
+ * older ones return `{ items, total, page, limit }` instead, so the screens
+ * reading those had no page count to render controls from, which is part of
+ * why several of them shipped with no controls at all.
+ *
+ * Returns 1 for an empty list rather than 0, because "Page 1 of 0" is not a
+ * thing and the controls hide themselves at a single page anyway.
+ */
+export function totalPagesFor(total: number, limit: number): number {
+  return Math.max(1, Math.ceil(total / Math.max(limit, 1)));
+}

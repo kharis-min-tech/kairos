@@ -33,6 +33,7 @@ import {
   hashPassword,
   randomTokenHex,
   logger,
+  paginatedResponse,
 } from '@kairos/utils';
 import { importMemberRowSchema } from './schemas';
 
@@ -1714,7 +1715,7 @@ export async function upsertHealthRecord(
 export async function listUnguardedMinors(
   db: Database,
   auth: AuthContext,
-  query: { branchId?: string },
+  query: { branchId?: string; page: number; limit: number },
 ) {
   const branchId = query.branchId ?? auth.branchId;
 
@@ -1774,9 +1775,35 @@ export async function listUnguardedMinors(
         sql`NOT ${hasLiveGuardian}`,
       ),
     )
-    .orderBy(members.lastName, members.firstName);
+    .orderBy(members.lastName, members.firstName)
+    .limit(query.limit)
+    .offset((query.page - 1) * query.limit);
 
-  return rows.map((r) => ({
+  /**
+   * Counted over the same condition, with no window.
+   *
+   * The queue is branch-scoped and should be worked down, but nothing makes
+   * a branch work it, so it accumulates. It used to be returned whole and
+   * the screen rendered every row without a total anywhere, which means a
+   * Safeguarding Lead reading fifty children had no way to tell whether
+   * fifty was all of them. The count is what makes the page honest.
+   */
+  const [total] = await db
+    .select({ value: count() })
+    .from(members)
+    .where(
+      and(
+        eq(members.homeBranchId, branchId),
+        eq(members.isActive, true),
+        or(
+          eq(members.memberType, 'child'),
+          sql`${members.dateOfBirth} > (CURRENT_DATE - INTERVAL '${sql.raw(String(MINOR_AGE_THRESHOLD))} years')`,
+        ),
+        sql`NOT ${hasLiveGuardian}`,
+      ),
+    );
+
+  const data = rows.map((r) => ({
     id: r.id,
     firstName: r.firstName,
     lastName: r.lastName,
@@ -1787,6 +1814,8 @@ export async function listUnguardedMinors(
       | 'inactive',
     guardianNames: r.guardianNames,
   }));
+
+  return paginatedResponse(data, total?.value ?? 0, query.page, query.limit);
 }
 
 // ── Dormant minor review (#4 Phase B) ─────────────────────
@@ -1808,7 +1837,7 @@ const MINOR_REVIEW_RECHECK_DAYS = 90; // re-prompt after this many days
 export async function listDormantMinors(
   db: Database,
   auth: AuthContext,
-  query: { branchId?: string },
+  query: { branchId?: string; page: number; limit: number },
 ) {
   const branchId = query.branchId ?? auth.branchId;
 
@@ -1846,9 +1875,30 @@ export async function listDormantMinors(
         ),
       ),
     )
-    .orderBy(members.createdAt);
+    .orderBy(members.createdAt)
+    .limit(query.limit)
+    .offset((query.page - 1) * query.limit);
 
-  return (rows as Array<{
+  // Counted over the same condition with no window, for the same reason as
+  // the unguarded queue above: a review list with no total cannot tell a
+  // Safeguarding Lead whether they have seen every child on it.
+  const [total] = await db
+    .select({ value: count() })
+    .from(members)
+    .where(
+      and(
+        eq(members.homeBranchId, branchId),
+        eq(members.isActive, true),
+        eq(members.memberType, 'child'),
+        sql`${members.createdAt} < NOW() - INTERVAL '${sql.raw(String(DORMANT_MINOR_DAYS))} days'`,
+        or(
+          sql`${members.safeguardingReviewedAt} IS NULL`,
+          sql`${members.safeguardingReviewedAt} < NOW() - INTERVAL '${sql.raw(String(MINOR_REVIEW_RECHECK_DAYS))} days'`,
+        ),
+      ),
+    );
+
+  const data = (rows as Array<{
     id: string;
     firstName: string;
     lastName: string;
@@ -1873,6 +1923,8 @@ export async function listDormantMinors(
     lastReviewerName:
       r.reviewerFirstName ? `${r.reviewerFirstName} ${r.reviewerLastName ?? ''}`.trim() : null,
   }));
+
+  return paginatedResponse(data, total?.value ?? 0, query.page, query.limit);
 }
 
 /**

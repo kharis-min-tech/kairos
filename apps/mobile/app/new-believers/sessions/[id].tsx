@@ -56,15 +56,25 @@ export default function NewBelieverSessionDetail() {
     queryFn: async () => (await api.newBelievers.sessions.get(id)).data ?? null,
   });
 
+  /**
+   * The stage goes to the server.
+   *
+   * This asked for every enrollment in the branch and then kept the ones at
+   * this session's stage, so the 500 covered six stages at once and a branch
+   * with 500 enrollments could be missing people from THIS session's roster
+   * with nothing on screen saying so. Filtering server-side spends the whole
+   * limit on the one stage that is being marked.
+   */
   const enrolled = useQuery({
     queryKey: ['new-believers', 'enrollments', 'for-session', session.data?.branchId, session.data?.sessionStage],
-    enabled: !!session.data?.branchId,
+    enabled: !!session.data?.branchId && !!session.data?.sessionStage,
     queryFn: async () => {
       const res = await api.newBelievers.enrollments.list({
         branchId: session.data!.branchId,
+        stage: session.data!.sessionStage,
         limit: 500,
       });
-      return res.data?.data ?? [];
+      return res.data ?? null;
     },
   });
 
@@ -81,8 +91,12 @@ export default function NewBelieverSessionDetail() {
     const attendanceByEnrollment = new Map(
       (attendance.data ?? []).map((a) => [a.enrollmentId, a] as const),
     );
-    return enrolled.data
-      .filter((e: NewBelieverEnrollmentWithMember) => e.stage === session.data!.sessionStage && e.isActive)
+    // The stage filter now runs on the server, so only `isActive` is left
+    // here. Keeping it: a list endpoint's default is active rows, but this
+    // roster records attendance, and marking somebody who has left the
+    // pipeline is a worse error than showing one row too few.
+    return enrolled.data.data
+      .filter((e: NewBelieverEnrollmentWithMember) => e.isActive)
       .map((e) => {
         const existing = attendanceByEnrollment.get(e.id);
         const status: Status = existing ? (existing.attended ? 'present' : 'absent') : null;
@@ -198,8 +212,16 @@ export default function NewBelieverSessionDetail() {
             <View style={styles.sectionBlock}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Attendance</Text>
+                {/*
+                  * Both numbers when the page is short of the stage, because
+                  * this line used to report the loaded count as the stage's
+                  * total and there was no way to tell the difference.
+                  */}
                 <Text style={styles.sectionMeta}>
-                  {roster.length} enrolled at this stage · tap to cycle
+                  {enrolled.data && enrolled.data.total > roster.length
+                    ? `${roster.length} of ${enrolled.data.total} enrolled at this stage`
+                    : `${roster.length} enrolled at this stage`}{' '}
+                  · tap to cycle
                 </Text>
               </View>
 

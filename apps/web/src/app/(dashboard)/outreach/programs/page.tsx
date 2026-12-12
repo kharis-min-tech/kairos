@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useOutreachStore } from '@/stores/outreach-store';
 import { useApi } from '@/hooks/useApi';
 import { useCapabilities } from '@/hooks/use-capabilities';
-import { Button, Input, Badge, Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@kairos/ui';
+import { Button, Input, Badge, Pagination, Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@kairos/ui';
 import { Plus, Search, UserPlus, CheckCircle2, Users } from 'lucide-react';
 import { useAuthStore } from '@/lib/auth-store';
 import { useToast } from '@/hooks/use-toast';
@@ -23,6 +23,7 @@ export default function OutreachProgramsPage() {
     programs,
     filters,
     pagination,
+    summary,
     loading,
     error,
     fetchPrograms,
@@ -39,17 +40,23 @@ export default function OutreachProgramsPage() {
   // evangelism goes out on it too, so there is nobody to exclude.
   const canRegister = true;
 
-  // Initialize - fetch programs with proper branch isolation
+  /**
+   * Seed the tab's filter before anything is fetched.
+   *
+   * There were two effects here: one firing a bare `fetchPrograms` on mount
+   * and one firing on every filter or page change, so the first load always
+   * made two requests. With the tab server-side the bare one is also wrong —
+   * it asks for both tabs' programmes and the page labels them Active — so it
+   * is replaced by seeding the filter and letting the fetch below run once.
+   */
   useEffect(() => {
-    if (api) {
-      // Don't set any filters - let backend handle branch isolation
-      fetchPrograms(api);
-    }
-  }, [api]);
+    setFilters({ isCompleted: false });
+  }, [setFilters]);
 
-  // Fetch programs when filters or page changes
+  // Fetch programs when filters or page changes. Waits for the seed above:
+  // until the tab's filter is set there is no request worth making.
   useEffect(() => {
-    if (api) {
+    if (api && filters.isCompleted !== undefined) {
       fetchPrograms(api);
     }
   }, [api, filters, pagination.page]);
@@ -70,9 +77,21 @@ export default function OutreachProgramsPage() {
     setFilters({ search: value });
   };
 
+  /**
+   * The tab is a server filter now, not a client one.
+   *
+   * It used to fetch one page of twenty and `.filter()` it into two tabs, so
+   * the Past tab showed whichever completed programmes happened to land in
+   * the first twenty by date and claimed that was all of them. `setFilters`
+   * resets the page in the store, so there is no separate `setPage(1)`.
+   *
+   * This could not be done until the server's `isCompleted` filter worked:
+   * `z.coerce.boolean()` read the string 'false' as `true`, so asking for the
+   * active programmes returned the completed ones.
+   */
   const handleTabChange = (tab: ProgramTab) => {
     setActiveTab(tab);
-    setPage(1); // Reset to first page when changing tabs
+    setFilters({ isCompleted: tab === 'completed' });
   };
 
   const handleCreateProgram = () => {
@@ -116,18 +135,14 @@ export default function OutreachProgramsPage() {
     }
   };
 
-  // Apply client-side filtering to ensure correct programs show in each tab
-  const filteredPrograms = programs.filter((program) => {
-    if (activeTab === 'active') {
-      return program.isCompleted === false;
-    } else {
-      return program.isCompleted === true;
-    }
-  });
+  // The server has already filtered to the active tab, so the page is the
+  // list. The client-side pass that used to be here is gone with the reason
+  // on `handleTabChange`.
+  const filteredPrograms = programs;
 
-  // Count programs for each tab from ALL programs (not just filtered)
-  const activeCount = programs.filter((p) => p.isCompleted === false).length;
-  const completedCount = programs.filter((p) => p.isCompleted === true).length;
+  // Across everything visible, from the server, not a count of this page.
+  const activeCount = summary.active;
+  const completedCount = summary.completed;
 
   return (
     <div className="container mx-auto py-6 space-y-6">
@@ -344,27 +359,16 @@ export default function OutreachProgramsPage() {
         </Table>
       </div>
 
-      {pagination.totalPages > 1 && (
-        <div className="flex justify-center gap-2">
-          <Button
-            variant="outline"
-            disabled={pagination.page === 1}
-            onClick={() => setPage(pagination.page - 1)}
-          >
-            Previous
-          </Button>
-          <span className="flex items-center px-4">
-            Page {pagination.page} of {pagination.totalPages}
-          </span>
-          <Button
-            variant="outline"
-            disabled={pagination.page === pagination.totalPages}
-            onClick={() => setPage(pagination.page + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      )}
+      <Pagination
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        total={pagination.total}
+        limit={pagination.limit}
+        shown={filteredPrograms.length}
+        onPageChange={setPage}
+        noun={activeTab === 'completed' ? 'past programmes' : 'active programmes'}
+        disabled={loading}
+      />
     </div>
   );
 }

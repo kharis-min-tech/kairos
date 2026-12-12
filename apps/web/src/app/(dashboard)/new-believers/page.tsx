@@ -21,6 +21,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Pagination,
   Textarea,
 } from '@kairos/ui';
 import {
@@ -35,6 +36,7 @@ import { useCapabilities } from '@/hooks/use-capabilities';
 import { useMembers } from '@/hooks/use-members';
 import type { NewBelieverStageValue, EnrollmentListParams, UpdateEnrollmentRequest } from '@kairos/types';
 
+import { usePagination } from '@/hooks/use-pagination';
 import { STAGES, SESSION_STAGE_VALUES, MAX_BULK_SELECT } from './_components/stage-config';
 import type { EnrollmentCardData } from './_components/types';
 import { PipelineToolbar, type EnrollmentSortOption } from './_components/pipeline-toolbar';
@@ -90,9 +92,18 @@ function NewBelieversContent() {
   // Track the undo toast so a fresh drop dismisses the stale one
   const undoToastRef = useRef<string | number | null>(null);
 
+  /**
+   * 200 rather than the house 50. This is a drag-and-drop board worked a
+   * column at a time, so a smaller page means more trips through the same
+   * pipeline for no gain. The number is a page size now rather than a cap:
+   * before this it was the ceiling, and enrollment 201 could not be reached
+   * from the board at all.
+   */
+  const paging = usePagination(200);
+
   const fetchParams: EnrollmentListParams = {
-    page: 1,
-    limit: 200,
+    page: paging.page,
+    limit: paging.limit,
     branchId: activeRole === 'admin' ? undefined : user?.homeBranchId,
     stage: filterStage || undefined,
     sortBy,
@@ -113,6 +124,8 @@ function NewBelieversContent() {
     [result?.data],
   );
   const alerts = alertsResult?.data ?? [];
+  /** The whole pipeline's stage counts, so the board's headers can say both. */
+  const stageTotals = result?.summary?.byStage;
   const myEnrollment = isPersonalMode
     ? enrollments.find((e) => e.memberId === user?.id)
     : null;
@@ -515,7 +528,14 @@ function NewBelieversContent() {
           <p className="text-xs text-muted-foreground">No progress in 7+ days</p>
         </div>
         <div className="rounded-lg border bg-card px-4 py-2.5">
-          <p className="text-2xl font-bold text-[#f8b537]">{byStage['integrated']?.length ?? 0}</p>
+          {/*
+            * The pipeline's figure, from the server tally. This read
+            * `byStage['integrated'].length` — the loaded page, after the
+            * client-side search box had narrowed it — and sat immediately
+            * beside an "Active" tile showing the real total, so the two
+            * disagreed by however much the page was short.
+            */}
+          <p className="text-2xl font-bold text-[#f8b537]">{stageTotals?.['integrated'] ?? 0}</p>
           <p className="text-xs text-muted-foreground">Joined a Department</p>
         </div>
       </div>
@@ -524,11 +544,18 @@ function NewBelieversContent() {
         search={search}
         onSearchChange={setSearch}
         filterStage={filterStage}
-        onFilterStageChange={setFilterStage}
+        onFilterStageChange={(stage) => {
+          setFilterStage(stage);
+          paging.reset();
+        }}
         sortBy={sortBy}
-        onSortChange={setSortBy}
-        countsByStage={countsByStage}
-        totalCount={displayedEnrollments.length}
+        onSortChange={(next) => {
+          setSortBy(next);
+          paging.reset();
+        }}
+        countsByStage={stageTotals ?? countsByStage}
+        totalCount={result?.total ?? 0}
+        visibleCount={displayedEnrollments.length}
         canBulkSelect={canEdit}
         hasSelection={selectedIds.size > 0}
         onSelectAllVisible={selectAllVisible}
@@ -595,6 +622,7 @@ function NewBelieversContent() {
                 key={s.value}
                 stage={s}
                 enrollments={byStage[s.value] ?? []}
+                stageTotal={stageTotals?.[s.value]}
                 canDrag={canEdit && s.value !== 'integrated' && selectedIds.size === 0}
                 canSelect={canEdit && s.value !== 'integrated'}
                 selectedIds={selectedIds}
@@ -611,6 +639,17 @@ function NewBelieversContent() {
           </DragOverlay>
         </DndContext>
       )}
+
+      <Pagination
+        page={result?.page ?? 1}
+        totalPages={result?.totalPages ?? 1}
+        total={result?.total ?? 0}
+        limit={result?.limit ?? paging.limit}
+        shown={enrollments.length}
+        onPageChange={paging.setPage}
+        noun="enrollments"
+        disabled={isLoading}
+      />
 
       <Dialog
         open={!!pendingStageMove}

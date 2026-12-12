@@ -410,9 +410,15 @@ const mockUnguardedMinor = {
   guardianName: null,
 };
 
+/** The endpoint pages now, so the hook returns the envelope, not a bare array. */
+const unguardedPage = {
+  data: [mockUnguardedMinor],
+  meta: { page: 1, limit: 50, total: 1, totalPages: 1 },
+};
+
 describe('useUnguardedMinors', () => {
   it('uses query key ["members", "unguarded-minors", null] and returns res.data', async () => {
-    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: [mockUnguardedMinor] } as never);
+    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: unguardedPage } as never);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) =>
@@ -421,13 +427,37 @@ describe('useUnguardedMinors', () => {
     const { result } = renderHook(() => useUnguardedMinors(), { wrapper });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(api.members.listUnguardedMinors).toHaveBeenCalledWith(undefined);
-    expect(result.current.data).toEqual([mockUnguardedMinor]);
-    expect(qc.getQueryData(['members', 'unguarded-minors', null])).toEqual([mockUnguardedMinor]);
+    // No branch and no page: both are optional, and the server defaults the
+    // page. The call is made with an empty object rather than `undefined`
+    // now that the branch and the page are spread in separately.
+    expect(api.members.listUnguardedMinors).toHaveBeenCalledWith({});
+    expect(result.current.data).toEqual(unguardedPage);
+    expect(qc.getQueryData(['members', 'unguarded-minors', null, null])).toEqual(unguardedPage);
+  });
+
+  it('passes the page through and keys on it, so page 2 is not served page 1', async () => {
+    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: unguardedPage } as never);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+
+    const { result } = renderHook(() => useUnguardedMinors(undefined, { page: 2, limit: 50 }), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.members.listUnguardedMinors).toHaveBeenCalledWith({ page: 2, limit: 50 });
+    // The page is part of the key. Without it page 2 would be served the
+    // cached page 1 and the Next button would change nothing.
+    expect(qc.getQueryData(['members', 'unguarded-minors', null, { page: 2, limit: 50 }])).toEqual(
+      unguardedPage,
+    );
   });
 
   it('keys by branchId and passes it through to the api', async () => {
-    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: [] } as never);
+    const empty = { data: [], meta: { page: 1, limit: 50, total: 0, totalPages: 1 } };
+    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: empty } as never);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) =>
@@ -437,7 +467,7 @@ describe('useUnguardedMinors', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(api.members.listUnguardedMinors).toHaveBeenCalledWith({ branchId: 'branch-9' });
-    expect(qc.getQueryData(['members', 'unguarded-minors', 'branch-9'])).toEqual([]);
+    expect(qc.getQueryData(['members', 'unguarded-minors', 'branch-9', null])).toEqual(empty);
   });
 
   it('exposes the error (e.g. 403) instead of swallowing it', async () => {

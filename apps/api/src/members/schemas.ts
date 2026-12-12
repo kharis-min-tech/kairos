@@ -141,8 +141,19 @@ export const listMembersQuerySchema = z.object({
   memberType: z.enum(['member', 'attendee']).optional(),
 });
 
+/**
+ * Both safeguarding queues: the minors with no active guardian, and the
+ * dormant child shells awaiting a review decision.
+ *
+ * Paged at the house 50. Neither list was bounded, and both grow with every
+ * child added and never worked, so a branch that has not touched the queue
+ * rendered all of it. The page matters less than the total it comes with: the
+ * screens showed every row and said nothing about how many there were.
+ */
 export const unguardedMinorsQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 // Task #4 Phase B: SG Lead decision on a dormant minor.

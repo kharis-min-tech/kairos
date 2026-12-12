@@ -8,6 +8,7 @@ import type {
   MemberType,
   ServiceType,
   ServiceAttendanceStatus,
+  NewBelieverStageValue,
 } from './enums';
 import type {
   Member,
@@ -16,6 +17,7 @@ import type {
   FormSubmission,
   FormSubmissionPayload,
   RotaInstanceWithSummary,
+  NewBelieverEnrollmentWithMember,
 } from './entities';
 
 // ── Auth ───────────────────────────────────────────────────
@@ -492,6 +494,16 @@ export interface DormantMinor {
   lastReviewerName: string | null;
 }
 
+/** Branch and page for either safeguarding queue. */
+export interface MinorsQueueParams {
+  branchId?: string;
+  page?: number;
+  limit?: number;
+}
+
+export type UnguardedMinorListResponse = PaginatedResponse<UnguardedMinor>;
+export type DormantMinorListResponse = PaginatedResponse<DormantMinor>;
+
 export interface ReviewMinorRequest {
   decision: 'active' | 'archived';
 }
@@ -879,6 +891,24 @@ export interface UpdateEnrollmentRequest {
   sessionCompletedAt?: Record<string, string> | null;
   sessionFeedback?: Record<string, string> | null;
   joinedDepartmentId?: string | null;
+}
+
+/**
+ * The pipeline board's page, plus the stage tally it draws its six column
+ * headers and its "Joined a Department" tile from.
+ *
+ * `summary.byStage` counts the whole pipeline the caller is looking at: the
+ * same branch, teacher, mentor, staleness and persona scope as the page, but
+ * deliberately NOT the `stage` filter, which narrows the one dimension the
+ * tally reports. Every stage is present, zeroed when empty.
+ */
+export interface NewBelieverEnrollmentListResponse {
+  data: NewBelieverEnrollmentWithMember[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: { byStage: Record<NewBelieverStageValue, number> };
 }
 
 export interface EnrollmentListParams {

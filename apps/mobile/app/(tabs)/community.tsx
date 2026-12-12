@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
 import { Search, ChevronRight } from 'lucide-react-native';
 import {
   Avatar,
@@ -23,7 +22,14 @@ import {
   type ThemeColors,
   useColors,
 } from '@kairos/ui-native';
+import type {
+  BranchDepartmentWithDetails,
+  FellowshipWithBranch,
+  MemberWithBranchProtected,
+} from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 
 type Segment = 'people' | 'fellowships' | 'departments';
 
@@ -95,22 +101,32 @@ function PeopleList({ search }: { search: string }) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const query = useQuery({
+  /**
+   * The church directory. Capped at fifty with no load-more, so member
+   * fifty-one existed only to someone who already knew enough of their name
+   * to search for them. The search is server-side, so paging and searching
+   * compose: narrow it or walk it.
+   */
+  const query = usePagedQuery<MemberWithBranchProtected>({
     queryKey: ['members', 'community', search],
-    queryFn: async () => {
-      const res = await api.members.list({
-        limit: 50,
+    fetchPage: (page, limit) =>
+      api.members.list({
+        page,
+        limit,
         search: search.trim() || undefined,
         approvalStatus: 'approved',
-      });
-      return res.data?.data ?? [];
-    },
+      }),
   });
 
   return (
     <FlatList
-      data={query.data ?? []}
+      data={query.rows}
       keyExtractor={(m) => m.id}
+      ListFooterComponent={<ListFooter query={query} noun="members" />}
+      onEndReached={() => {
+        if (query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
+      }}
+      onEndReachedThreshold={0.4}
       contentContainerStyle={styles.listContent}
       refreshControl={
         <RefreshControl
@@ -158,15 +174,19 @@ function FellowshipsList({ search }: { search: string }) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const query = useQuery({
+  const query = usePagedQuery<FellowshipWithBranch>({
     queryKey: ['fellowships', 'community'],
-    queryFn: async () => {
-      const res = await api.fellowships.list({ limit: 50 });
-      return res.data?.data ?? [];
-    },
+    fetchPage: (page, limit) => api.fellowships.list({ page, limit }),
   });
 
-  const filtered = (query.data ?? []).filter((f) =>
+  /*
+   * The search is still client-side, because the fellowships endpoint has no
+   * `search` parameter. That used to mean a fellowship past the first fifty
+   * could not be found at all; with the load-more below it can be reached,
+   * and the footer says how many are not loaded yet. Moving this search to
+   * the server is the proper fix and is its own change.
+   */
+  const filtered = query.rows.filter((f) =>
     search ? f.fellowshipName.toLowerCase().includes(search.toLowerCase()) : true,
   );
 
@@ -174,6 +194,11 @@ function FellowshipsList({ search }: { search: string }) {
     <FlatList
       data={filtered}
       keyExtractor={(f) => f.id}
+      ListFooterComponent={<ListFooter query={query} noun="fellowships" />}
+      onEndReached={() => {
+        if (query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
+      }}
+      onEndReachedThreshold={0.4}
       contentContainerStyle={styles.listContent}
       refreshControl={
         <RefreshControl
@@ -214,15 +239,13 @@ function DepartmentsList({ search }: { search: string }) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const query = useQuery({
+  const query = usePagedQuery<BranchDepartmentWithDetails>({
     queryKey: ['departments', 'community'],
-    queryFn: async () => {
-      const res = await api.departments.list({ limit: 50 });
-      return res.data?.data ?? [];
-    },
+    fetchPage: (page, limit) => api.departments.list({ page, limit }),
   });
 
-  const filtered = (query.data ?? []).filter((d) =>
+  // Client-side for the same reason as the fellowships tab above.
+  const filtered = query.rows.filter((d) =>
     search
       ? d.departmentName.toLowerCase().includes(search.toLowerCase())
       : true,
@@ -232,6 +255,11 @@ function DepartmentsList({ search }: { search: string }) {
     <FlatList
       data={filtered}
       keyExtractor={(d) => d.id}
+      ListFooterComponent={<ListFooter query={query} noun="departments" />}
+      onEndReached={() => {
+        if (query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
+      }}
+      onEndReachedThreshold={0.4}
       contentContainerStyle={styles.listContent}
       refreshControl={
         <RefreshControl

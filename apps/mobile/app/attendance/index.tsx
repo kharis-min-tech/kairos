@@ -10,7 +10,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
 import {
   DateFilterCalendar,
   useDateFilter,
@@ -30,6 +29,8 @@ import {
 import { formatShortDate } from '@kairos/core';
 import type { ServiceSummary } from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 import { useCapabilities } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 
@@ -48,13 +49,21 @@ export default function AttendanceServicesList() {
   const canCreateService =
     caps.systemRole === 'admin' || (!!homeBranchId && caps.has('branch:write', { kind: 'branch', id: homeBranchId }));
 
-  const services = useQuery({
+  /**
+   * Services accumulate for as long as the branch meets, and this list had
+   * no window of any kind: it asked for fifty and the fifty-first service was
+   * unreachable from the screen. Web's equivalent is bounded by a calendar
+   * month, which is why only this one grew.
+   *
+   * Pages accumulate, so the date filter below still works across everything
+   * loaded, and the footer says how much of the schedule that is.
+   */
+  const services = usePagedQuery<ServiceSummary>({
     queryKey: ['attendance', 'services', 'browse'],
-    queryFn: async () =>
-      (await api.attendance.listServices({ limit: 50 })).data?.data ?? [],
+    fetchPage: (page, limit) => api.attendance.listServices({ page, limit }),
   });
 
-  const rows = services.data ?? [];
+  const rows = services.rows;
   // The filter narrows before the upcoming/past split, so both groups show
   // only the chosen span rather than one of them quietly ignoring it.
   const dateFilter = useDateFilter(rows, (s) => localDay(s.serviceDate));
@@ -148,6 +157,7 @@ export default function AttendanceServicesList() {
                 ))}
               </View>
             ) : null}
+            <ListFooter query={services} noun="services" />
           </>
         )}
       </ScrollView>

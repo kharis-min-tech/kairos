@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FunctionalRole } from '@kairos/types';
+import { boundValues } from '../test-helpers';
 
 // ── Flexible Drizzle mock builder ─────────────────────────
 function createChain(result: unknown = []) {
@@ -20,6 +21,14 @@ function createChain(result: unknown = []) {
 let selectResults: unknown[];
 let selectCallIndex: number;
 let lastOrderByArgs: unknown[] = [];
+/**
+ * The chains handed out, in order, so a test can say which query carried
+ * which condition. `listEnrollments` now runs three selects per call and two
+ * of them deliberately carry different conditions, which cannot be asserted
+ * from the last chain alone.
+ */
+let selectChains: Array<Record<string, ReturnType<typeof vi.fn>>> = [];
+const selectChain = (i: number) => selectChains[i]!;
 
 const mockDb = {
   select: vi.fn(),
@@ -31,6 +40,7 @@ function setupSelectSequence(...results: unknown[]) {
   selectResults = results;
   selectCallIndex = 0;
   lastOrderByArgs = [];
+  selectChains = [];
   (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
     const r = selectResults[selectCallIndex] ?? selectResults[selectResults.length - 1];
     selectCallIndex++;
@@ -40,6 +50,7 @@ function setupSelectSequence(...results: unknown[]) {
       lastOrderByArgs = args;
       return chain;
     });
+    selectChains.push(chain as Record<string, ReturnType<typeof vi.fn>>);
     return chain;
   });
 }
@@ -95,6 +106,73 @@ describe('listEnrollments', () => {
     await expect(
       listEnrollments(mockDb, leaderAuth, { branchId: otherBranchId, page: 1, limit: 20 }),
     ).rejects.toThrow('You can only access new believers data for your branch');
+  });
+
+  /**
+   * The pipeline board draws six stage columns and a "Joined a Department"
+   * tile, and every one of those counts came from `.filter()` over whatever
+   * the page had loaded. At 200 rows of a 400-row pipeline the columns were
+   * reading half the branch and presenting it as the branch, next to an
+   * "Active" tile showing the real total. The tally is computed over the
+   * whole scope so those numbers agree.
+   */
+  it('tallies every stage over the whole pipeline, not the page on screen', async () => {
+    setupSelectSequence([], [{ total: 412 }], [
+      { stage: 'session-1', value: 120 },
+      { stage: 'session-4', value: 80 },
+      { stage: 'integrated', value: 212 },
+    ]);
+    const { listEnrollments } = await import('./service');
+    const result = await listEnrollments(mockDb, adminAuth, { branchId, page: 1, limit: 200 });
+
+    expect(result.total).toBe(412);
+    expect(result.summary.byStage['session-1']).toBe(120);
+    expect(result.summary.byStage['session-4']).toBe(80);
+    expect(result.summary.byStage['integrated']).toBe(212);
+    // A stage nobody is at reads zero rather than undefined, so a column
+    // header never renders blank.
+    expect(result.summary.byStage['session-2']).toBe(0);
+
+    // The tally query counts the scope, so it must not be windowed.
+    expect(selectChain(2)['groupBy']).toHaveBeenCalled();
+    expect(selectChain(2)['limit']).not.toHaveBeenCalled();
+    expect(selectChain(2)['offset']).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Stated with `stage` rather than any other filter because this is the one
+   * filter the tally must ignore: it narrows the same dimension the tally
+   * describes, so honouring it would leave exactly one non-zero column every
+   * time and the other five reading zero while holding people.
+   */
+  it('narrows the page by stage without narrowing the tally', async () => {
+    setupSelectSequence([], [{ total: 20 }], [{ stage: 'session-2', value: 20 }]);
+    const { listEnrollments } = await import('./service');
+    await listEnrollments(mockDb, adminAuth, {
+      branchId,
+      stage: 'session-2',
+      page: 1,
+      limit: 200,
+    });
+
+    expect(boundValues(selectChain(0)['where']!.mock.calls[0]![0])).toContain('session-2');
+    expect(boundValues(selectChain(1)['where']!.mock.calls[0]![0])).toContain('session-2');
+    expect(boundValues(selectChain(2)['where']!.mock.calls[0]![0])).not.toContain('session-2');
+  });
+
+  /**
+   * Every other filter chooses which pipeline is being talked about, so the
+   * tally has to honour it. A teacher's board tallying the whole branch would
+   * put numbers on their columns that have nothing to do with their rows.
+   */
+  it('keeps the branch and teacher filters on the tally', async () => {
+    setupSelectSequence([], [{ total: 3 }], [{ stage: 'session-1', value: 3 }]);
+    const { listEnrollments } = await import('./service');
+    await listEnrollments(mockDb, adminAuth, { branchId, teacherId, page: 1, limit: 200 });
+
+    const tallyValues = boundValues(selectChain(2)['where']!.mock.calls[0]![0]);
+    expect(tallyValues).toContain(branchId);
+    expect(tallyValues).toContain(teacherId);
   });
 
   it('honors sortBy=date-added (default) by ordering on enrolledAt desc', async () => {
@@ -164,12 +242,16 @@ describe('listEnrollments', () => {
     // 2: isNewBelieverTeacher → does not hold the role
     // 3: main rows query (returns nothing — personaOr makes the where row-scoped)
     // 4: count
-    setupSelectSequence([], [], [], [{ total: 0 }]);
+    // 5: stage tally
+    setupSelectSequence([], [], [], [{ total: 0 }], []);
     const { listEnrollments } = await import('./service');
     const result = await listEnrollments(mockDb, memberAuth, { page: 1, limit: 20 });
     expect(result.total).toBe(0);
-    // 4 selects = persona ladder ran + row query + count
-    expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length).toBe(4);
+    // 5 selects = persona ladder ran + row query + count + stage tally
+    expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length).toBe(5);
+    // The tally is row-scoped for this caller too. A plain member's board
+    // must not be given the branch's stage numbers beside their own one row.
+    expect(boundValues(selectChain(4)['where']!.mock.calls[0]![0])).toContain(memberAuth.memberId);
   });
 
   it('NB-dept leader sees the full branch (no row-level persona OR)', async () => {

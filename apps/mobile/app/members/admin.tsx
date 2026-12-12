@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, Check, X, ShieldAlert } from 'lucide-react-native';
 import {
   Avatar,
@@ -24,9 +24,12 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { alert } from '@/lib/alert';
 import { formatShortDate } from '@kairos/core';
+import type { DormantMinor, MemberWithBranchProtected, UnguardedMinor } from '@kairos/types';
 
 type Tab = 'approval' | 'unguarded' | 'dormant';
 
@@ -50,24 +53,30 @@ export default function MembersAdmin() {
     caps.has('branch:write');
   useRequireCapability(canAccess);
 
-  const pending = useQuery({
+  /**
+   * All three tabs are queues that grow until somebody works them, and all
+   * three were rendered whole: the approval list capped at 200 with no way
+   * past it, and the two safeguarding lists off endpoints with no bound at
+   * all. Each one now loads a page at a time and says how many there are, so
+   * a screenful is never mistaken for the queue.
+   */
+  const pending = usePagedQuery<MemberWithBranchProtected>({
     queryKey: ['members', 'pending'],
     enabled: tab === 'approval',
-    queryFn: async () =>
-      (await api.members.list({ approvalStatus: 'pending', limit: 200 })).data?.data ?? [],
+    fetchPage: (page, limit) =>
+      api.members.list({ approvalStatus: 'pending', page, limit }),
   });
 
-  const unguarded = useQuery({
+  const unguarded = usePagedQuery<UnguardedMinor>({
     queryKey: ['members', 'safeguarding', 'unguarded'],
     enabled: tab === 'unguarded',
-    queryFn: async () =>
-      (await api.members.listUnguardedMinors()).data ?? [],
+    fetchPage: (page, limit) => api.members.listUnguardedMinors({ page, limit }),
   });
 
-  const dormant = useQuery({
+  const dormant = usePagedQuery<DormantMinor>({
     queryKey: ['members', 'safeguarding', 'dormant'],
     enabled: tab === 'dormant',
-    queryFn: async () => (await api.members.listDormantMinors()).data ?? [],
+    fetchPage: (page, limit) => api.members.listDormantMinors({ page, limit }),
   });
 
   const approve = useMutation({
@@ -169,12 +178,12 @@ export default function MembersAdmin() {
         ) : null}
 
         {tab === 'approval' ? (
-          (pending.data ?? []).length === 0 ? (
+          pending.rows.length === 0 ? (
             <Card padding="md">
               <Text style={styles.emptyLine}>No sign-ups waiting on approval.</Text>
             </Card>
           ) : (
-            (pending.data ?? []).map((m) => (
+            pending.rows.map((m) => (
               <Card key={m.id} padding="md" style={styles.row}>
                 <Avatar
                   size="md"
@@ -218,8 +227,10 @@ export default function MembersAdmin() {
           )
         ) : null}
 
+        {tab === 'approval' ? <ListFooter query={pending} noun="sign-ups" /> : null}
+
         {tab === 'unguarded' ? (
-          (unguarded.data ?? []).length === 0 ? (
+          unguarded.rows.length === 0 ? (
             <Card padding="md">
               <Text style={styles.emptyLine}>
                 All minors have an active guardian record.
@@ -234,7 +245,7 @@ export default function MembersAdmin() {
                   the child&apos;s profile.
                 </Text>
               </Card>
-              {(unguarded.data ?? []).map((m) => (
+              {unguarded.rows.map((m) => (
                 <Pressable
                   key={m.id}
                   onPress={() => router.push(`/members/${m.id}`)}
@@ -264,15 +275,17 @@ export default function MembersAdmin() {
           )
         ) : null}
 
+        {tab === 'unguarded' ? <ListFooter query={unguarded} noun="minors" /> : null}
+
         {tab === 'dormant' ? (
-          (dormant.data ?? []).length === 0 ? (
+          dormant.rows.length === 0 ? (
             <Card padding="md">
               <Text style={styles.emptyLine}>
                 Nothing needs a safeguarding-lead review.
               </Text>
             </Card>
           ) : (
-            (dormant.data ?? []).map((m) => (
+            dormant.rows.map((m) => (
               <Card key={m.id} padding="md" style={styles.rowStack}>
                 <View style={styles.row}>
                   <Avatar size="sm" firstName={m.firstName} lastName={m.lastName} />
@@ -317,6 +330,8 @@ export default function MembersAdmin() {
             ))
           )
         ) : null}
+
+        {tab === 'dormant' ? <ListFooter query={dormant} noun="child records" /> : null}
       </ScrollView>
     </SafeAreaView>
   );

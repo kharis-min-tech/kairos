@@ -187,6 +187,17 @@ describe('Outreach Programs Service', () => {
       ];
 
       mockDb.select = vi.fn((fields) => {
+        // The Active/Completed tally. Keyed on `value` rather than `count`
+        // so it does not collide with the plain total below it.
+        if (fields && 'isCompleted' in fields && 'value' in fields) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                groupBy: vi.fn().mockResolvedValue([]),
+              }),
+            }),
+          };
+        }
         if (fields && 'outreachId' in fields && 'count' in fields) {
           return {
             from: vi.fn().mockReturnValue({
@@ -247,6 +258,17 @@ describe('Outreach Programs Service', () => {
 
     it('should filter by branch for Pastor users', async () => {
       mockDb.select = vi.fn((fields) => {
+        // The Active/Completed tally. Keyed on `value` rather than `count`
+        // so it does not collide with the plain total below it.
+        if (fields && 'isCompleted' in fields && 'value' in fields) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                groupBy: vi.fn().mockResolvedValue([]),
+              }),
+            }),
+          };
+        }
         if (fields && 'count' in fields) {
           return {
             from: vi.fn().mockReturnValue({
@@ -279,6 +301,17 @@ describe('Outreach Programs Service', () => {
 
     it('should allow Admin to see all branches', async () => {
       mockDb.select = vi.fn((fields) => {
+        // The Active/Completed tally. Keyed on `value` rather than `count`
+        // so it does not collide with the plain total below it.
+        if (fields && 'isCompleted' in fields && 'value' in fields) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                groupBy: vi.fn().mockResolvedValue([]),
+              }),
+            }),
+          };
+        }
         if (fields && 'count' in fields) {
           return {
             from: vi.fn().mockReturnValue({
@@ -310,6 +343,17 @@ describe('Outreach Programs Service', () => {
 
     it('should apply branch isolation when admin acts as member', async () => {
       mockDb.select = vi.fn((fields) => {
+        // The Active/Completed tally. Keyed on `value` rather than `count`
+        // so it does not collide with the plain total below it.
+        if (fields && 'isCompleted' in fields && 'value' in fields) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                groupBy: vi.fn().mockResolvedValue([]),
+              }),
+            }),
+          };
+        }
         if (fields && 'count' in fields) {
           return {
             from: vi.fn().mockReturnValue({
@@ -371,6 +415,7 @@ describe('outreach programmes: a grant reaches the branch it names', () => {
   function programsDb(parts: {
     programs?: unknown[];
     programTotal?: number;
+    statusCounts?: unknown[];
     creators?: unknown[];
     registrations?: unknown[];
     participantCounts?: unknown[];
@@ -396,6 +441,7 @@ describe('outreach programmes: a grant reaches the branch it names', () => {
       const k = fields ? Object.keys(fields) : [];
       const has = (...names: string[]) => names.every((n) => k.includes(n));
       if (has('programName')) return parts.programs ?? [];
+      if (has('isCompleted', 'value')) return parts.statusCounts ?? [];
       if (has('systemRole')) return parts.creators ?? [];
       if (has('outreachId', 'count')) return parts.participantCounts ?? [];
       if (has('outreachId')) return parts.registrations ?? [];
@@ -623,6 +669,69 @@ describe('outreach programmes: a grant reaches the branch it names', () => {
   describe('listPrograms', () => {
     const boundBranchIds = (db: { whereArgs: unknown[] }) =>
       boundValues(db.whereArgs[0]).filter((v) => typeof v === 'string');
+
+    /**
+     * The programmes page has two tabs, Active and Completed, each showing a
+     * count. Both were `programs.filter(...)` over a page of twenty, so a
+     * branch with thirty programmes read "Active (14) / Completed (6)" and
+     * neither number was right. The tally answers both from one query over
+     * the whole visible set.
+     */
+    it('tallies active and completed over everything visible, not the page', async () => {
+      const db = programsDb({
+        programs: [],
+        programTotal: 12,
+        statusCounts: [
+          { isCompleted: false, value: 12 },
+          { isCompleted: true, value: 34 },
+        ],
+      });
+      const result = await listPrograms(db, grantedElsewhere({ home: HOME, granted: GRANTED }), {
+        page: 1,
+        limit: 20,
+      });
+      expect(result.summary).toEqual({ active: 12, completed: 34 });
+    });
+
+    it('reports zero rather than nothing for a side with no programmes', async () => {
+      const db = programsDb({
+        programs: [],
+        programTotal: 0,
+        statusCounts: [{ isCompleted: false, value: 3 }],
+      });
+      const result = await listPrograms(db, grantedElsewhere({ home: HOME, granted: GRANTED }), {
+        page: 1,
+        limit: 20,
+      });
+      expect(result.summary).toEqual({ active: 3, completed: 0 });
+    });
+
+    /**
+     * `isCompleted` is the one filter the tally must ignore, because it
+     * narrows the same dimension the tally reports: honour it and the tab you
+     * are not on always reads zero, which is precisely the number a tab count
+     * exists to contradict.
+     */
+    it('narrows the page by isCompleted without narrowing the tally', async () => {
+      const db = programsDb({
+        programs: [],
+        programTotal: 12,
+        statusCounts: [
+          { isCompleted: false, value: 12 },
+          { isCompleted: true, value: 34 },
+        ],
+      });
+      await listPrograms(db, grantedElsewhere({ home: HOME, granted: GRANTED }), {
+        page: 1,
+        limit: 20,
+        isCompleted: false,
+      });
+      // whereArgs[0] is the rows query, [1] the total, [2] the tally.
+      expect(boundValues(db.whereArgs[0])).toContain(false);
+      expect(boundValues(db.whereArgs[2])).not.toContain(false);
+      // And the tally still honours the branch scope it must not escape.
+      expect(boundValues(db.whereArgs[2])).toContain(GRANTED);
+    });
 
     it('binds the granted branch as well as home, and never a branch nobody granted', async () => {
       const db = programsDb({ programs: [], programTotal: 0 });
