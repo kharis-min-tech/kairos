@@ -229,6 +229,8 @@ import type {
   MyChild,
   AddMyChildRequest,
   FellowshipFollowup,
+  CreateBranchFollowupRequest,
+  UpdateBranchFollowupRequest,
   FellowshipFollowupWithDetails,
   Department,
   BranchDepartment,
@@ -686,10 +688,10 @@ export function createApiClient(
             `/api/fellowships/${encodeURIComponent(fellowshipId)}/followups/${encodeURIComponent(followupId)}`,
             data,
           ),
-        delete: (fellowshipId: string, followupId: string) =>
-          client.delete<ApiResponse<FellowshipFollowup>>(
-            `/api/fellowships/${encodeURIComponent(fellowshipId)}/followups/${encodeURIComponent(followupId)}`,
-          ),
+        // No `delete`. Follow-ups are corrected, never destroyed (12/12/2026):
+        // a welfare or safeguarding concern lives on one of these rows and the
+        // route this called let a fellowship leader erase it outright. Use
+        // `update`.
       },
     },
 
@@ -868,8 +870,7 @@ export function createApiClient(
           }>,
         ) =>
           client.patch<ApiResponse<DepartmentFollowup>>(`/api/departments/${encodeURIComponent(branchDeptId)}/followups/${encodeURIComponent(followupId)}`, data),
-        delete: (branchDeptId: string, followupId: string) =>
-          client.delete<ApiResponse<DepartmentFollowup>>(`/api/departments/${encodeURIComponent(branchDeptId)}/followups/${encodeURIComponent(followupId)}`),
+        // No `delete` — see the fellowship twin above.
       },
 
       // Uniforms
@@ -1068,8 +1069,17 @@ export function createApiClient(
      * follow-up but belong to no group.
      */
     followups: {
-      createBranchFollowup: (data: Record<string, unknown>) =>
-        client.post<ApiResponse<Record<string, unknown>>>('/api/followups', data),
+      createBranchFollowup: (data: CreateBranchFollowupRequest) =>
+        client.post<ApiResponse<FellowshipFollowup>>('/api/followups', data),
+      /**
+       * Correct a branch follow-up. There is no delete counterpart here and
+       * there will not be one; this is the whole correction path.
+       */
+      updateBranchFollowup: (followupId: string, data: UpdateBranchFollowupRequest) =>
+        client.patch<ApiResponse<FellowshipFollowup>>(
+          `/api/followups/${encodeURIComponent(followupId)}`,
+          data,
+        ),
       firstTimerQueue: (params?: { branchId?: string; limit?: number }) => {
         const query = new URLSearchParams(
           Object.entries(params ?? {}).filter(([, v]) => v !== undefined) as [string, string][],

@@ -78,7 +78,6 @@ import { dispatchConcernsRaised } from '../notifications/concerns';
 import {
   createFellowshipFollowup,
   updateFellowshipFollowup,
-  deleteFellowshipFollowup,
   listFellowshipFollowupsForMember,
   listFellowshipFollowups,
   listOverdueFellowshipFollowups,
@@ -192,31 +191,12 @@ describe('updateFellowshipFollowup', () => {
   });
 });
 
-describe('deleteFellowshipFollowup', () => {
-  it('hard-deletes the followup', async () => {
-    setupSelectSequence([sampleFellowship], [{ id: followupId, fellowshipId }]);
-    setupDelete();
-
-    const result = await deleteFellowshipFollowup(mockDb, adminAuth, fellowshipId, followupId);
-
-    expect(result.id).toBe(followupId);
-    expect(mockDb.delete).toHaveBeenCalled();
-  });
-
-  it('throws ForbiddenError for regular member', async () => {
-    setupSelectSequence([sampleFellowship]);
-
-    await expect(
-      deleteFellowshipFollowup(mockDb, memberAuth, fellowshipId, followupId),
-    ).rejects.toThrow('Only fellowship leaders or above');
-  });
-
-  it('throws NotFoundError when missing', async () => {
-    setupSelectSequence([sampleFellowship], []);
-
-    await expect(
-      deleteFellowshipFollowup(mockDb, adminAuth, fellowshipId, followupId),
-    ).rejects.toThrow('Followup not found');
+describe('a follow-up cannot be deleted', () => {
+  it('exports no delete function', async () => {
+    const mod = await import('./followups-service');
+    // Decided 12/12/2026: follow-ups are corrected, never destroyed. See the
+    // department twin.
+    expect('deleteFellowshipFollowup' in mod).toBe(false);
   });
 });
 
@@ -338,8 +318,6 @@ const SCOPE_ENTRY_POINTS: ScopeEntry[] = [
     })],
   ['updateFellowshipFollowup', (a) =>
     updateFellowshipFollowup(mockDb, a, fellowshipId, followupId, { notes: 'edited' })],
-  ['deleteFellowshipFollowup', (a) =>
-    deleteFellowshipFollowup(mockDb, a, fellowshipId, followupId)],
   ['listFellowshipFollowupsForMember', (a) =>
     listFellowshipFollowupsForMember(mockDb, a, fellowshipId, memberAId)],
   ['listFellowshipFollowups', (a) => listFellowshipFollowups(mockDb, a, fellowshipId, {})],

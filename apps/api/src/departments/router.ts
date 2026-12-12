@@ -73,7 +73,6 @@ import {
 import {
   createFollowup,
   updateFollowup,
-  deleteFollowup,
   listFollowupsForMember,
   listFollowupsForDepartment,
   listOverdueFollowups,
@@ -439,16 +438,11 @@ departmentsRouter.patch(
   },
 );
 
-departmentsRouter.delete('/:id/followups/:followupId', async (c) => {
-  const auth = getAuth(c);
-  const result = await deleteFollowup(
-    db,
-    auth,
-    c.req.param('id')!,
-    c.req.param('followupId')!,
-  );
-  return c.json(successResponse(result, 'Followup deleted'));
-});
+// There is no DELETE here, deliberately. A follow-up is a contact record and
+// a welfare or safeguarding concern lives on one, so it is corrected through
+// PATCH rather than destroyed. The route that used to be here let a department
+// lead erase a safeguarding concern outright, with no audit trail and no way
+// to recover it. See docs/security/data-retention.md.
 
 // ── Uniform: outfits ───────────────────────────────────────
 

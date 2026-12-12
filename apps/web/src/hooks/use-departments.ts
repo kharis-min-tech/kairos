@@ -470,24 +470,6 @@ export function useUpdateDepartmentFollowup() {
   });
 }
 
-export function useDeleteDepartmentFollowup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      branchDeptId,
-      followupId,
-    }: {
-      branchDeptId: string;
-      followupId: string;
-    }) => {
-      const res = await api.departments.followups.delete(branchDeptId, followupId);
-      return res.data!;
-    },
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: ['departments', vars.branchDeptId, 'followups'] });
-    },
-  });
-}
 
 // ── Uniforms ───────────────────────────────────────────────
 

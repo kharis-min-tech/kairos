@@ -22,16 +22,25 @@ import {
   useDepartmentFollowups,
   useOverdueFollowups,
   useCreateDepartmentFollowup,
-  useDeleteDepartmentFollowup,
+  useUpdateDepartmentFollowup,
 } from '@/hooks/use-departments';
 import { ContactMethod, ContactStatus, isAwaitingAction } from '@kairos/types';
 import type {
   CreateFellowshipFollowupRequest,
+  DepartmentFollowupWithDetails,
   DepartmentMemberWithDetails,
   FollowupMethod,
 } from '@kairos/types';
 import { useConfirm } from '@/components/confirm-dialog';
 import { X } from 'lucide-react';
+
+/** "14:30" from a stored timestamp, for seeding the time pickers on an edit. */
+function hhmm(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 
 function todayIso(): string {
   const today = new Date();
@@ -50,6 +59,10 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
   const [overdueBucket, setOverdueBucket] = useState<'never' | '7' | '14' | null>(null);
   const [memberFilter, setMemberFilter] = useState<string>('');
   const [showForm, setShowForm] = useState(false);
+  // The row being corrected. Correction is the only way a mistake is fixed:
+  // follow-ups cannot be deleted (12/12/2026) and the Delete control that
+  // used to sit on each row went with that decision.
+  const [editing, setEditing] = useState<DepartmentFollowupWithDetails | null>(null);
 
   const { data: followups, isLoading } = useDepartmentFollowups(
     branchDeptId,
@@ -58,8 +71,8 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
   // Fetch with threshold of 1 day so we get everyone overdue; bucket client-side.
   const { data: overdue } = useOverdueFollowups(branchDeptId, 1);
   const createFollowup = useCreateDepartmentFollowup();
-  const deleteFollowup = useDeleteDepartmentFollowup();
-  const { confirm, dialog: confirmDialog } = useConfirm();
+  const updateFollowup = useUpdateDepartmentFollowup();
+  const { dialog: confirmDialog } = useConfirm();
 
   const memberOptions = useMemo(
     () =>
@@ -196,6 +209,34 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
         )}
       </div>
 
+      {/* Correction form. Follow-ups cannot be deleted (12/12/2026), so this
+          is the only way a mistake on one is fixed. */}
+      {editing && canManage && (
+        <FollowupForm
+          key={editing.id}
+          branchDeptId={branchDeptId}
+          members={members}
+          memberOptions={memberOptions}
+          initial={editing}
+          isPending={updateFollowup.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={(_memberId, data) =>
+            updateFollowup.mutate(
+              { branchDeptId, followupId: editing.id, data },
+              {
+                onSuccess: () => {
+                  toast.success('Follow-up corrected.');
+                  setEditing(null);
+                },
+                onError: (error) => {
+                  toast.error(error instanceof Error ? error.message : 'Failed to save.');
+                },
+              },
+            )
+          }
+        />
+      )}
+
       {/* Log form */}
       {showForm && canManage && (
         <FollowupForm
@@ -301,25 +342,13 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
                   {canManage && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: 'Delete this followup?',
-                          description: 'The contact record will be permanently removed.',
-                          confirmLabel: 'Delete',
-                          variant: 'destructive',
-                        });
-                        if (!ok) return;
-                        deleteFollowup.mutate(
-                          { branchDeptId, followupId: f.id },
-                          {
-                            onSuccess: () => toast.success('Followup deleted.'),
-                            onError: () => toast.error('Failed to delete.'),
-                          },
-                        );
+                      onClick={() => {
+                        setEditing(f);
+                        setShowForm(false);
                       }}
-                      className="text-xs text-destructive hover:underline"
+                      className="text-xs text-[#5D3FD3] hover:underline"
                     >
-                      Delete
+                      Correct
                     </button>
                   )}
                 </div>
@@ -338,6 +367,14 @@ interface FollowupFormProps {
   memberOptions: { value: string; label: string }[];
   defaultMemberId?: string;
   isPending: boolean;
+  /**
+   * The row being corrected, or undefined to log a new one. Correction is the
+   * ONLY way a mistake is fixed now: follow-ups cannot be deleted
+   * (12/12/2026). Seeding every field matters more than it looks — a
+   * half-seeded edit form silently blanks whatever it failed to load.
+   */
+  initial?: DepartmentFollowupWithDetails;
+  onCancel?: () => void;
   onSubmit: (memberId: string, data: CreateFellowshipFollowupRequest) => void;
 }
 
@@ -417,31 +454,50 @@ function FollowupForm({
   memberOptions,
   defaultMemberId,
   isPending,
+  initial,
+  onCancel,
   onSubmit,
 }: FollowupFormProps) {
-  const [memberId, setMemberId] = useState(defaultMemberId ?? '');
-  const [contactedAt, setContactedAt] = useState(todayIso());
-  const [type, setType] = useState<FollowupTypeChoice>('contact');
+  const isEdit = initial !== undefined;
+  const [memberId, setMemberId] = useState(initial?.memberId ?? defaultMemberId ?? '');
+  const [contactedAt, setContactedAt] = useState(
+    initial ? new Date(initial.contactedAt).toISOString().slice(0, 10) : todayIso(),
+  );
+  const [type, setType] = useState<FollowupTypeChoice>(
+    initial?.type === 'visit' ? 'visit' : 'contact',
+  );
 
   // Contact state
-  const [methods, setMethods] = useState<Set<FollowupMethod>>(new Set());
-  const [contactReached, setContactReached] = useState<boolean | null>(null);
-  const [interestLevel, setInterestLevel] = useState<InterestChoice | null>(null);
+  const [methods, setMethods] = useState<Set<FollowupMethod>>(new Set(initial?.methods ?? []));
+  const [contactReached, setContactReached] = useState<boolean | null>(
+    initial?.contactReached ?? null,
+  );
+  const [interestLevel, setInterestLevel] = useState<InterestChoice | null>(
+    (initial?.interestLevel as InterestChoice | null) ?? null,
+  );
 
   // Visit state
-  const [visitKind, setVisitKind] = useState<VisitKindChoice | null>(null);
-  const [visitAnnounced, setVisitAnnounced] = useState<boolean | null>(null);
-  const [arrivalTime, setArrivalTime] = useState('');
-  const [departureTime, setDepartureTime] = useState('');
-  const [companions, setCompanions] = useState<string[]>([]);
+  const [visitKind, setVisitKind] = useState<VisitKindChoice | null>(
+    (initial?.visitKind as VisitKindChoice | null) ?? null,
+  );
+  const [visitAnnounced, setVisitAnnounced] = useState<boolean | null>(
+    initial?.visitAnnounced ?? null,
+  );
+  const [arrivalTime, setArrivalTime] = useState(hhmm(initial?.visitArrivalAt));
+  const [departureTime, setDepartureTime] = useState(hhmm(initial?.visitDepartureAt));
+  const [companions, setCompanions] = useState<string[]>(initial?.companionMemberIds ?? []);
   const [companionDraft, setCompanionDraft] = useState('');
-  const [visitOutcome, setVisitOutcome] = useState<VisitOutcomeChoice | null>(null);
-  const [welfareConcern, setWelfareConcern] = useState(false);
-  const [safeguardingConcern, setSafeguardingConcern] = useState(false);
+  const [visitOutcome, setVisitOutcome] = useState<VisitOutcomeChoice | null>(
+    (initial?.visitOutcome as VisitOutcomeChoice | null) ?? null,
+  );
+  const [welfareConcern, setWelfareConcern] = useState(initial?.welfareConcern ?? false);
+  const [safeguardingConcern, setSafeguardingConcern] = useState(
+    initial?.safeguardingConcern ?? false,
+  );
 
   // Shared
-  const [notes, setNotes] = useState('');
-  const [nextFollowUpDate, setNextFollowUpDate] = useState('');
+  const [notes, setNotes] = useState(initial?.notes ?? '');
+  const [nextFollowUpDate, setNextFollowUpDate] = useState(initial?.nextFollowUpDate ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const companionOptions = useMemo(() => {
@@ -532,8 +588,8 @@ function FollowupForm({
       }
       payload.visitOutcome = visitOutcome!;
       if (companions.length > 0) payload.companionMemberIds = companions;
-      if (welfareConcern) payload.welfareConcern = true;
-      if (safeguardingConcern) payload.safeguardingConcern = true;
+      payload.welfareConcern = welfareConcern;
+      payload.safeguardingConcern = safeguardingConcern;
       if (visitOutcome === 'present') {
         payload.contactStatus = ContactStatus.Successful;
       } else if (visitOutcome === 'not_present') {
@@ -543,8 +599,11 @@ function FollowupForm({
       }
     }
 
-    if (notes.trim()) payload.notes = notes.trim();
-    if (nextFollowUpDate) payload.nextFollowUpDate = nextFollowUpDate;
+    // Sent even when empty on an edit. The create path could omit a blank
+    // field and let the column default apply; a correction that omits one is
+    // asking the server to keep the value being corrected.
+    if (isEdit || notes.trim()) payload.notes = notes.trim();
+    if (isEdit || nextFollowUpDate) payload.nextFollowUpDate = nextFollowUpDate;
 
     onSubmit(memberId, payload);
   }
@@ -552,7 +611,9 @@ function FollowupForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Log Followup</CardTitle>
+        <CardTitle className="text-base">
+          {isEdit ? 'Correct this follow-up' : 'Log Followup'}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-5">
@@ -565,7 +626,14 @@ function FollowupForm({
                 onValueChange={setMemberId}
                 placeholder="Pick a member"
                 options={memberOptions}
+                disabled={isEdit}
               />
+              {isEdit && (
+                <p className="text-xs text-muted-foreground">
+                  Pointing this record at a different person is not a
+                  correction. Log a new follow-up instead.
+                </p>
+              )}
               {errors['member'] && (
                 <p className="text-xs text-destructive">{errors['member']}</p>
               )}
@@ -824,9 +892,14 @@ function FollowupForm({
             />
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {onCancel && (
+              <Button type="button" variant="outline" onClick={onCancel} disabled={isPending}>
+                Cancel
+              </Button>
+            )}
             <Button type="submit" disabled={isPending}>
-              {isPending ? 'Saving…' : 'Save follow-up'}
+              {isPending ? 'Saving…' : isEdit ? 'Save correction' : 'Save follow-up'}
             </Button>
           </div>
         </form>

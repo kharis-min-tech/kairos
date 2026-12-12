@@ -34,6 +34,41 @@ export const createBranchFollowupSchema = z.object({
 });
 export type CreateBranchFollowupInput = z.infer<typeof createBranchFollowupSchema>;
 
+/**
+ * Correcting a branch follow-up.
+ *
+ * There is no delete counterpart and there will not be one: a follow-up is a
+ * contact record, a welfare or safeguarding concern lives on one, and the
+ * decision taken 12/12/2026 is that these are corrected rather than destroyed.
+ * This schema is therefore the ONLY way a mistake on a branch follow-up gets
+ * fixed, which is why it is permissive about which fields it accepts.
+ *
+ * `memberId` is absent on purpose: re-pointing a record at a different person
+ * is not a correction, it is a different record. Log a new one.
+ */
+export const updateBranchFollowupSchema = z.object({
+  assignedToId: z.string().uuid().nullable().optional(),
+  contactedAt: z.string().datetime().optional(),
+  contactMethod: z.string().min(1).max(30).optional(),
+  contactStatus: z.string().min(1).max(30).optional(),
+  type: z.enum(['contact', 'visit']).optional(),
+  methods: z.array(z.string().max(30)).max(6).nullable().optional(),
+  contactReached: z.boolean().nullable().optional(),
+  interestLevel: z.enum(['interested', 'not_interested', 'undecided']).nullable().optional(),
+  visitKind: z.enum(['in_person', 'virtual']).nullable().optional(),
+  visitAnnounced: z.boolean().nullable().optional(),
+  visitArrivalAt: z.string().datetime().nullable().optional(),
+  visitDepartureAt: z.string().datetime().nullable().optional(),
+  visitOutcome: z.enum(['present', 'not_present', 'rescheduled']).nullable().optional(),
+  companionMemberIds: z.array(z.string().uuid()).max(10).nullable().optional(),
+  welfareConcern: z.boolean().optional(),
+  safeguardingConcern: z.boolean().optional(),
+  durationMinutes: z.number().int().positive().nullable().optional(),
+  notes: z.string().max(5000).nullable().optional(),
+  nextFollowUpDate: z.string().nullable().optional(),
+});
+export type UpdateBranchFollowupInput = z.infer<typeof updateBranchFollowupSchema>;
+
 /** Both queues are branch-scoped; admins may name a branch, others may not. */
 export const followupQueueQuerySchema = z.object({
   branchId: z.string().uuid().optional(),

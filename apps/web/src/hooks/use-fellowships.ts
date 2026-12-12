@@ -298,24 +298,6 @@ export function useUpdateFellowshipFollowup() {
   });
 }
 
-export function useDeleteFellowshipFollowup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      fellowshipId,
-      followupId,
-    }: {
-      fellowshipId: string;
-      followupId: string;
-    }) => {
-      const res = await api.fellowships.followups.delete(fellowshipId, followupId);
-      return res.data!;
-    },
-    onSuccess: (_data, vars) => {
-      qc.invalidateQueries({ queryKey: ['fellowships', vars.fellowshipId, 'followups'] });
-    },
-  });
-}
 
 export function useFellowshipsMap() {
   return useQuery({

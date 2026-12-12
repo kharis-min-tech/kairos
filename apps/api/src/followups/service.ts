@@ -13,7 +13,12 @@ import type { AuthContext } from '@kairos/types';
 import { NotFoundError, ForbiddenError } from '@kairos/utils';
 import { authHasCapability } from '../lib/grants';
 import { dispatchConcernsRaised } from '../notifications/concerns';
-import type { CreateBranchFollowupInput, FollowupQueueQuery } from './schemas';
+import { auditConcernAmendment } from './concern-audit';
+import type {
+  CreateBranchFollowupInput,
+  UpdateBranchFollowupInput,
+  FollowupQueueQuery,
+} from './schemas';
 
 /**
  * Branch-context follow-ups, and the two queues of people who need one.
@@ -111,6 +116,104 @@ export async function createBranchFollowup(
   });
 
   return created!;
+}
+
+/**
+ * Correct a branch-context follow-up.
+ *
+ * **There is no delete counterpart, and the absence is the design.** Decided
+ * 12/12/2026: a follow-up is a contact record, a welfare or safeguarding
+ * concern lives on one, and these are corrected rather than destroyed. The
+ * same change removed the fellowship and department delete routes, which until
+ * then let a group lead erase a safeguarding concern with no audit trail while
+ * a branch pastor could not touch a branch one at all. That asymmetry was an
+ * accident; this is the deliberate version of it.
+ *
+ * So this function is the ONLY way a mistake on a branch follow-up gets fixed,
+ * and the only way a concern leaves the inbox. Both of those are why the
+ * concern flags are audited below.
+ *
+ * A row belonging to a fellowship or a department is refused here even when
+ * the caller could edit it through that group's own route. Context is declared
+ * at the point of writing and never inferred, and editing across the boundary
+ * would make attribution ambiguous in exactly the records where it matters.
+ */
+export async function updateBranchFollowup(
+  db: Database,
+  auth: AuthContext,
+  followupId: string,
+  input: UpdateBranchFollowupInput,
+) {
+  const [existing] = await db
+    .select({
+      id: memberFollowups.id,
+      branchId: memberFollowups.branchId,
+      contextKind: memberFollowups.contextKind,
+      welfareConcern: memberFollowups.welfareConcern,
+      safeguardingConcern: memberFollowups.safeguardingConcern,
+    })
+    .from(memberFollowups)
+    .where(eq(memberFollowups.id, followupId))
+    .limit(1);
+  if (!existing) throw new NotFoundError('Followup not found');
+  if (existing.contextKind !== 'branch') {
+    // Not a 403: the caller may well be allowed to edit this record, just not
+    // through this door. Naming the right one is more useful than refusing.
+    throw new NotFoundError('Followup not found in the branch context');
+  }
+
+  // The record's own branch, not the caller's. Same rule as creating one.
+  enforceBranchWrite(auth, existing.branchId);
+
+  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  if (input.assignedToId !== undefined) patch.assignedToId = input.assignedToId;
+  if (input.contactedAt !== undefined) patch.contactedAt = new Date(input.contactedAt);
+  if (input.contactMethod !== undefined) patch.contactMethod = input.contactMethod;
+  if (input.contactStatus !== undefined) patch.contactStatus = input.contactStatus;
+  if (input.type !== undefined) patch.type = input.type;
+  if (input.methods !== undefined) patch.methods = input.methods;
+  if (input.contactReached !== undefined) patch.contactReached = input.contactReached;
+  if (input.interestLevel !== undefined) patch.interestLevel = input.interestLevel;
+  if (input.visitKind !== undefined) patch.visitKind = input.visitKind;
+  if (input.visitAnnounced !== undefined) patch.visitAnnounced = input.visitAnnounced;
+  if (input.visitArrivalAt !== undefined) {
+    patch.visitArrivalAt = input.visitArrivalAt ? new Date(input.visitArrivalAt) : null;
+  }
+  if (input.visitDepartureAt !== undefined) {
+    patch.visitDepartureAt = input.visitDepartureAt ? new Date(input.visitDepartureAt) : null;
+  }
+  if (input.visitOutcome !== undefined) patch.visitOutcome = input.visitOutcome;
+  if (input.companionMemberIds !== undefined) patch.companionMemberIds = input.companionMemberIds;
+  if (input.welfareConcern !== undefined) patch.welfareConcern = input.welfareConcern;
+  if (input.safeguardingConcern !== undefined) patch.safeguardingConcern = input.safeguardingConcern;
+  if (input.durationMinutes !== undefined) patch.durationMinutes = input.durationMinutes;
+  if (input.notes !== undefined) patch.notes = input.notes;
+  if (input.nextFollowUpDate !== undefined) patch.nextFollowUpDate = input.nextFollowUpDate;
+
+  const [updated] = await db
+    .update(memberFollowups)
+    .set(patch)
+    .where(eq(memberFollowups.id, followupId))
+    .returning();
+
+  // Unticking the box is the delete we took away, so it is written down.
+  await auditConcernAmendment(db, auth, {
+    followupId,
+    branchId: existing.branchId,
+    contextKind: 'branch',
+    before: existing,
+    after: updated!,
+  });
+
+  // Only on the false -> true transition, as in the two group services.
+  await dispatchConcernsRaised(db, {
+    branchId: existing.branchId,
+    followupId,
+    welfare: updated!.welfareConcern && !existing.welfareConcern,
+    safeguarding: updated!.safeguardingConcern && !existing.safeguardingConcern,
+  });
+
+  return updated!;
 }
 
 export interface FollowupQueueRow {
