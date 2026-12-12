@@ -21,6 +21,9 @@ vi.mock('@/lib/auth-store', () => ({
 
 // ── hooks ──────────────────────────────────────────────────
 const resetMfaMutate = vi.fn();
+const detachMutate = vi.fn();
+/** Guardians on the record under test. Empty unless a test puts somebody there. */
+let guardianData: Array<Record<string, unknown>> = [];
 const assignRoleMutate = vi.fn();
 let memberData: Record<string, unknown>;
 let healthData: unknown;
@@ -43,6 +46,12 @@ vi.mock('@/hooks/use-members', () => ({
   useMemberHealthRecord: () => ({ data: healthData, isLoading: false, error: null }),
   useUpsertMemberHealthRecord: () => ({ mutate: vi.fn(), isPending: false, error: null }),
   useMemberFollowupHistory: () => ({ data: [], isLoading: false, error: null }),
+  // The guardians panel, which renders beside the health section for a minor.
+  // Overridable so a test can put somebody on the record.
+  useMemberGuardians: () => ({ data: guardianData, isLoading: false, isError: false, error: null }),
+  useAttachGuardian: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() }),
+  useDetachGuardian: () => ({ mutate: detachMutate, isPending: false }),
+  useMembers: () => ({ data: { data: [] }, isLoading: false, isError: false, error: null }),
 }));
 
 vi.mock('@/hooks/use-fellowships', () => ({
@@ -222,6 +231,137 @@ describe('MemberDetailPage — minor protection', () => {
 
     expect(screen.getByText(/safeguarding & health/i)).toBeInTheDocument();
     expect(screen.getByText('Asthma')).toBeInTheDocument();
+  });
+
+  // ── Guardians ────────────────────────────────────────────
+  //
+  // Beside the health section, behind the same read gate, because the two
+  // answer the same question from different sides: who may see this child's
+  // record. The attach endpoint refuses an adult subject outright, so there is
+  // nothing to render for one.
+
+  const emma = {
+    id: 'link-1',
+    memberId: 'member-1',
+    guardianMemberId: 'adult-9',
+    guardianFirstName: 'Emma',
+    guardianLastName: 'Thompson',
+    guardianPhotoUrl: null,
+    guardianBranchName: 'London Central',
+    guardianIsActive: true,
+    relationship: 'Mother',
+    isPrimary: true,
+  };
+
+  it('lists the guardians on a minor record, with the relationship', () => {
+    memberData = { ...baseMember, isMinor: true, redacted: false };
+    healthData = fullRecord;
+    guardianData = [emma];
+    render(<MemberDetailPage />, { wrapper });
+
+    // Scoped to the guardian row. The member's own emergency-contact
+    // relationship on this fixture is also "Mother", which is exactly the
+    // confusion this panel exists to resolve: one of them is an account with
+    // sight of the record and the other is a note about who to ring.
+    const row = screen.getByText(/Emma Thompson/).closest('li');
+    expect(row).toHaveTextContent('Emma Thompson');
+    expect(row).toHaveTextContent('Mother');
+    expect(row).toHaveTextContent('London Central');
+  });
+
+  it('renders no guardians panel for an adult member', () => {
+    memberData = { ...baseMember, dateOfBirth: '1990-01-01', isMinor: false, redacted: false };
+    guardianData = [emma];
+    render(<MemberDetailPage />, { wrapper });
+
+    expect(screen.queryByRole('button', { name: 'Attach guardian' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Emma Thompson/)).not.toBeInTheDocument();
+  });
+
+  /**
+   * The empty state names the other way to make a child reachable, because the
+   * commonest reason nobody is listed is a parent who worships elsewhere and
+   * can never hold an account here.
+   */
+  it('points at the emergency contact when nobody is recorded', () => {
+    memberData = { ...baseMember, isMinor: true, redacted: false };
+    healthData = fullRecord;
+    guardianData = [];
+    render(<MemberDetailPage />, { wrapper });
+
+    expect(screen.getByText(/emergency contact above/i)).toBeInTheDocument();
+  });
+
+  /**
+   * The asymmetry the API enforces, rendered. A guardian may READ who else
+   * holds their child, and may not change it: self-asserted guardianship over
+   * somebody else's record is the thing this has to refuse. The parent holds no
+   * grant at all, so write is false for them.
+   */
+  it('lets a guardian see the other guardian but not change it', () => {
+    auth = { user: { id: 'parent-1', systemRole: 'member' }, activeRole: 'member' };
+    grantedCaps = [];
+    myChildren = [{ id: 'member-1' }];
+    memberData = { ...baseMember, isMinor: true, redacted: false };
+    healthData = fullRecord;
+    guardianData = [emma];
+    render(<MemberDetailPage />, { wrapper });
+
+    expect(screen.getByText(/Emma Thompson/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Attach guardian' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove Emma/ })).not.toBeInTheDocument();
+  });
+
+  it('offers both actions to a holder of safeguarding write', () => {
+    auth = { user: { id: 'sg-1', systemRole: 'member' }, activeRole: 'member' };
+    grantedCaps = ['safeguarding:read', 'safeguarding:write'];
+    memberData = { ...baseMember, isMinor: true, redacted: false };
+    healthData = fullRecord;
+    guardianData = [emma];
+    render(<MemberDetailPage />, { wrapper });
+
+    expect(screen.getByRole('button', { name: 'Attach guardian' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remove Emma Thompson/ })).toBeInTheDocument();
+  });
+
+  /**
+   * A live link whose adult has been deactivated. This is what the queue
+   * reports as "Guardian inactive": grant resolution needs both sides active,
+   * so the link reaches nobody and the row has to say so rather than looking
+   * like the child is covered.
+   */
+  it('says so when a listed guardian has been deactivated', () => {
+    memberData = { ...baseMember, isMinor: true, redacted: false };
+    healthData = fullRecord;
+    guardianData = [{ ...emma, guardianIsActive: false }];
+    render(<MemberDetailPage />, { wrapper });
+
+    expect(screen.getByText(/this link reaches nobody/i)).toBeInTheDocument();
+  });
+
+  /**
+   * Removal REVOKES access rather than tidying a list, so the confirmation
+   * names the consequence instead of asking "are you sure?".
+   */
+  it('names what removal revokes before removing', async () => {
+    auth = { user: { id: 'sg-1', systemRole: 'member' }, activeRole: 'member' };
+    grantedCaps = ['safeguarding:read', 'safeguarding:write'];
+    memberData = { ...baseMember, isMinor: true, redacted: false };
+    healthData = fullRecord;
+    guardianData = [emma];
+    render(<MemberDetailPage />, { wrapper });
+
+    await userEvent.click(screen.getByRole('button', { name: /Remove Emma Thompson/ }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(/lose access/i);
+    expect(dialog).toHaveTextContent(/health details/i);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove guardian' }));
+    expect(detachMutate).toHaveBeenCalledWith(
+      { memberId: 'member-1', guardianMemberId: 'adult-9' },
+      expect.anything(),
+    );
   });
 });
 

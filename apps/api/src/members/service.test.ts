@@ -1913,6 +1913,7 @@ describe('listUnguardedMinors', () => {
     firstName: 'Lily',
     lastName: 'Thompson',
     dateOfBirth: '2016-01-01',
+    homeBranchId: branchId,
     branchName: 'Lagos Branch',
     linkedGuardianCount: 0,
     guardianNames: null,
@@ -2038,6 +2039,22 @@ describe('listUnguardedMinors', () => {
     expect(referencedColumns(selectChain(1)['where']!.mock.calls[0]![0])).toEqual(
       referencedColumns(selectChain(0)['where']!.mock.calls[0]![0]),
     );
+  });
+
+  /**
+   * The child's own branch, which the screen needs and had no way to get.
+   *
+   * The attach control is gated on safeguarding WRITE over the branch the
+   * child is in. Without this field the browser's only option was to re-derive
+   * the READER's active branch from home, secondary and the at-secondary flag,
+   * a second implementation of a rule the server owns. Drop the column and the
+   * gate silently evaluates against `undefined`, so nobody is offered the
+   * action and nothing says why.
+   */
+  it('carries the branch the child is in, for the screen to gate on', async () => {
+    setupSelectSequence([unguardedRow], [{ value: 1 }]);
+    const result = await listUnguardedMinors(mockDb, adminAuth, PAGE_1);
+    expect(result.data[0]!.homeBranchId).toBe(branchId);
   });
 
   it('surfaces a half-recorded contact, because that is a different job', async () => {

@@ -41,11 +41,14 @@ import {
   MessageCircle,
   Home,
   History,
+  UsersRound as GuardianIcon,
 } from 'lucide-react-native';
 import {
   Avatar,
   Badge,
+  Button,
   Card,
+  Input,
   gradients,
   radii,
   spacing,
@@ -55,6 +58,7 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
+import { MemberPickerSheet } from '@/components/member-picker-sheet';
 import { useCapabilities } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 
@@ -112,6 +116,24 @@ export default function MemberProfile() {
   // The three church-wide roles are head-office only, so a branch
   // administrator is not offered them rather than offered them and refused.
   const canAssignChurchRoles = caps.systemRole === 'admin';
+  /**
+   * Guardians: who holds this child's record.
+   *
+   * `safeguarding:read` over the CHILD's branch, which is what the API gates
+   * the list on. The API also admits an active guardian of the child, so a
+   * parent sees who else holds their record on the web; that is deliberately
+   * not reproduced here, because it would mean fetching the caller's children
+   * on every member page to answer a question the My Children screen already
+   * answers for them.
+   */
+  const canSeeGuardians =
+    caps.systemRole === 'admin' ||
+    (!!memberBranchId && caps.has('safeguarding:read', { kind: 'branch', id: memberBranchId }));
+  // Attaching or removing is the access DECISION, so it takes the write half.
+  const canManageGuardians =
+    caps.systemRole === 'admin' ||
+    (!!memberBranchId && caps.has('safeguarding:write', { kind: 'branch', id: memberBranchId }));
+
   // Everything else in the Manage section (deactivate / reactivate / class
   // completion / honorific) is branch-admin authority.
   const canManageMember =
@@ -213,6 +235,64 @@ export default function MemberProfile() {
       qc.invalidateQueries({ queryKey: ['members', id, 'roles'] });
     },
   });
+
+  const guardians = useQuery({
+    queryKey: ['members', id, 'guardians'],
+    enabled: !!id && !!member.data?.isMinor && canSeeGuardians,
+    queryFn: async () => (await api.members.guardians.list(id)).data ?? [],
+  });
+
+  /**
+   * Both mutations invalidate the unguarded queue as well as this record.
+   * That list is computed from exactly this link, so leaving it stale means a
+   * child who now has a guardian is still sitting in the branch's safeguarding
+   * queue in red.
+   */
+  function invalidateGuardians() {
+    qc.invalidateQueries({ queryKey: ['members', id, 'guardians'] });
+    qc.invalidateQueries({ queryKey: ['members', 'safeguarding', 'unguarded'] });
+    qc.invalidateQueries({ queryKey: ['members', id] });
+  }
+
+  const attachGuardian = useMutation({
+    mutationFn: (data: { guardianMemberId: string; relationship?: string }) =>
+      api.members.guardians.attach(id, data),
+    onSuccess: invalidateGuardians,
+  });
+
+  const detachGuardian = useMutation({
+    mutationFn: (guardianMemberId: string) => api.members.guardians.detach(id, guardianMemberId),
+    onSuccess: invalidateGuardians,
+  });
+
+  const [guardianPickerOpen, setGuardianPickerOpen] = useState(false);
+  /** The member picked, held while the relationship is asked for. */
+  const [guardianPicked, setGuardianPicked] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [guardianRelationship, setGuardianRelationship] = useState('');
+
+  async function confirmRemoveGuardian(
+    guardianMemberId: string,
+    guardianName: string,
+    childName: string,
+  ) {
+    const ok = await alert.confirm({
+      title: `Remove ${guardianName} as a guardian?`,
+      // Names the consequence rather than asking "are you sure?". The link is
+      // an access grant: removing it revokes sight of the record and the
+      // health details, which is a safeguarding decision either way round.
+      message: `They lose access to ${childName}'s record and health details straight away, and ${childName} comes off their account. It is logged.`,
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!ok) return;
+    detachGuardian.mutate(guardianMemberId, {
+      onError: (err) =>
+        alert.info('Remove failed', err instanceof Error ? err.message : 'Please try again.'),
+    });
+  }
 
   const [rolePickerOpen, setRolePickerOpen] = useState(false);
 
@@ -599,6 +679,106 @@ export default function MemberProfile() {
           </Card>
         </View>
 
+        {/*
+          Guardians, beside the emergency contact on purpose: the two answer
+          different questions and the screen used to carry only one of them.
+
+          A GUARDIAN is an account. The link hands that adult this child's
+          record and their health details, and puts the child on their own My
+          Children screen, so the person has to be a member here.
+
+          An EMERGENCY CONTACT is the three fields below. No login, no access,
+          just somebody to ring, which is the right place for a parent who
+          worships at another church.
+
+          Minors only. Guardianship over an adult is not a modelled concept and
+          the API refuses it: it would let a safeguarding holder give a third
+          party standing access to an adult member's health record.
+        */}
+        {m.isMinor && canSeeGuardians ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionIconTile}>
+                <GuardianIcon color={c.primary} size={14} strokeWidth={1.5} />
+              </View>
+              <Text style={styles.sectionTitle}>Guardians</Text>
+              {canManageGuardians ? (
+                <Pressable
+                  onPress={() => setGuardianPickerOpen(true)}
+                  style={styles.addRoleBtn}
+                  hitSlop={6}
+                  accessibilityLabel="Attach guardian"
+                >
+                  <Plus color={c.primary} size={16} strokeWidth={1.5} />
+                </Pressable>
+              ) : null}
+            </View>
+            <Card padding="md" style={{ gap: spacing.xs }}>
+              {guardians.isLoading ? (
+                <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.sm }} />
+              ) : (guardians.data ?? []).length === 0 ? (
+                <Text style={styles.emptyLine}>
+                  {canManageGuardians
+                    ? 'Nobody holds this record. Tap + to attach a guardian, or put a name and number on the emergency contact if they are not a member here.'
+                    : 'Nobody is recorded as a guardian.'}
+                </Text>
+              ) : (
+                <>
+                  {(guardians.data ?? []).map((g) => (
+                    <Pressable
+                      key={g.id}
+                      onLongPress={
+                        canManageGuardians
+                          ? () =>
+                              confirmRemoveGuardian(
+                                g.guardianMemberId,
+                                `${g.guardianFirstName} ${g.guardianLastName}`,
+                                m.firstName,
+                              )
+                          : undefined
+                      }
+                      delayLongPress={350}
+                      style={styles.guardianRow}
+                    >
+                      <Avatar
+                        photoUrl={g.guardianPhotoUrl}
+                        firstName={g.guardianFirstName}
+                        lastName={g.guardianLastName}
+                        size="sm"
+                      />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.guardianName} numberOfLines={1}>
+                          {g.guardianFirstName} {g.guardianLastName}
+                          {g.relationship ? ` · ${g.relationship}` : ''}
+                        </Text>
+                        <Text style={styles.linkRowMeta} numberOfLines={1}>
+                          {g.guardianBranchName}
+                        </Text>
+                        {/*
+                          A live link whose adult has been deactivated. Grant
+                          resolution needs both sides active, so this link
+                          reaches nobody and the row has to say so rather than
+                          looking like the child is covered.
+                        */}
+                        {!g.guardianIsActive ? (
+                          <Text style={styles.guardianStoodDown} numberOfLines={2}>
+                            Deactivated, so this link reaches nobody
+                          </Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  ))}
+                  {canManageGuardians ? (
+                    <Text style={styles.longPressHint}>
+                      Long-press a guardian to remove their access.
+                    </Text>
+                  ) : null}
+                </>
+              )}
+            </Card>
+          </View>
+        ) : null}
+
         {!m.redacted &&
         (m.emergencyContactName || m.emergencyContactPhone) ? (
           <Card padding="md" style={{ gap: spacing.sm }}>
@@ -739,6 +919,63 @@ export default function MemberProfile() {
         ) : null}
       </ScrollView>
 
+      {/*
+        No `branchId`, so the search spans every branch the caller's grants
+        reach. A guardian link is branch-independent by design, because a
+        parent who attends another branch must still reach their own child, and
+        scoping this to the child's branch would hide the correct answer.
+      */}
+      <MemberPickerSheet
+        open={guardianPickerOpen}
+        onClose={() => setGuardianPickerOpen(false)}
+        title="Attach a guardian"
+        subtitle={`They will get ${m.firstName}'s full record and health details. Only pick someone who should hold that.`}
+        excludeMemberIds={
+          new Set([id, ...(guardians.data ?? []).map((g) => g.guardianMemberId)])
+        }
+        onPick={(memberId, picked) => {
+          setGuardianPickerOpen(false);
+          setGuardianRelationship('');
+          setGuardianPicked({
+            id: memberId,
+            name: picked ? `${picked.firstName} ${picked.lastName}` : 'This member',
+          });
+        }}
+      />
+
+      {/*
+        The relationship is asked for after the person is picked rather than
+        alongside, because the picker is a search and this is one short answer
+        about somebody already chosen. Free text and skippable: families do not
+        fit a closed list, and the field is optional on the API.
+      */}
+      <GuardianRelationshipSheet
+        picked={guardianPicked}
+        childName={m.firstName}
+        value={guardianRelationship}
+        onChangeValue={setGuardianRelationship}
+        submitting={attachGuardian.isPending}
+        onCancel={() => setGuardianPicked(null)}
+        onConfirm={() => {
+          if (!guardianPicked) return;
+          const relationship = guardianRelationship.trim();
+          attachGuardian.mutate(
+            {
+              guardianMemberId: guardianPicked.id,
+              ...(relationship ? { relationship } : {}),
+            },
+            {
+              onSuccess: () => setGuardianPicked(null),
+              onError: (err) =>
+                alert.info(
+                  'Attach failed',
+                  err instanceof Error ? err.message : 'Please try again.',
+                ),
+            },
+          );
+        }}
+      />
+
       <RolePickerSheet
         open={rolePickerOpen}
         onClose={() => setRolePickerOpen(false)}
@@ -762,6 +999,64 @@ export default function MemberProfile() {
         }}
       />
     </SafeAreaView>
+  );
+}
+
+/**
+ * "What are they to this child?", asked once somebody has been picked.
+ *
+ * Free text rather than a list, matching the column: families do not fit a
+ * closed set, and the safeguarding page needs to show a reader something
+ * truthful rather than the word "guardian" five times over. Skippable, because
+ * the field is optional on the API and an unknown relationship should not stop
+ * a child being given a guardian.
+ */
+function GuardianRelationshipSheet({
+  picked,
+  childName,
+  value,
+  onChangeValue,
+  submitting,
+  onCancel,
+  onConfirm,
+}: {
+  picked: { id: string; name: string } | null;
+  childName: string;
+  value: string;
+  onChangeValue: (v: string) => void;
+  submitting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+
+  return (
+    <Modal visible={!!picked} animationType="slide" transparent onRequestClose={onCancel}>
+      <Pressable style={styles.modalBackdrop} onPress={onCancel}>
+        <Pressable style={styles.rolePickerSheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.rolePickerHandle} />
+          <Text style={styles.rolePickerTitle}>{picked?.name}</Text>
+          <Text style={styles.rolePickerSub}>
+            What are they to {childName}? You can leave this blank.
+          </Text>
+          <Input
+            value={value}
+            onChangeText={onChangeValue}
+            placeholder="Mother, Father, Grandparent, Carer"
+            maxLength={40}
+            autoCapitalize="words"
+          />
+          <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
+            <Button
+              label={submitting ? 'Attaching...' : 'Attach guardian'}
+              onPress={onConfirm}
+              disabled={submitting}
+            />
+            <Button label="Cancel" variant="secondary" onPress={onCancel} disabled={submitting} />
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 }
 
@@ -1269,6 +1564,16 @@ function makeStyles(c: ThemeColors) {
     gap: spacing.sm,
     paddingVertical: spacing.xs,
   },
+  guardianRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  guardianName: { ...typography.body, color: c.ink, fontWeight: '500' },
+  // The gold warning tone, not the red one. A deactivated guardian is a gap to
+  // close, not a breach: somebody held this child and has left.
+  guardianStoodDown: { ...typography.meta, color: c.goldDark, fontWeight: '500' },
   emptyLine: {
     ...typography.body,
     color: c.inkMuted,

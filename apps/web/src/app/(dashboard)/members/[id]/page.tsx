@@ -19,6 +19,7 @@ import { useAuthStore } from '@/lib/auth-store';
 import { MemberAvatar } from '@/components/member-avatar';
 import { Lock, BadgeCheck, Phone, MessageCircle, Home, History } from 'lucide-react';
 import { SafeguardingSection } from './_components/safeguarding-section';
+import { GuardianLinks } from '@/components/guardian-links';
 import { useConfirm } from '@/components/confirm-dialog';
 import type { MemberFollowupHistoryItem } from '@kairos/types';
 
@@ -437,6 +438,29 @@ export default function MemberDetailPage() {
           memberId={member.id}
           redacted={member.redacted}
           canEdit={canSeeSafeguarding}
+        />
+      )}
+
+      {/*
+        Guardians — minors only, behind the same read gate, because
+        guardianship over an adult is not a modelled concept and the attach
+        endpoint refuses it outright: it would let a safeguarding holder give a
+        third party standing access to an adult member's health record.
+
+        Managing takes the WRITE half, which a guardian does not hold. So a
+        parent reaching their own child's page sees who else holds the record
+        and cannot change it, which is the same asymmetry the API enforces:
+        self-asserted guardianship over somebody else's record is the thing
+        this has to refuse.
+
+        Here rather than only on the safeguarding queue so a guardian can be
+        attached to any child, not just one who happens to be in a queue.
+      */}
+      {member.isMinor && canSeeSafeguarding && (
+        <GuardianLinks
+          memberId={member.id}
+          memberName={member.firstName}
+          canManage={caps.has('safeguarding:write', { kind: 'branch', id: member.homeBranchId })}
         />
       )}
 
