@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react-native';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AdminCheckin from '../app/admin/checkin';
 
@@ -165,7 +165,12 @@ describe('the check-in desk', () => {
 
   it('fetches the next page when the usher reaches the end of the list', async () => {
     renderScreen();
-    await waitFor(() => expect(mockRoster).toHaveBeenCalledTimes(1));
+    // Waits for the first page to be ON SCREEN, not merely requested.
+    // `scrollToEnd` fires `endReached` on the list itself, and a list that
+    // has not rendered its first page has nothing to reach the end of, so
+    // waiting on the call count alone made this flake under load.
+    expect(await screen.findByText('Ada Obi')).toBeTruthy();
+    expect(mockRoster).toHaveBeenCalledTimes(1);
 
     mockRoster.mockResolvedValue(rosterPage(2, [['Ben', 'Eze']]));
     scrollToEnd();
@@ -185,12 +190,18 @@ describe('the check-in desk', () => {
       }),
     );
     renderScreen();
-    await waitFor(() => expect(mockRoster).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Zoe Zulu')).toBeTruthy();
+    expect(mockRoster).toHaveBeenCalledTimes(1);
 
     scrollToEnd();
     scrollToEnd();
 
-    await waitFor(() => expect(screen.getByText('Zoe Zulu')).toBeTruthy());
+    // Flushed before asserting, so a stray request has had its chance to
+    // land. Asserting the count straight after the scroll would pass whether
+    // or not a fourth page was on its way.
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(mockRoster).toHaveBeenCalledTimes(1);
   });
 

@@ -295,14 +295,41 @@ describe('POST /api/attendance/services/:id/records', () => {
 });
 
 describe('GET /api/attendance/services/:id/records', () => {
-  it('lists recorded attendance', async () => {
-    svc.listAttendance.mockResolvedValue([
+  const page = {
+    data: [
       { memberId: TEST_IDS.memberId, memberFirstName: 'Ada', memberLastName: 'Obi', attendanceStatus: 'Present' },
-    ]);
+    ],
+    meta: { page: 1, limit: 50, total: 1, totalPages: 1 },
+    summary: { Present: 1, Late: 0, Virtual: 0 },
+  };
+
+  it('lists recorded attendance', async () => {
+    svc.listAttendance.mockResolvedValue(page);
     const res = await app.request(`/api/attendance/services/${serviceId}/records`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data.summary.Present).toBe(1);
+  });
+
+  it('defaults to the first page when the caller asks for none', async () => {
+    svc.listAttendance.mockResolvedValue(page);
+    await app.request(`/api/attendance/services/${serviceId}/records`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(svc.listAttendance).toHaveBeenCalledWith(expect.anything(), expect.anything(), serviceId, {
+      page: 1,
+      limit: 50,
+    });
+  });
+
+  it('refuses a limit above the house cap rather than serving the register whole', async () => {
+    const res = await app.request(`/api/attendance/services/${serviceId}/records?limit=5000`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(res.status).toBe(400);
+    expect(svc.listAttendance).not.toHaveBeenCalled();
   });
 });
 

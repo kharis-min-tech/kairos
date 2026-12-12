@@ -15,6 +15,7 @@ import type {
   MemberHealthRecord,
   FormSubmission,
   FormSubmissionPayload,
+  RotaInstanceWithSummary,
 } from './entities';
 
 // ── Auth ───────────────────────────────────────────────────
@@ -1184,6 +1185,38 @@ export interface ServiceAttendanceRow {
   isFirstTimeVisitor: boolean;
   recordedBy: string;
   recordedAt: string;
+}
+
+/**
+ * One page of a department's rota window, plus a count that describes the
+ * whole window.
+ *
+ * `summary.cancelled` is what the rota tab's "Show cancelled (N)" toggle
+ * reads. Counting it client-side was right only while the window came back
+ * whole; paged, it would report the cancellations among the first fifty
+ * services under a label that names the window.
+ */
+export interface RotaInstanceListResponse
+  extends PaginatedResponse<RotaInstanceWithSummary> {
+  summary: { cancelled: number };
+}
+
+/**
+ * The status tally for the WHOLE service, not the page on screen.
+ *
+ * The registers used to count these over whatever rows they had loaded,
+ * which was right only while the list was complete. Paged, a client-side
+ * tally describes one page under a name that claims to describe the
+ * service, so the server computes it.
+ */
+export interface AttendanceStatusSummary {
+  Present: number;
+  Late: number;
+  Virtual: number;
+}
+
+export interface ServiceAttendanceResponse extends PaginatedResponse<ServiceAttendanceRow> {
+  summary: AttendanceStatusSummary;
 }
 
 // ── Self check-in ─────────────────────────────────────────

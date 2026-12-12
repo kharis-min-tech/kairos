@@ -5,10 +5,10 @@ import type { ApiResponse, PaginatedResponse } from '@kairos/types';
 /** The house page size for mobile lists. */
 export const MOBILE_PAGE_SIZE = 50;
 
-export interface PagedQueryOptions<T> {
+export interface PagedQueryOptions<T, P extends PaginatedResponse<T> = PaginatedResponse<T>> {
   queryKey: QueryKey;
   /** One page from the api-client. Hand it the page and size it is given. */
-  fetchPage: (page: number, limit: number) => Promise<ApiResponse<PaginatedResponse<T>>>;
+  fetchPage: (page: number, limit: number) => Promise<ApiResponse<P>>;
   enabled?: boolean;
   limit?: number;
 }
@@ -28,7 +28,12 @@ export interface PagedQueryOptions<T> {
  * invisible until a list grows past one page, which is exactly when nobody
  * is watching.
  */
-export function usePagedQuery<T>({ queryKey, fetchPage, enabled, limit }: PagedQueryOptions<T>) {
+export function usePagedQuery<T, P extends PaginatedResponse<T> = PaginatedResponse<T>>({
+  queryKey,
+  fetchPage,
+  enabled,
+  limit,
+}: PagedQueryOptions<T, P>) {
   const pageSize = limit ?? MOBILE_PAGE_SIZE;
 
   const query = useInfiniteQuery({
@@ -58,5 +63,14 @@ export function usePagedQuery<T>({ queryKey, fetchPage, enabled, limit }: PagedQ
    */
   const total = query.data?.pages[0]?.meta?.total ?? rows.length;
 
-  return { ...query, rows, total, pageSize };
+  /**
+   * The first page as the server sent it, for an endpoint that hangs a
+   * whole-collection summary off the page (the attendance register's status
+   * tally, for one). Reading it off page 0 rather than the latest page keeps
+   * it stable as more pages load, since it describes the collection and not
+   * the window.
+   */
+  const firstPage = query.data?.pages[0];
+
+  return { ...query, rows, total, pageSize, firstPage };
 }

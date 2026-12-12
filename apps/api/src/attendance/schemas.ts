@@ -65,6 +65,24 @@ export const rosterQuerySchema = z.object({
   search: z.string().max(150).optional(),
 });
 
+/**
+ * The recorded roll for one service. Grows per member per service, so a
+ * well-attended branch's register is a few hundred rows and nothing trims
+ * it. The status tally comes back as a summary rather than being counted
+ * client-side, because a tally over one page describes the page.
+ */
+export const listAttendanceQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  /**
+   * Narrows the page, never the summary. The register's status chips used to
+   * filter the rows already on screen, which stops being the same thing once
+   * the list pages: "Virtual" would show the virtual attendees among the
+   * first fifty while the tile above it counted all twelve.
+   */
+  status: z.enum(['Present', 'Late', 'Virtual']).optional(),
+});
+
 // ── Record attendance (bulk upsert) ────────────────────────
 
 const existingEntrySchema = z.object({

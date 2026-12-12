@@ -35,7 +35,13 @@ import {
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
 import { CHURCH_SCOPE } from '@kairos/types';
+import type {
+  MembershipBranchViewEnrolledRow,
+  MembershipBranchViewWaitlistRow,
+} from '@kairos/types';
 import { api } from '@/lib/api-client';
+import { usePagedQuery } from '@/lib/use-paged-query';
+import { ListFooter } from '@/components/list-footer';
 import {
   MembershipInterestSheet,
   type MembershipInterestAnswers,
@@ -90,10 +96,36 @@ export default function MembershipScreen() {
     queryFn: async () => (await api.membership.me()).data ?? null,
   });
 
-  const branchView = useQuery({
-    queryKey: ['membership', 'branch-view'],
-    queryFn: async () => (await api.membership.branchView()).data ?? null,
-    enabled: isChampion || isAdmin || isGroupLeader,
+  /**
+   * The waitlist and the admitted list page independently, so each gets its
+   * own paged query. They come off the same endpoint, which serves both: each
+   * hook asks for its own page and pins the other list to a single row, so
+   * neither request carries a page the screen will not render.
+   */
+  const canSeeBranchView = isChampion || isAdmin || isGroupLeader;
+  const waitlist = usePagedQuery<MembershipBranchViewWaitlistRow>({
+    queryKey: ['membership', 'branch-view', 'waitlist'],
+    enabled: canSeeBranchView,
+    fetchPage: async (page, limit) => {
+      const res = await api.membership.branchView({
+        waitlistPage: page,
+        enrolledPage: 1,
+        limit,
+      });
+      return { ...res, data: res.data?.waitlist };
+    },
+  });
+  const enrolled = usePagedQuery<MembershipBranchViewEnrolledRow>({
+    queryKey: ['membership', 'branch-view', 'enrolled'],
+    enabled: canSeeBranchView,
+    fetchPage: async (page, limit) => {
+      const res = await api.membership.branchView({
+        waitlistPage: 1,
+        enrolledPage: page,
+        limit,
+      });
+      return { ...res, data: res.data?.enrolled };
+    },
   });
 
   const express = useMutation({
@@ -151,9 +183,10 @@ export default function MembershipScreen() {
           leaving={withdrawInterest.isPending}
         />
 
-        {branchView.data ? (
+        {canSeeBranchView ? (
           <ChampionBranchView
-            view={branchView.data}
+            waitlist={waitlist}
+            enrolled={enrolled}
             scope={isChampion || isAdmin ? 'branch' : 'group'}
             styles={styles}
             c={c}
@@ -408,61 +441,69 @@ function MyMembership({
  * reading the people they lead, which `scope` labels.
  */
 function ChampionBranchView({
-  view,
+  waitlist,
+  enrolled,
   scope,
   styles,
   c,
 }: {
-  view: NonNullable<Awaited<ReturnType<typeof api.membership.branchView>>['data']>;
+  waitlist: ReturnType<typeof usePagedQuery<MembershipBranchViewWaitlistRow>>;
+  enrolled: ReturnType<typeof usePagedQuery<MembershipBranchViewEnrolledRow>>;
   scope: 'branch' | 'group';
   styles: ReturnType<typeof makeStyles>;
   c: ReturnType<typeof useColors>;
 }) {
-  const { waitlist, enrolled } = view;
   // A Champion is reading a branch; a group leader is reading the people they
   // lead. Say which, so a partial list is never mistaken for the whole one.
   const isGroup = scope === 'group';
+  // The heading counts come off the server's total, not the rows loaded.
+  const waitingRows = waitlist.rows;
+  const enrolledRows = enrolled.rows;
   return (
     <Card style={styles.card}>
       <View style={styles.cardHead}>
         <Users color={c.primary} size={16} strokeWidth={1.8} />
         <Text style={styles.cardTitle}>
-          {isGroup ? 'Your people waiting' : 'Branch waitlist'} ({waitlist.length})
+          {isGroup ? 'Your people waiting' : 'Branch waitlist'} ({waitlist.total})
         </Text>
       </View>
-      {waitlist.length === 0 ? (
+      {waitingRows.length === 0 ? (
         <Text style={styles.metaText}>
           {isGroup
             ? 'Nobody you lead is currently waiting.'
             : 'Nobody from your branch is currently waiting.'}
         </Text>
       ) : (
-        waitlist.map((row) => (
-          <View key={row.id} style={styles.branchRow}>
-            <Text style={styles.branchRowName}>
-              {row.memberFirstName} {row.memberLastName}
-            </Text>
-            <Text style={styles.metaText}>
-              Waiting {row.waitingDays}d · added {formatShortDate(row.expressedAt)}
-            </Text>
-          </View>
-        ))
+        <>
+          {waitingRows.map((row) => (
+            <View key={row.id} style={styles.branchRow}>
+              <Text style={styles.branchRowName}>
+                {row.memberFirstName} {row.memberLastName}
+              </Text>
+              <Text style={styles.metaText}>
+                Waiting {row.waitingDays}d · added {formatShortDate(row.expressedAt)}
+              </Text>
+            </View>
+          ))}
+          <ListFooter query={waitlist} noun="waiting" />
+        </>
       )}
 
       <View style={[styles.cardHead, { marginTop: spacing.md }]}>
         <GraduationCap color={c.primary} size={16} strokeWidth={1.8} />
         <Text style={styles.cardTitle}>
-          {isGroup ? 'Your people admitted' : 'Admitted from your branch'} ({enrolled.length})
+          {isGroup ? 'Your people admitted' : 'Admitted from your branch'} ({enrolled.total})
         </Text>
       </View>
-      {enrolled.length === 0 ? (
+      {enrolledRows.length === 0 ? (
         <Text style={styles.metaText}>
           {isGroup
             ? 'No one you lead is currently enrolled.'
             : 'No one from your branch is currently enrolled.'}
         </Text>
       ) : (
-        enrolled.map((row) => (
+        <>
+          {enrolledRows.map((row) => (
           <View key={row.enrollmentId} style={styles.branchRow}>
             <Text style={styles.branchRowName}>
               {row.memberFirstName} {row.memberLastName}
@@ -471,7 +512,9 @@ function ChampionBranchView({
               {row.cohortName} · admitted {formatShortDate(row.enrolledAt)}
             </Text>
           </View>
-        ))
+          ))}
+          <ListFooter query={enrolled} noun="admitted" />
+        </>
       )}
     </Card>
   );

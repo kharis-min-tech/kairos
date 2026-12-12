@@ -4,6 +4,7 @@ import { authMiddleware, getAuth } from '../middleware/auth';
 import { db } from '../db';
 import { successResponse, ValidationError } from '@kairos/utils';
 import {
+  branchMembershipViewQuerySchema,
   createCohortSchema,
   updateCohortSchema,
   listCohortsQuerySchema,
@@ -64,10 +65,16 @@ membershipRouter.get('/me', async (c) => {
 // Gate is enforced in the service: MembershipAdmin at church scope OR any
 // active MembershipChampion grant on some branch.
 
-membershipRouter.get('/branch-view', async (c) => {
-  const auth = getAuth(c);
-  return c.json(successResponse(await getBranchMembershipView(db, auth)));
-});
+membershipRouter.get(
+  '/branch-view',
+  zValidator('query', branchMembershipViewQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    return c.json(
+      successResponse(await getBranchMembershipView(db, auth, c.req.valid('query'))),
+    );
+  },
+);
 
 // ── The interest pool ─────────────────────────────────────────────────────
 // Enrolment is not self-service. Expressing interest puts a member in a

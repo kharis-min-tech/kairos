@@ -678,15 +678,103 @@ describe('self check-in via a verified QR token', () => {
 // ── listAttendance ─────────────────────────────────────────
 
 describe('listAttendance', () => {
+  const PAGE_1 = { page: 1, limit: 50 };
+  const svc = [{ ...sampleService, preacherFirstName: null, preacherLastName: null }];
+  /** getService runs a second select for its category breakdown. */
+  const svcCounts = [{ value: 0, members: 0, returners: 0, visitors: 0, children: 0 }];
+  const row = {
+    memberId,
+    memberFirstName: 'Ada',
+    memberLastName: 'Obi',
+    attendanceStatus: 'Present',
+    isFirstTimeVisitor: false,
+  };
+
+  /** The nth select's chain, so a test can read the argument a method got. */
+  function chain(i: number): Record<string, ReturnType<typeof vi.fn>> {
+    const c = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[i]?.value;
+    if (!c) throw new Error(`no select at index ${i}`);
+    return c as Record<string, ReturnType<typeof vi.fn>>;
+  }
+
   it('returns recorded attendance joined with member names', async () => {
+    setupSelectSequence(svc, svcCounts, [row], [{ value: 1 }], []);
+    const result = await listAttendance(mockDb, adminAuth, serviceId, PAGE_1);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]!.attendanceStatus).toBe('Present');
+  });
+
+  it('asks for one page rather than every row of the service', async () => {
+    setupSelectSequence(svc, svcCounts, [], [{ value: 0 }], []);
+    await listAttendance(mockDb, adminAuth, serviceId, { page: 4, limit: 25 });
+    // selects 0 and 1 are getService; select 2 is the page.
+    expect(chain(2)['limit']!.mock.calls[0]![0]).toBe(25);
+    expect(chain(2)['offset']!.mock.calls[0]![0]).toBe(75);
+  });
+
+  /**
+   * The counts are the reason this one needed a summary rather than just a
+   * page. The mobile register tallied Present / Late / Virtual over the rows
+   * it had, and showed `rows.length` as the total; once the list pages, both
+   * describe fifty people rather than the service. So the tally moves to a
+   * GROUP BY on the server and covers every row of the service, whichever
+   * page is on screen.
+   */
+  it('counts the whole service, not the page on screen', async () => {
     setupSelectSequence(
-      [{ ...sampleService, preacherFirstName: null, preacherLastName: null }], // getService
-      [{ value: 1 }], // count
-      [{ memberId, memberFirstName: 'Ada', memberLastName: 'Obi', attendanceStatus: 'Present', isFirstTimeVisitor: false }],
+      svc,
+      svcCounts,
+      [row],
+      [{ value: 412 }],
+      [
+        { attendanceStatus: 'Present', value: 300 },
+        { attendanceStatus: 'Late', value: 100 },
+        { attendanceStatus: 'Virtual', value: 12 },
+      ],
     );
-    const result = await listAttendance(mockDb, adminAuth, serviceId);
-    expect(result).toHaveLength(1);
-    expect(result[0]!.attendanceStatus).toBe('Present');
+    const result = await listAttendance(mockDb, adminAuth, serviceId, { page: 1, limit: 50 });
+    expect(result.meta.total).toBe(412);
+    expect(result.summary).toEqual({ Present: 300, Late: 100, Virtual: 12 });
+    // The tally query must not inherit the page's window, or it describes
+    // fifty rows under a name that claims to describe the service.
+    expect(chain(4)['limit']).not.toHaveBeenCalled();
+    expect(chain(4)['offset']).not.toHaveBeenCalled();
+    expect(chain(4)['groupBy']).toHaveBeenCalled();
+  });
+
+  it('reports a zero for a status nobody on the service has', async () => {
+    setupSelectSequence(svc, svcCounts, [], [{ value: 0 }], []);
+    const result = await listAttendance(mockDb, adminAuth, serviceId, PAGE_1);
+    expect(result.summary).toEqual({ Present: 0, Late: 0, Virtual: 0 });
+  });
+
+  /**
+   * The chip filter narrows what is listed. It must not narrow the tiles
+   * above the list, or filtering to Late makes the register claim the
+   * service had only late arrivals.
+   */
+  it('narrows the page by status without narrowing the tally', async () => {
+    setupSelectSequence(svc, svcCounts, [row], [{ value: 100 }], [
+      { attendanceStatus: 'Present', value: 300 },
+      { attendanceStatus: 'Late', value: 100 },
+    ]);
+    const result = await listAttendance(mockDb, adminAuth, serviceId, {
+      ...PAGE_1,
+      status: 'Late',
+    });
+    // The page and its total carry the status; the tally does not.
+    expect(boundValues(chain(2)['where']!.mock.calls[0]![0])).toContain('Late');
+    expect(boundValues(chain(3)['where']!.mock.calls[0]![0])).toContain('Late');
+    expect(boundValues(chain(4)['where']!.mock.calls[0]![0])).not.toContain('Late');
+    expect(result.summary).toEqual({ Present: 300, Late: 100, Virtual: 0 });
+    expect(result.meta.total).toBe(100);
+  });
+
+  it('returns a well-formed empty page for a service nobody attended', async () => {
+    setupSelectSequence(svc, svcCounts, [], [{ value: 0 }], []);
+    const result = await listAttendance(mockDb, adminAuth, serviceId, PAGE_1);
+    expect(result.data).toEqual([]);
+    expect(result.meta).toEqual({ page: 1, limit: 50, total: 0, totalPages: 0 });
   });
 });
 

@@ -27,7 +27,13 @@ import {
   evaluateGraduationReadiness,
   isLiveEnrollment,
 } from '@kairos/types';
-import { NotFoundError, ForbiddenError, ConflictError, ValidationError } from '@kairos/utils';
+import {
+  NotFoundError,
+  ForbiddenError,
+  ConflictError,
+  ValidationError,
+  paginatedResponse,
+} from '@kairos/utils';
 import { logger } from '@kairos/utils';
 import {
   authHasAnyCapability,
@@ -1445,7 +1451,15 @@ export async function getMyMembership(db: Database, auth: AuthContext) {
  * every branch they cover. Not paginated: a branch's live pool + cohort
  * enrolments never exceed a few dozen rows.
  */
-export async function getBranchMembershipView(db: Database, auth: AuthContext) {
+export async function getBranchMembershipView(
+  db: Database,
+  auth: AuthContext,
+  query: { waitlistPage: number; enrolledPage: number; limit: number } = {
+    waitlistPage: 1,
+    enrolledPage: 1,
+    limit: 50,
+  },
+) {
   await lapseExpiredInterest(db);
 
   const admin = isMembershipAdmin(auth);
@@ -1498,7 +1512,15 @@ export async function getBranchMembershipView(db: Database, auth: AuthContext) {
     narrow(membershipInterest),
   );
 
-  const waitlist = await db
+  // The two lists page independently: they are different lists on one screen
+  // and moving through one has no business moving the other. Each carries its
+  // own total because both clients render the count as a heading, and a
+  // heading that counts the rows loaded rather than the people waiting is
+  // worse than no heading.
+  const waitlistOffset = (query.waitlistPage - 1) * query.limit;
+  const enrolledOffset = (query.enrolledPage - 1) * query.limit;
+
+  const waitlistRows = await db
     .select({
       id: membershipInterest.id,
       memberId: membershipInterest.memberId,
@@ -1516,14 +1538,21 @@ export async function getBranchMembershipView(db: Database, auth: AuthContext) {
     .innerJoin(members, eq(membershipInterest.memberId, members.id))
     .leftJoin(branches, eq(membershipInterest.branchId, branches.id))
     .where(waitlistWhere)
-    .orderBy(asc(membershipInterest.expressedAt));
+    .orderBy(asc(membershipInterest.expressedAt))
+    .limit(query.limit)
+    .offset(waitlistOffset);
+
+  const [waitlistTotal] = await db
+    .select({ value: count() })
+    .from(membershipInterest)
+    .where(waitlistWhere);
 
   const enrolledWhere = and(
     eq(membershipEnrollments.status, LIVE_ENROLLMENT_STATUS),
     narrow(membershipEnrollments),
   );
 
-  const enrolled = await db
+  const enrolledRows = await db
     .select({
       enrollmentId: membershipEnrollments.id,
       memberId: membershipEnrollments.memberId,
@@ -1541,9 +1570,29 @@ export async function getBranchMembershipView(db: Database, auth: AuthContext) {
     .leftJoin(branches, eq(membershipEnrollments.branchId, branches.id))
     .innerJoin(membershipCohorts, eq(membershipEnrollments.cohortId, membershipCohorts.id))
     .where(enrolledWhere)
-    .orderBy(desc(membershipEnrollments.enrolledAt));
+    .orderBy(desc(membershipEnrollments.enrolledAt))
+    .limit(query.limit)
+    .offset(enrolledOffset);
 
-  return { waitlist, enrolled };
+  const [enrolledTotal] = await db
+    .select({ value: count() })
+    .from(membershipEnrollments)
+    .where(enrolledWhere);
+
+  return {
+    waitlist: paginatedResponse(
+      waitlistRows,
+      waitlistTotal!.value,
+      query.waitlistPage,
+      query.limit,
+    ),
+    enrolled: paginatedResponse(
+      enrolledRows,
+      enrolledTotal!.value,
+      query.enrolledPage,
+      query.limit,
+    ),
+  };
 }
 
 // ── Small helpers ─────────────────────────────────────────────────────────

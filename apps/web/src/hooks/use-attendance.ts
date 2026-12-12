@@ -21,6 +21,8 @@ import type {
   AttendanceHeatmapParams,
   FrequencyBucketParams,
   FirstTimeReturningParams,
+  PageParams,
+  ServiceAttendanceStatus,
 } from '@kairos/types';
 
 // ── Service queries ────────────────────────────────────────
@@ -100,11 +102,19 @@ export function useServiceRosterPages(
   });
 }
 
-export function useServiceAttendance(serviceId: string) {
+/**
+ * One page of a service's register, with the status tally for the whole
+ * service on `summary`. The tally is deliberately not derived from the rows,
+ * which would describe the page rather than the service.
+ */
+export function useServiceAttendance(
+  serviceId: string,
+  params?: PageParams & { status?: ServiceAttendanceStatus },
+) {
   return useQuery({
-    queryKey: ['attendance', 'records', serviceId],
+    queryKey: ['attendance', 'records', serviceId, params],
     queryFn: async () => {
-      const res = await api.attendance.listAttendance(serviceId);
+      const res = await api.attendance.listAttendance(serviceId, params);
       return res.data!;
     },
     enabled: !!serviceId,

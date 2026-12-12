@@ -38,6 +38,9 @@ const mockDb = {
 function setupSelects(...results: unknown[]) {
   selectResults = results;
   selectCallIndex = 0;
+  // Cleared so `selectChain(n)` indexes this test's selects and not the
+  // accumulated results of every test before it.
+  (mockDb.select as ReturnType<typeof vi.fn>).mockClear();
   (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
     const r = selectResults[selectCallIndex] ?? selectResults[selectResults.length - 1] ?? [];
     selectCallIndex++;
@@ -76,6 +79,7 @@ function setupUpdate(returning: unknown[] = []) {
 import {
   declareMine,
   exportRegister,
+  listRegister,
   getDeclarationStats,
   getMyGiftAidStatus,
   listDeclarations,
@@ -547,6 +551,79 @@ describe('recordWithdrawal', () => {
 
 // ── Register ──────────────────────────────────────────────
 
+/** The nth select's chain, so a test can read the argument a method got. */
+function selectChain(i: number): Record<string, ReturnType<typeof vi.fn>> {
+  const c = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[i]?.value;
+  if (!c) throw new Error(`no select at index ${i}`);
+  return c as Record<string, ReturnType<typeof vi.fn>>;
+}
+
+describe('listRegister', () => {
+  const PAGE_1 = { status: 'active', page: 1, limit: 50 } as never;
+
+  it('returns one page of the register, shaped like the export', async () => {
+    setupSelects([{ declaration: row(), branchName: 'Peckham' }], [{ value: 1 }]);
+    const result = await listRegister(mockDb, giftAidAdmin, PAGE_1);
+    expect(result.data[0]).toMatchObject({ name: 'Ade Bolarinwa', postcode: 'SE1 2AB' });
+    expect(result.meta).toEqual({ page: 1, limit: 50, total: 1, totalPages: 1 });
+  });
+
+  it('asks for one page rather than every declaration', async () => {
+    setupSelects([], [{ value: 0 }]);
+    await listRegister(mockDb, giftAidAdmin, { status: 'active', page: 3, limit: 20 } as never);
+    expect(selectChain(0)['limit']!.mock.calls[0]![0]).toBe(20);
+    expect(selectChain(0)['offset']!.mock.calls[0]![0]).toBe(40);
+  });
+
+  /**
+   * An HMRC period puts `from` years in the past, so the total is the only
+   * thing telling an admin the register runs past the page they can see.
+   */
+  it('reports the whole register total, not the page length', async () => {
+    setupSelects([{ declaration: row(), branchName: 'Peckham' }], [{ value: 2140 }]);
+    const result = await listRegister(mockDb, giftAidAdmin, PAGE_1);
+    expect(result.meta.total).toBe(2140);
+    expect(result.meta.totalPages).toBe(43);
+  });
+
+  it('returns a well-formed empty page rather than a bare array', async () => {
+    setupSelects([], [{ value: 0 }]);
+    const result = await listRegister(mockDb, giftAidAdmin, PAGE_1);
+    expect(result.data).toEqual([]);
+    expect(result.meta).toEqual({ page: 1, limit: 50, total: 0, totalPages: 0 });
+  });
+
+  it('refuses a plain member', async () => {
+    await expect(listRegister(mockDb, auth(), PAGE_1)).rejects.toThrow(/Gift Aid admins/);
+  });
+
+  /**
+   * Reading a page of donor names and home addresses is donor-data access
+   * whether or not the whole register came down with it, and the
+   * cyber-security checklist asks who accessed it by name.
+   */
+  it('audits a paged read, counting the rows it actually handed over', async () => {
+    setupSelects(
+      [
+        { declaration: row(), branchName: 'Peckham' },
+        { declaration: row(), branchName: 'Peckham' },
+      ],
+      [{ value: 2140 }],
+    );
+    setupInsert([{ id: 'audit-1' }]);
+    await listRegister(mockDb, giftAidAdmin, PAGE_1);
+    const audit = insertValues.find(
+      (a): a is Record<string, unknown> =>
+        typeof a === 'object' && a !== null && !Array.isArray(a) && 'action' in a,
+    );
+    expect(audit).toBeDefined();
+    const meta = audit!['metadata'] as Record<string, unknown>;
+    expect(meta['rowCount']).toBe(2);
+    expect(meta['total']).toBe(2140);
+    expect(meta['page']).toBe(1);
+  });
+});
+
 describe('exportRegister', () => {
   it('shapes UK donors to the claim columns', async () => {
     setupSelects([{ declaration: row(), branchName: 'Peckham' }]);
@@ -614,6 +691,19 @@ describe('exportRegister', () => {
     await expect(
       exportRegister(mockDb, auth(), { status: 'active' } as never),
     ).rejects.toThrow(/Gift Aid admins/);
+  });
+
+  /**
+   * The CSV stays whole on purpose. A truncated export is a corrupt export:
+   * these rows are HMRC-facing evidence and finance reconciles against them,
+   * so a page boundary in the middle of a claim schedule is worse than a
+   * slow download.
+   */
+  it('does not window the export the CSV is built from', async () => {
+    setupSelects([{ declaration: row(), branchName: 'Peckham' }]);
+    await exportRegister(mockDb, giftAidAdmin, { status: 'active' } as never);
+    expect(selectChain(0)['limit']).not.toHaveBeenCalled();
+    expect(selectChain(0)['offset']).not.toHaveBeenCalled();
   });
 
   // The cyber-security checklist asks, by name, "who exported or accessed

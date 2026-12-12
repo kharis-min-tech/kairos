@@ -22,6 +22,17 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD d
 // refusing somebody a place on it because they did not know which day they
 // preferred would be the wrong trade. What they do answer helps the admin
 // team stream the cohorts.
+/**
+ * The champion view's two lists page independently: they are different lists
+ * on the same screen, so a page in one has no business moving the other.
+ * `limit` is shared because the house cap is the house cap.
+ */
+export const branchMembershipViewQuerySchema = z.object({
+  waitlistPage: z.coerce.number().int().min(1).default(1),
+  enrolledPage: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 export const expressInterestSchema = z.object({
   preferredClassDay: z.enum(MEMBERSHIP_CLASS_DAYS).optional(),
   startedAttendingOn: isoDate.optional(),

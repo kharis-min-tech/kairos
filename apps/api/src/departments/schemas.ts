@@ -281,17 +281,42 @@ export const reviewSwapRequestSchema = z.object({
   reviewNotes: z.string().max(2000).nullable().optional(),
 });
 
+/**
+ * `from` and `to` are both optional, so the default read was every rota the
+ * department had ever had, and each row then drove two more aggregate
+ * queries. Bounding this one bounds all three: the slot counts and the
+ * member previews fan out with `inArray` over the page's ids.
+ */
 export const listInstancesQuerySchema = z.object({
   from: z.string().regex(isoDateRegex).optional(),
   to: z.string().regex(isoDateRegex).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  /**
+   * `status` and `includeCancelled` narrow the page, never the summary. The
+   * rota tab used to filter the rows it held, which stops being the same
+   * thing once the window pages: the "Show cancelled (N)" toggle would count
+   * the cancellations among the first fifty services.
+   *
+   * `includeCancelled` defaults to true because that is what every caller got
+   * before the flag existed, and a default that silently drops rows is a
+   * worse trade than a default that shows one too many.
+   */
+  status: z.enum(['Draft', 'Published', 'Completed', 'Cancelled']).optional(),
+  includeCancelled: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+    .default(true),
 });
 
 export const rotaStatsQuerySchema = z.object({
   windowDays: z.coerce.number().int().min(1).max(180).optional(),
 });
 
+/** Swap requests accrue per week and are never trimmed. */
 export const listSwapRequestsQuerySchema = z.object({
   status: z.enum(['pending', 'approved', 'rejected', 'cancelled']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 export const listMyRotaQuerySchema = z.object({

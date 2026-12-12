@@ -30,6 +30,9 @@ const mockDb = {
 function setupSelectSequence(...results: unknown[]) {
   selectResults = results;
   selectCallIndex = 0;
+  // Cleared so a chain accessor indexes this test's selects rather than the
+  // accumulated results of every test before it.
+  (mockDb.select as ReturnType<typeof vi.fn>).mockClear();
   (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
     const r = selectResults[selectCallIndex] ?? selectResults[selectResults.length - 1];
     selectCallIndex++;
@@ -881,9 +884,73 @@ describe('getBranchMembershipView: a plain member cannot open the champion view'
   it('still lets a membership admin through', async () => {
     // Non-vacuity: the gate above refuses two callers, so this proves it is a
     // gate and not a blanket throw.
-    setupSelectSequence([]);
+    setupSelectSequence([], [{ value: 0 }], [], [{ value: 0 }]);
     const { getBranchMembershipView } = await import('./service');
     await expect(getBranchMembershipView(mockDb, membershipAdminAuth)).resolves.toBeDefined();
+  });
+});
+
+describe('getBranchMembershipView: both lists page', () => {
+  const PAGE_1 = { waitlistPage: 1, enrolledPage: 1, limit: 50 };
+  const waiting = {
+    id: 'mi-1',
+    memberId: 'm-1',
+    memberFirstName: 'Ada',
+    memberLastName: 'Obi',
+    branchId,
+    branchName: 'Peckham',
+    expressedAt: new Date(),
+    expiresAt: new Date(),
+    waitingDays: 12,
+  };
+
+  /** The nth select's chain, so a test can read the argument a method got. */
+  function chain(i: number): Record<string, ReturnType<typeof vi.fn>> {
+    const c = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[i]?.value;
+    if (!c) throw new Error(`no select at index ${i}`);
+    return c as Record<string, ReturnType<typeof vi.fn>>;
+  }
+
+  /**
+   * Two unbounded cumulative lists on one screen, and both clients render
+   * `({waitlist.length})` as the heading. Paged, that heading would count
+   * the rows loaded rather than the people waiting, so each list carries its
+   * own total.
+   */
+  it('pages each list independently and reports each real total', async () => {
+    setupSelectSequence(
+      [waiting], // the waitlist page
+      [{ value: 214 }], // people waiting
+      [], // the enrolled page
+      [{ value: 97 }], // people enrolled
+    );
+    const { getBranchMembershipView } = await import('./service');
+    const result = await getBranchMembershipView(mockDb, membershipAdminAuth, PAGE_1);
+    expect(result.waitlist.data).toHaveLength(1);
+    expect(result.waitlist.meta).toEqual({ page: 1, limit: 50, total: 214, totalPages: 5 });
+    expect(result.enrolled.data).toEqual([]);
+    expect(result.enrolled.meta).toEqual({ page: 1, limit: 50, total: 97, totalPages: 2 });
+  });
+
+  it('moves one list without moving the other', async () => {
+    setupSelectSequence([], [{ value: 214 }], [], [{ value: 97 }]);
+    const { getBranchMembershipView } = await import('./service');
+    await getBranchMembershipView(mockDb, membershipAdminAuth, {
+      waitlistPage: 3,
+      enrolledPage: 1,
+      limit: 20,
+    });
+    expect(chain(0)['limit']!.mock.calls[0]![0]).toBe(20);
+    expect(chain(0)['offset']!.mock.calls[0]![0]).toBe(40);
+    expect(chain(2)['offset']!.mock.calls[0]![0]).toBe(0);
+  });
+
+  it('counts the whole list, not the page, so neither count takes a window', async () => {
+    setupSelectSequence([], [{ value: 214 }], [], [{ value: 97 }]);
+    const { getBranchMembershipView } = await import('./service');
+    await getBranchMembershipView(mockDb, membershipAdminAuth, PAGE_1);
+    expect(chain(1)['limit']).not.toHaveBeenCalled();
+    expect(chain(3)['limit']).not.toHaveBeenCalled();
   });
 });
 
