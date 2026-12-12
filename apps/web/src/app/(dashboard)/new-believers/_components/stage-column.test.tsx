@@ -104,4 +104,34 @@ describe('StageColumn', () => {
     expect(screen.getByText('Completed')).toBeInTheDocument();
     expect(screen.queryByText(/Foundations of Faith/i)).not.toBeInTheDocument();
   });
+
+  /**
+   * The header count was `enrollments.length` and the board loaded the whole
+   * pipeline, so the two were the same number. Once the board pages they are
+   * not, and a column holding 212 people showing "60" is a branch-wide figure
+   * the screen has not counted.
+   */
+  it('shows both numbers when the page holds part of the stage', () => {
+    renderWithDnd(
+      <StageColumn
+        {...baseProps}
+        enrollments={[makeEnrollment()]}
+        stageTotal={212}
+      />,
+    );
+    expect(screen.getByText('1 of 212')).toBeInTheDocument();
+  });
+
+  it('shows one number when the page holds the whole stage', () => {
+    renderWithDnd(
+      <StageColumn {...baseProps} enrollments={[makeEnrollment()]} stageTotal={1} />,
+    );
+    expect(screen.getByText('1')).toBeInTheDocument();
+    expect(screen.queryByText(/of 1$/)).not.toBeInTheDocument();
+  });
+
+  it('falls back to the loaded count when no tally has arrived yet', () => {
+    renderWithDnd(<StageColumn {...baseProps} enrollments={[makeEnrollment()]} />);
+    expect(screen.getByText('1')).toBeInTheDocument();
+  });
 });

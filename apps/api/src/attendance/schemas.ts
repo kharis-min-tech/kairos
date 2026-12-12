@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFlag } from '../lib/query-flags';
 
 const serviceTypeEnum = z.enum(['Sunday', 'Midweek', 'Special']);
 const attendanceStatusEnum = z.enum(['Present', 'Late', 'Virtual']);
@@ -142,7 +143,7 @@ export const heatmapQuerySchema = z.object({
   departmentId: z.string().uuid().optional(),
   fellowshipId: z.string().uuid().optional(),
   engagedWindowMonths: engagedWindowMonthsField,
-  engagedOnly: z.coerce.boolean().default(true),
+  engagedOnly: booleanFlag.default(true),
 });
 
 export const frequencyBucketsQuerySchema = z.object({

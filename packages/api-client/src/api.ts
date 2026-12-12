@@ -44,8 +44,9 @@ import type {
   MemberDetailProtected,
   UpsertHealthRecordRequest,
   HealthRecordResponse,
-  UnguardedMinor,
-  DormantMinor,
+  UnguardedMinorListResponse,
+  DormantMinorListResponse,
+  MinorsQueueParams,
   ReviewMinorRequest,
   CreateFellowshipRequest,
   UpdateFellowshipRequest,
@@ -82,6 +83,7 @@ import type {
   UpdateEnrollmentRequest,
   RemoveEnrollmentRequest,
   EnrollmentListParams,
+  NewBelieverEnrollmentListResponse,
   BulkAdvanceEnrollmentsRequest,
   MentorFollowupItem,
   CreateMentorFollowupRequest,
@@ -570,17 +572,21 @@ export function createApiClient(
         client.get<ApiResponse<HealthRecordResponse>>(`/api/members/${encodeURIComponent(id)}/health-record`),
       upsertHealthRecord: (id: string, data: UpsertHealthRecordRequest) =>
         client.put<ApiResponse<HealthRecordResponse>>(`/api/members/${encodeURIComponent(id)}/health-record`, data),
-      listUnguardedMinors: (params?: { branchId?: string }) => {
+      listUnguardedMinors: (params?: MinorsQueueParams) => {
         const qs = new URLSearchParams();
         if (params?.branchId) qs.set('branchId', params.branchId);
+        if (params?.page !== undefined) qs.set('page', String(params.page));
+        if (params?.limit !== undefined) qs.set('limit', String(params.limit));
         const query = qs.toString();
-        return client.get<ApiResponse<UnguardedMinor[]>>(`/api/members/safeguarding/unguarded-minors${query ? `?${query}` : ''}`);
+        return client.get<ApiResponse<UnguardedMinorListResponse>>(`/api/members/safeguarding/unguarded-minors${query ? `?${query}` : ''}`);
       },
-      listDormantMinors: (params?: { branchId?: string }) => {
+      listDormantMinors: (params?: MinorsQueueParams) => {
         const qs = new URLSearchParams();
         if (params?.branchId) qs.set('branchId', params.branchId);
+        if (params?.page !== undefined) qs.set('page', String(params.page));
+        if (params?.limit !== undefined) qs.set('limit', String(params.limit));
         const query = qs.toString();
-        return client.get<ApiResponse<DormantMinor[]>>(`/api/members/safeguarding/dormant-minors${query ? `?${query}` : ''}`);
+        return client.get<ApiResponse<DormantMinorListResponse>>(`/api/members/safeguarding/dormant-minors${query ? `?${query}` : ''}`);
       },
       reviewMinor: (id: string, data: ReviewMinorRequest) =>
         client.post<ApiResponse<{ id: string }>>(`/api/members/safeguarding/dormant-minors/${encodeURIComponent(id)}/review`, data),
@@ -1270,7 +1276,12 @@ export function createApiClient(
           if (params?.startDate) qs.set('startDate', params.startDate);
           if (params?.endDate) qs.set('endDate', params.endDate);
           const query = qs.toString();
-          return client.get<ApiResponse<PaginatedResponse<any>>>(`/api/outreach/programs${query ? `?${query}` : ''}`);
+          // `summary` counts active and completed across everything the
+          // caller can see, so the two tabs can show real figures rather than
+          // counting the twenty rows this page happens to hold.
+          return client.get<
+            ApiResponse<PaginatedResponse<any> & { summary: { active: number; completed: number } }>
+          >(`/api/outreach/programs${query ? `?${query}` : ''}`);
         },
         get: (id: string) =>
           client.get<ApiResponse<any>>(`/api/outreach/programs/${encodeURIComponent(id)}`),
@@ -1413,7 +1424,9 @@ export function createApiClient(
           if (params?.limit) qs.set('limit', String(params.limit));
           if (params?.mentorId) qs.set('mentorId', params.mentorId);
           const q = qs.toString();
-          return client.get<ApiResponse<{ data: NewBelieverEnrollmentWithMember[]; total: number; page: number; limit: number }>>(`/api/new-believers/enrollments${q ? `?${q}` : ''}`);
+          return client.get<ApiResponse<NewBelieverEnrollmentListResponse>>(
+            `/api/new-believers/enrollments${q ? `?${q}` : ''}`,
+          );
         },
         bulkAdvance: (data: BulkAdvanceEnrollmentsRequest) =>
           client.post<ApiResponse<BulkAdvanceEnrollmentsResult>>('/api/new-believers/enrollments/bulk-advance', data),

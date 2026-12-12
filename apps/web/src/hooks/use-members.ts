@@ -182,22 +182,28 @@ export function useUpsertMemberHealthRecord(id: string) {
  * a 403, which surfaces as `error`/`isError` so the page can render an access
  * state rather than an empty list.
  */
-export function useUnguardedMinors(branchId?: string) {
+export function useUnguardedMinors(branchId?: string, params?: { page?: number; limit?: number }) {
   return useQuery({
-    queryKey: ['members', 'unguarded-minors', branchId ?? null],
+    queryKey: ['members', 'unguarded-minors', branchId ?? null, params ?? null],
     queryFn: async () => {
-      const res = await api.members.listUnguardedMinors(branchId ? { branchId } : undefined);
+      const res = await api.members.listUnguardedMinors({
+        ...(branchId ? { branchId } : {}),
+        ...params,
+      });
       return res.data!;
     },
   });
 }
 
 // Task #4 Phase B: dormant minors awaiting SG-Lead review.
-export function useDormantMinors(branchId?: string) {
+export function useDormantMinors(branchId?: string, params?: { page?: number; limit?: number }) {
   return useQuery({
-    queryKey: ['members', 'dormant-minors', branchId ?? null],
+    queryKey: ['members', 'dormant-minors', branchId ?? null, params ?? null],
     queryFn: async () => {
-      const res = await api.members.listDormantMinors(branchId ? { branchId } : undefined);
+      const res = await api.members.listDormantMinors({
+        ...(branchId ? { branchId } : {}),
+        ...params,
+      });
       return res.data!;
     },
   });

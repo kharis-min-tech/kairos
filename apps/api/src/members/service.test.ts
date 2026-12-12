@@ -26,6 +26,17 @@ function createChain(result: unknown = []) {
 
 let selectResults: unknown[];
 let selectCallIndex: number;
+/**
+ * The chains handed out, in order, so a test can say which query carried the
+ * window and which carried the count. `mock.results` on the spy itself
+ * accumulates across tests, so the list is reset per setup rather than read
+ * off the spy.
+ */
+let selectChains: Array<Record<string, ReturnType<typeof vi.fn>>> = [];
+const selectChain = (i: number) => selectChains[i]!;
+
+/** The default page, for the many tests that do not care which one. */
+const PAGE_1 = { page: 1, limit: 50 } as const;
 
 const mockDb = {
   select: vi.fn(),
@@ -34,22 +45,19 @@ const mockDb = {
 } as unknown as import('@kairos/database').Database;
 
 function setupSelect(result: unknown) {
-  selectResults = [result];
-  selectCallIndex = 0;
-  (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
-    const r = selectResults[selectCallIndex] ?? selectResults[selectResults.length - 1];
-    selectCallIndex++;
-    return createChain(r);
-  });
+  setupSelectSequence(result);
 }
 
 function setupSelectSequence(...results: unknown[]) {
   selectResults = results;
   selectCallIndex = 0;
+  selectChains = [];
   (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
     const r = selectResults[selectCallIndex] ?? selectResults[selectResults.length - 1];
     selectCallIndex++;
-    return createChain(r);
+    const chain = createChain(r);
+    selectChains.push(chain as Record<string, ReturnType<typeof vi.fn>>);
+    return chain;
   });
 }
 
@@ -1910,33 +1918,34 @@ describe('listUnguardedMinors', () => {
   };
 
   it('admin gets the list (no capability query) with guardianStatus "none"', async () => {
-    setupSelect([unguardedRow]); // single select: the minors query
-    const result = await listUnguardedMinors(mockDb, adminAuth, {});
-    expect(result).toHaveLength(1);
-    expect(result[0]!.guardianStatus).toBe('none');
-    expect(result[0]!.guardianNames).toBeNull();
+    setupSelectSequence([unguardedRow], [{ value: 1 }]);
+    const result = await listUnguardedMinors(mockDb, adminAuth, PAGE_1);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]!.guardianStatus).toBe('none');
+    expect(result.data[0]!.guardianNames).toBeNull();
   });
 
   it('maps an inactive-guardian row to guardianStatus "inactive" with the names', async () => {
-    setupSelect([
-      { ...unguardedRow, linkedGuardianCount: 2, guardianNames: 'Emma Thompson, Joseph Thompson' },
-    ]);
-    const result = await listUnguardedMinors(mockDb, adminAuth, {});
-    expect(result[0]!.guardianStatus).toBe('inactive');
+    setupSelectSequence(
+      [{ ...unguardedRow, linkedGuardianCount: 2, guardianNames: 'Emma Thompson, Joseph Thompson' }],
+      [{ value: 1 }],
+    );
+    const result = await listUnguardedMinors(mockDb, adminAuth, PAGE_1);
+    expect(result.data[0]!.guardianStatus).toBe('inactive');
     // Both named guardians, primary first — the point of the aggregate.
-    expect(result[0]!.guardianNames).toBe('Emma Thompson, Joseph Thompson');
+    expect(result.data[0]!.guardianNames).toBe('Emma Thompson, Joseph Thompson');
   });
 
   it('allows a Safeguarding Lead scoped to the branch', async () => {
     // One select: the minors query. Authority is read off the caller's grants,
     // so there is no lookup query any more.
-    setupSelect([unguardedRow]);
-    const result = await listUnguardedMinors(mockDb, sgLeadSameBranchAuth, {});
-    expect(result).toHaveLength(1);
+    setupSelectSequence([unguardedRow], [{ value: 1 }]);
+    const result = await listUnguardedMinors(mockDb, sgLeadSameBranchAuth, PAGE_1);
+    expect(result.data).toHaveLength(1);
   });
 
   it('forbids a caller with no safeguarding grant', async () => {
-    await expect(listUnguardedMinors(mockDb, leaderAuth, {}))
+    await expect(listUnguardedMinors(mockDb, leaderAuth, PAGE_1))
       .rejects.toThrow('need safeguarding access');
     expect(mockDb.select).not.toHaveBeenCalled();
   });
@@ -1944,20 +1953,44 @@ describe('listUnguardedMinors', () => {
   it('forbids a BRANCH ADMIN — branch administration is not safeguarding standing', async () => {
     // This gate used to accept an UNSCOPED `branch:read`, so a branch admin of
     // any branch could list any other branch's minors.
-    await expect(listUnguardedMinors(mockDb, branchAdminSameBranchAuth, { branchId }))
+    await expect(listUnguardedMinors(mockDb, branchAdminSameBranchAuth, { ...PAGE_1, branchId }))
       .rejects.toThrow('need safeguarding access');
   });
 
   it('forbids a Safeguarding Lead querying a branch they do not cover', async () => {
     // Holds SG-Lead in otherBranchId only; asks about branchId.
-    await expect(listUnguardedMinors(mockDb, sgLeadOtherBranchAuth, { branchId }))
+    await expect(listUnguardedMinors(mockDb, sgLeadOtherBranchAuth, { ...PAGE_1, branchId }))
       .rejects.toThrow('need safeguarding access');
   });
 
   it('allows a church-scoped SafeguardingHead to query any branch', async () => {
-    setupSelect([unguardedRow]);
-    const result = await listUnguardedMinors(mockDb, sgHeadAuth, { branchId });
-    expect(result).toHaveLength(1);
+    setupSelectSequence([unguardedRow], [{ value: 1 }]);
+    const result = await listUnguardedMinors(mockDb, sgHeadAuth, { ...PAGE_1, branchId });
+    expect(result.data).toHaveLength(1);
+  });
+
+  /**
+   * A branch that has never worked this queue accumulates, and the screen
+   * rendered every row with nothing saying how many there were. The count
+   * line is the point: a Safeguarding Lead looking at fifty children needs to
+   * know whether fifty is all of them.
+   */
+  it('windows the page and counts the whole queue', async () => {
+    setupSelectSequence([unguardedRow], [{ value: 73 }]);
+    const result = await listUnguardedMinors(mockDb, adminAuth, { page: 2, limit: 50 });
+
+    expect(result.meta).toEqual({ page: 2, limit: 50, total: 73, totalPages: 2 });
+    expect(selectChain(0)['limit']).toHaveBeenCalledWith(50);
+    expect(selectChain(0)['offset']).toHaveBeenCalledWith(50);
+    // The count is of the queue, so it must not carry the window.
+    expect(selectChain(1)['limit']).not.toHaveBeenCalled();
+    expect(selectChain(1)['offset']).not.toHaveBeenCalled();
+  });
+
+  it('counts the same branch the page is drawn from', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listUnguardedMinors(mockDb, sgHeadAuth, { ...PAGE_1, branchId });
+    expect(boundValues(selectChain(1)['where']!.mock.calls[0]![0])).toContain(branchId);
   });
 });
 

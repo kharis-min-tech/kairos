@@ -14,9 +14,23 @@ interface PipelineToolbarProps {
   onFilterStageChange: (value: NewBelieverStageValue | '') => void;
   sortBy: EnrollmentSortOption;
   onSortChange: (value: EnrollmentSortOption) => void;
-  /** Counts per stage for the chip badges. */
+  /**
+   * Counts per stage for the chip badges, across the whole pipeline.
+   *
+   * These must be the server's tally, not a count of the loaded page. The
+   * chips are stage FILTERS: pressing one asks the server for that stage, so
+   * a chip that counts the page promises a number and then fetches a
+   * different one.
+   */
   countsByStage: Record<string, number>;
+  /** The pipeline total, for the "All" chip. */
   totalCount: number;
+  /**
+   * How many rows are on screen right now, after paging and the search box.
+   * This is what the select button acts on, so it is what the select button
+   * says.
+   */
+  visibleCount: number;
   /** When true, render the Select / Deselect All controls. */
   canBulkSelect?: boolean;
   hasSelection?: boolean;
@@ -39,6 +53,7 @@ export function PipelineToolbar({
   onSortChange,
   countsByStage,
   totalCount,
+  visibleCount,
   canBulkSelect = false,
   hasSelection = false,
   onSelectAllVisible,
@@ -57,11 +72,18 @@ export function PipelineToolbar({
             aria-label="Search enrollments"
           />
         </div>
-        {canBulkSelect && totalCount > 0 && (
+        {canBulkSelect && visibleCount > 0 && (
           <div className="flex gap-2">
             {onSelectAllVisible && (
+              /*
+               * Named the count rather than "Select All". The handler is
+               * `onSelectAllVisible` and always was, but the label sat above a
+               * bulk stage advance on a board that loads part of a pipeline,
+               * so "All" was an invitation to read a page-wide write as a
+               * branch-wide one.
+               */
               <Button variant="outline" size="sm" onClick={onSelectAllVisible}>
-                Select All
+                Select these {visibleCount}
               </Button>
             )}
             {hasSelection && onDeselectAll && (

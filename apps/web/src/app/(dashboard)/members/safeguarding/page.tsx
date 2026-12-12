@@ -2,13 +2,30 @@
 
 import Link from 'next/link';
 import { useUnguardedMinors, useDormantMinors, useReviewMinor } from '@/hooks/use-members';
-import { Button, Card, CardContent } from '@kairos/ui';
+import { Button, Card, CardContent, Pagination } from '@kairos/ui';
 import { formatShortDate } from '@kairos/core';
-import type { UnguardedMinor, DormantMinor } from '@kairos/types';
+import type { UnguardedMinor, DormantMinor, PaginatedResponse } from '@kairos/types';
+import { usePagination } from '@/hooks/use-pagination';
 
 export default function SafeguardingReviewPage() {
-  const unguarded = useUnguardedMinors();
-  const dormant = useDormantMinors();
+  /*
+   * Two queues, each with its own page, because they are worked separately
+   * and moving through one has nothing to do with the other.
+   *
+   * Both were rendered whole off an unbounded endpoint, which was slow for a
+   * branch that had never worked them and, worse, gave neither list a total:
+   * fifty children on screen looked the same as fifty of seventy-three.
+   */
+  const unguardedPaging = usePagination();
+  const dormantPaging = usePagination();
+  const unguarded = useUnguardedMinors(undefined, {
+    page: unguardedPaging.page,
+    limit: unguardedPaging.limit,
+  });
+  const dormant = useDormantMinors(undefined, {
+    page: dormantPaging.page,
+    limit: dormantPaging.limit,
+  });
 
   return (
     <div className="space-y-8">
@@ -28,10 +45,18 @@ export default function SafeguardingReviewPage() {
           </p>
         </header>
         <UnguardedSection
-          minors={unguarded.data ?? []}
+          minors={unguarded.data?.data ?? []}
           isLoading={unguarded.isLoading}
           isError={unguarded.isError}
           error={unguarded.error}
+        />
+        <MinorsPaging
+          page={unguarded.data}
+          shown={unguarded.data?.data.length ?? 0}
+          onPageChange={unguardedPaging.setPage}
+          fallbackLimit={unguardedPaging.limit}
+          noun="minors"
+          disabled={unguarded.isLoading}
         />
       </section>
 
@@ -44,13 +69,55 @@ export default function SafeguardingReviewPage() {
           </p>
         </header>
         <DormantSection
-          minors={dormant.data ?? []}
+          minors={dormant.data?.data ?? []}
           isLoading={dormant.isLoading}
           isError={dormant.isError}
           error={dormant.error}
         />
+        <MinorsPaging
+          page={dormant.data}
+          shown={dormant.data?.data.length ?? 0}
+          onPageChange={dormantPaging.setPage}
+          fallbackLimit={dormantPaging.limit}
+          noun="child records"
+          disabled={dormant.isLoading}
+        />
       </section>
     </div>
+  );
+}
+
+/**
+ * The paging line for either queue. One component because the two sections
+ * take the same shape and the only thing that differs is the noun.
+ */
+function MinorsPaging({
+  page,
+  shown,
+  onPageChange,
+  fallbackLimit,
+  noun,
+  disabled,
+}: {
+  page: PaginatedResponse<unknown> | undefined;
+  shown: number;
+  onPageChange: (page: number) => void;
+  fallbackLimit: number;
+  noun: string;
+  disabled: boolean;
+}) {
+  if (!page) return null;
+  return (
+    <Pagination
+      page={page.meta.page}
+      totalPages={page.meta.totalPages}
+      total={page.meta.total}
+      limit={page.meta.limit ?? fallbackLimit}
+      shown={shown}
+      onPageChange={onPageChange}
+      noun={noun}
+      disabled={disabled}
+    />
   );
 }
 

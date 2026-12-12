@@ -8,12 +8,26 @@ let minors: UnguardedMinor[] = [];
 let isLoading = false;
 let isError = false;
 let error: { message: string } | null = null;
+/** Overridable so a test can put the queue on a page of several. */
+let unguardedMeta = { page: 1, limit: 50, total: 0, totalPages: 1 };
+
+const paged = <T,>(data: T[], meta: typeof unguardedMeta) => ({ data, meta });
 
 vi.mock('@/hooks/use-members', () => ({
-  useUnguardedMinors: () => ({ data: minors, isLoading, isError, error }),
+  useUnguardedMinors: () => ({
+    data: paged(minors, { ...unguardedMeta, total: unguardedMeta.total || minors.length }),
+    isLoading,
+    isError,
+    error,
+  }),
   // #4 Phase B additions — kept default-empty so existing tests don't break;
   // dormant-minors tests can be added in a follow-up.
-  useDormantMinors: () => ({ data: [], isLoading: false, isError: false, error: null }),
+  useDormantMinors: () => ({
+    data: paged([], { page: 1, limit: 50, total: 0, totalPages: 1 }),
+    isLoading: false,
+    isError: false,
+    error: null,
+  }),
   useReviewMinor: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
@@ -50,6 +64,7 @@ beforeEach(() => {
   isLoading = false;
   isError = false;
   error = null;
+  unguardedMeta = { page: 1, limit: 50, total: 0, totalPages: 1 };
 });
 
 describe('SafeguardingReviewPage', () => {
@@ -98,5 +113,41 @@ describe('SafeguardingReviewPage', () => {
 
     expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0);
     expect(screen.queryByText('No minors currently need attention')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Both queues were rendered whole off an unbounded endpoint. The page is the
+ * smaller half of the fix: the total is what tells a Safeguarding Lead
+ * whether the children on screen are all of them.
+ */
+describe('SafeguardingReviewPage — the queues page', () => {
+  it('says how many minors are without a guardian in total', () => {
+    minors = [noGuardian];
+    unguardedMeta = { page: 1, limit: 50, total: 73, totalPages: 2 };
+    render(<SafeguardingReviewPage />, { wrapper });
+
+    const navs = screen.getAllByRole('navigation', { name: 'Pagination' });
+    expect(navs).toHaveLength(1);
+    expect(navs[0]!.textContent).toContain('of 73 minors');
+  });
+
+  it('advances the unguarded queue without touching the dormant one', () => {
+    minors = [noGuardian];
+    unguardedMeta = { page: 1, limit: 50, total: 73, totalPages: 2 };
+    render(<SafeguardingReviewPage />, { wrapper });
+
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    // Only the unguarded queue has more than one page, so only it shows
+    // controls: the two are paged separately and on purpose.
+    expect(screen.getAllByRole('navigation', { name: 'Pagination' })).toHaveLength(1);
+  });
+
+  it('shows no controls when both queues fit on one page', () => {
+    minors = [noGuardian];
+    unguardedMeta = { page: 1, limit: 50, total: 1, totalPages: 1 };
+    render(<SafeguardingReviewPage />, { wrapper });
+
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
   });
 });

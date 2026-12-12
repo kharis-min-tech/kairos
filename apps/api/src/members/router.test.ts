@@ -562,9 +562,12 @@ describe('GET /api/members/safeguarding/unguarded-minors', () => {
   });
 
   it('returns the list for an admin (not captured by /:id)', async () => {
-    mockDb.select.mockReturnValueOnce(chainTo([
-      { id: 'minor-1', firstName: 'Lily', lastName: 'Thompson', dateOfBirth: '2016-01-01', branchName: 'London', linkedGuardianCount: 0, guardianNames: null },
-    ]));
+    mockDb.select
+      .mockReturnValueOnce(chainTo([
+        { id: 'minor-1', firstName: 'Lily', lastName: 'Thompson', dateOfBirth: '2016-01-01', branchName: 'London', linkedGuardianCount: 0, guardianNames: null },
+      ]))
+      // The queue's count, for the paging line.
+      .mockReturnValueOnce(chainTo([{ value: 73 }]));
 
     const res = await app.request('/api/members/safeguarding/unguarded-minors', {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -573,7 +576,17 @@ describe('GET /api/members/safeguarding/unguarded-minors', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as any;
     expect(body.success).toBe(true);
-    expect(body.data[0].guardianStatus).toBe('none');
+    expect(body.data.data[0].guardianStatus).toBe('none');
+    // The total is what makes a safeguarding queue readable: one row on
+    // screen out of seventy-three has to say so.
+    expect(body.data.meta).toEqual({ page: 1, limit: 50, total: 73, totalPages: 2 });
+  });
+
+  it('refuses a page size past the house cap rather than serving it', async () => {
+    const res = await app.request('/api/members/safeguarding/unguarded-minors?limit=5000', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(res.status).toBe(400);
   });
 
   it('returns 403 for a member without safeguarding access', async () => {

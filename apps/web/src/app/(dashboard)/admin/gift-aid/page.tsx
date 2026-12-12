@@ -32,6 +32,8 @@ import {
 } from '@kairos/types';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useDebounced } from '@/hooks/use-debounced';
+import { Pagination } from '@kairos/ui';
+import { totalPagesFor, usePagination } from '@/hooks/use-pagination';
 import {
   useExportGiftAidRegister,
   useGiftAidDeclarations,
@@ -69,6 +71,7 @@ export default function GiftAidAdminPage() {
   const [unmatchedOnly, setUnmatchedOnly] = useState(false);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounced(search, 300);
+  const paging = usePagination();
 
   const [withdrawId, setWithdrawId] = useState<string | null>(null);
   const [withdrawMethod, setWithdrawMethod] = useState<GiftAidCancellationMethod>('letter');
@@ -83,8 +86,22 @@ export default function GiftAidAdminPage() {
     ...(status !== 'all' ? { status } : {}),
     ...(unmatchedOnly ? { unmatched: true } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
-    limit: 50,
+    page: paging.page,
+    limit: paging.limit,
   });
+
+  /**
+   * Every filter on this card goes back to page 1. The register is ordered
+   * newest first and an admin working the "needs matching" queue narrows and
+   * widens it constantly, so without the reset a narrowed filter asks for the
+   * page number they happened to be on and renders an empty table. On a
+   * review queue that reads as "nothing left to match", which is the one
+   * wrong answer that stops the work rather than interrupting it.
+   */
+  const changeFilter = (apply: () => void) => {
+    apply();
+    paging.reset();
+  };
 
   const stats = useGiftAidStats();
 
@@ -197,14 +214,14 @@ export default function GiftAidAdminPage() {
           <div className="flex flex-wrap items-center gap-3">
             <Input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => changeFilter(() => setSearch(e.target.value))}
               placeholder="Search name, email or postcode"
               className="max-w-xs"
             />
             <CustomSelect
               size="sm"
               value={status}
-              onValueChange={(v) => setStatus(v as GiftAidStatus | 'all')}
+              onValueChange={(v) => changeFilter(() => setStatus(v as GiftAidStatus | 'all'))}
               options={[
                 { value: 'active', label: 'In force' },
                 { value: 'cancelled', label: 'Cancelled' },
@@ -216,7 +233,7 @@ export default function GiftAidAdminPage() {
               variant={unmatchedOnly ? 'default' : 'outline'}
               size="sm"
               className="gap-1"
-              onClick={() => setUnmatchedOnly((v) => !v)}
+              onClick={() => changeFilter(() => setUnmatchedOnly((v) => !v))}
             >
               <Link2 className="h-4 w-4" aria-hidden /> Needs matching
             </Button>
@@ -338,6 +355,19 @@ export default function GiftAidAdminPage() {
                 ))}
               </TableBody>
             </Table>
+          )}
+
+          {!!data && (
+            <Pagination
+              page={data.page}
+              totalPages={totalPagesFor(data.total, data.limit)}
+              total={data.total}
+              limit={data.limit}
+              shown={data.items.length}
+              onPageChange={paging.setPage}
+              noun="declarations"
+              disabled={isLoading}
+            />
           )}
 
           {matchId && (

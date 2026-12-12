@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFlag } from '../lib/query-flags';
 import { MEMBERSHIP_CLASS_DAYS } from '@kairos/types';
 
 const cohortStatuses = ['planned', 'active', 'completed', 'cancelled'] as const;
@@ -58,8 +59,8 @@ export const updateCohortSchema = createCohortSchema.partial();
 export const listCohortsQuerySchema = z.object({
   status: z.enum(cohortStatuses).optional(),
   /** Only cohorts currently accepting admissions. */
-  enrolmentOpen: z.coerce.boolean().optional(),
-  includeInactive: z.coerce.boolean().optional(),
+  enrolmentOpen: booleanFlag.optional(),
+  includeInactive: booleanFlag.optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });

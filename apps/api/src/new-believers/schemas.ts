@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFlag } from '../lib/query-flags';
 
 const stages = [
   'enrolled',
@@ -45,7 +46,7 @@ export const listEnrollmentsQuerySchema = z.object({
   stage: z.enum(stages).optional(),
   teacherId: z.string().uuid().optional(),
   mentorId: z.string().uuid().optional(),
-  stale: z.coerce.boolean().optional(), // only enrollments with no update in N days
+  stale: booleanFlag.optional(), // only enrollments with no update in N days
   sortBy: z.enum(['date-added', 'name', 'last-activity']).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(500).default(20),
@@ -92,7 +93,7 @@ export const recordAttendanceSchema = z.object({
  */
 export const listSessionsQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
-  upcoming: z.coerce.boolean().optional(),
+  upcoming: booleanFlag.optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });

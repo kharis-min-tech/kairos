@@ -20,9 +20,20 @@ vi.mock('@/lib/auth-store', () => ({
   useAuthStore: <T,>(selector?: (s: typeof authState) => T) => (selector ? selector(authState) : (authState as unknown as T)),
 }));
 
+/** Overridable so a test can put rows on a page of several. */
+let departmentsRows: unknown[] = [];
+
+/** Overridable so a test can put the list on a page of several. */
+let departmentsMeta: { total: number; page: number; totalPages: number; limit: number } = {
+  total: 0,
+  page: 1,
+  totalPages: 1,
+  limit: 20,
+};
+
 vi.mock('@/hooks/use-departments', () => ({
   useDepartments: () => ({
-    data: { data: [], meta: { total: 0, page: 1, totalPages: 1, limit: 20 } },
+    data: { data: departmentsRows, meta: departmentsMeta },
     isLoading: false,
     error: null,
   }),
@@ -71,5 +82,36 @@ describe('DepartmentsPage — persona CTAs', () => {
     authState = { user: { id: 'm-1', systemRole: 'member', homeBranchId: 'b-1' }, activeRole: 'member' };
     render(<DepartmentsPage />, { wrapper });
     expect(screen.queryByText(/\+ New Department/i)).toBeNull();
+  });
+});
+
+/**
+ * The hand-rolled prev/next said which page you were on and never how many
+ * rows there were. A screen showing a page looked the same whether that page
+ * was everything or a twentieth of it.
+ */
+describe('DepartmentsPage — paging', () => {
+  it('says how many departments there are in total, not just on this page', () => {
+    departmentsRows = [{ id: 'd-1', departmentName: 'Worship', branchName: 'Brixton' }];
+    departmentsMeta = { total: 412, page: 2, totalPages: 21, limit: 20 };
+    render(<DepartmentsPage />, { wrapper });
+
+    // textContent rather than a text matcher: the count line holds an en dash
+    // between the row numbers, which splits it across nodes.
+    const nav = screen.getByRole('navigation', { name: 'Pagination' });
+    expect(nav.textContent).toContain('of 412 departments');
+    expect(screen.getByText('Page 2 of 21')).toBeInTheDocument();
+    departmentsMeta = { total: 0, page: 1, totalPages: 1, limit: 20 };
+    departmentsRows = [];
+  });
+
+  it('shows no controls when everything fits on one page', () => {
+    departmentsRows = [{ id: 'd-1', departmentName: 'Worship', branchName: 'Brixton' }];
+    departmentsMeta = { total: 3, page: 1, totalPages: 1, limit: 20 };
+    render(<DepartmentsPage />, { wrapper });
+
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
+    departmentsMeta = { total: 0, page: 1, totalPages: 1, limit: 20 };
+    departmentsRows = [];
   });
 });

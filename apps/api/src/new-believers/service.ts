@@ -13,7 +13,7 @@ import {
   departments,
   mentorFollowups,
 } from '@kairos/database';
-import type { AuthContext } from '@kairos/types';
+import { NEW_BELIEVER_STAGES, type AuthContext, type NewBelieverStageValue } from '@kairos/types';
 import {
   NotFoundError,
   ForbiddenError,
@@ -268,7 +268,19 @@ export async function listEnrollments(
   // a scope object would make `enforceBranchScope` compare undefined to
   // undefined and pass. Answer nothing instead.
   if (!scopedBranchId) {
-    return { data: [], total: 0, page: query.page, limit: query.limit, totalPages: 0 };
+    return {
+      data: [],
+      total: 0,
+      page: query.page,
+      limit: query.limit,
+      totalPages: 0,
+      summary: {
+        byStage: Object.fromEntries(NEW_BELIEVER_STAGES.map((s) => [s, 0])) as Record<
+          NewBelieverStageValue,
+          number
+        >,
+      },
+    };
   }
   enforceBranchScope(auth, scopedBranchId);
 
@@ -310,18 +322,33 @@ export async function listEnrollments(
     }
   }
 
-  const conditions: Array<ReturnType<typeof eq> | ReturnType<typeof or>> = [];
-  if (scopedBranchId) conditions.push(eq(newBelieverEnrollments.branchId, scopedBranchId));
-  if (query.stage) conditions.push(eq(newBelieverEnrollments.stage, query.stage));
-  if (query.teacherId) conditions.push(eq(newBelieverEnrollments.teacherId, query.teacherId));
-  if (query.mentorId) conditions.push(eq(newBelieverEnrollments.mentorId, query.mentorId));
+  /**
+   * Two condition sets, because the board asks two different questions.
+   *
+   * `pipelineConditions` is the population: this branch, this teacher, this
+   * mentor, stale or not, and whatever the caller's persona allows. The stage
+   * tally is counted over that.
+   *
+   * `conditions` adds the stage filter and scopes the page and its total.
+   * The stage filter is the one filter the tally must NOT honour, because it
+   * narrows the very dimension the tally reports: honour it and five of the
+   * six columns read zero while holding people, which is worse than no
+   * numbers at all.
+   */
+  const pipelineConditions: Array<ReturnType<typeof eq> | ReturnType<typeof or>> = [];
+  if (scopedBranchId) pipelineConditions.push(eq(newBelieverEnrollments.branchId, scopedBranchId));
+  if (query.teacherId) pipelineConditions.push(eq(newBelieverEnrollments.teacherId, query.teacherId));
+  if (query.mentorId) pipelineConditions.push(eq(newBelieverEnrollments.mentorId, query.mentorId));
   if (query.stale) {
     // Shared predicate — keep behaviour in lock-step with getHealthSummary.
-    conditions.push(staleEnrollmentCondition());
+    pipelineConditions.push(staleEnrollmentCondition());
   } else {
-    conditions.push(eq(newBelieverEnrollments.isActive, true));
+    pipelineConditions.push(eq(newBelieverEnrollments.isActive, true));
   }
-  conditions.push(...personaConditions);
+  pipelineConditions.push(...personaConditions);
+
+  const conditions = [...pipelineConditions];
+  if (query.stage) conditions.push(eq(newBelieverEnrollments.stage, query.stage));
 
   const offset = (query.page - 1) * query.limit;
 
@@ -334,7 +361,7 @@ export async function listEnrollments(
         ? [desc(newBelieverEnrollments.updatedAt)]
         : [desc(newBelieverEnrollments.enrolledAt)];
 
-  const [rows, countRows] = await Promise.all([
+  const [rows, countRows, stageRows] = await Promise.all([
     db
       .select({
         id: newBelieverEnrollments.id,
@@ -377,9 +404,26 @@ export async function listEnrollments(
       .select({ total: count() })
       .from(newBelieverEnrollments)
       .where(and(...conditions)),
+    db
+      .select({ stage: newBelieverEnrollments.stage, value: count() })
+      .from(newBelieverEnrollments)
+      .where(and(...pipelineConditions))
+      .groupBy(newBelieverEnrollments.stage),
   ]);
 
   const totalCount = Number(countRows[0]?.total ?? 0);
+
+  // Every stage present and zeroed first. A column header reading nothing
+  // because its stage happened to hold no rows is indistinguishable from the
+  // tally having failed.
+  const byStage = Object.fromEntries(
+    NEW_BELIEVER_STAGES.map((stage) => [stage, 0]),
+  ) as Record<NewBelieverStageValue, number>;
+  for (const row of stageRows as Array<{ stage: string; value: number }>) {
+    if (row.stage in byStage) {
+      byStage[row.stage as NewBelieverStageValue] = Number(row.value);
+    }
+  }
 
   return {
     data: rows,
@@ -387,6 +431,7 @@ export async function listEnrollments(
     page: query.page,
     limit: query.limit,
     totalPages: Math.ceil(totalCount / query.limit),
+    summary: { byStage },
   };
 }
 
