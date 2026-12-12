@@ -301,7 +301,25 @@
         // minutes at most and single use, so a week-old code has been useless for
         // six days and twenty three hours. The only reason to keep one at all is
         // to be able to show that a replay was attempted.
-        "RETENTION_OAUTH_CODE_DAYS": "7"
+        "RETENTION_OAUTH_CODE_DAYS": "7",
+
+        // 2190 days, six years, from the date of contact. The ordinary
+        // limitation period. Mentor notes on a new believer sit on this clock
+        // too: that table carries no concern flags, and a disclosure belongs
+        // on a member follow-up where the flag and the longer clock apply.
+        "RETENTION_FOLLOWUP_DAYS": "2190",
+
+        // 27375 days, seventy five years, for a follow-up carrying a
+        // safeguarding concern. The IICSA recommendation, and what the Church
+        // of England and the Methodist Church keep. Decided by the church
+        // 12/12/2026.
+        //
+        // This value and the one above are a pair. If either is absent the
+        // whole follow-up purge is skipped and both are reported unset, so a
+        // half-configured environment can never delete a safeguarding record
+        // on the six year clock. That fail-safe is why the omission of these
+        // two from this block was quiet rather than destructive.
+        "RETENTION_SAFEGUARDING_FOLLOWUP_DAYS": "27375"
       },
       "observability": {
         "enabled": true

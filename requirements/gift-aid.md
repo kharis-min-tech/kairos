@@ -310,7 +310,7 @@ The three changes, all applied:
 
 Two open questions for the reviewers, carried in the review doc:
 
-- Is `privacy@kharis.org` the right contact for Gift Aid queries and cancellations, or should they go to a finance address? The donor-facing copy currently says the church office.
+- Is `dataprotection@kharis.org` the right contact for Gift Aid queries and cancellations, or should they go to a finance address? The donor-facing copy currently says the church office. (The address was `privacy@kharis.org` until 12/12/2026, when the app adopted the one the approved privacy statement names.)
 - Name six years, or say "as long as HM Revenue and Customs requires"? The draft names the figure, which is clearer for a donor but commits us to the longer reading of the two retention clocks.
 
 The substance the notice has to carry, for reference:
