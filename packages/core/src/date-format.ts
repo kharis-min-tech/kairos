@@ -14,6 +14,16 @@ function parseDateInput(value: DateInput): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/**
+ * Any date, in UK order, with the options you pass.
+ *
+ * **The spelled-out form is deliberate where it is used.** Decided 12/12/2026:
+ * dd/mm/yyyy is the default and what `formatShortDate` gives, but "21 May
+ * 2026" reads better in some places and stays. Meeting and rollcall screens
+ * also carry a weekday, which numeric format would drop. A future sweep should
+ * not flatten these: the bug was ever passing `undefined` as the locale, not
+ * the choice of style.
+ */
 export function formatDate(
   value: DateInput,
   options: Intl.DateTimeFormatOptions,
