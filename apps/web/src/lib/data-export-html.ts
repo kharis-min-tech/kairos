@@ -391,7 +391,7 @@ export function buildDataExportHtml(payload: ExportPayload): string {
         This document lists the information Kharis Church holds about you.
         You can print or save it as a PDF from your browser (File → Print, then
         choose <em>Save as PDF</em>). If anything looks wrong, please contact
-        <a href="mailto:privacy@kharis.org">privacy@kharis.org</a>.
+        <a href="mailto:dataprotection@kharis.org">dataprotection@kharis.org</a>.
       </p>
     </header>
 
@@ -445,7 +445,7 @@ export function buildDataExportHtml(payload: ExportPayload): string {
         This export covers Kharis Church's records about you. Additional
         material held about you, such as safeguarding notes or leader
         follow-ups, is available on request to
-        <a href="mailto:privacy@kharis.org">privacy@kharis.org</a>.
+        <a href="mailto:dataprotection@kharis.org">dataprotection@kharis.org</a>.
       </p>
       <p class="tiny">Kharis Church, data exported ${esc(exportedAtDisplay)}</p>
     </footer>

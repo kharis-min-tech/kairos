@@ -1,6 +1,20 @@
 import Link from 'next/link';
 
-export const AUP_VERSION = '2026-07-v1';
+/**
+ * Bumped to 2026-12-v3 on 12/12/2026 with the other three consented
+ * documents. Two reasons, and the second is the one that mattered.
+ *
+ * The published data protection contact changed from privacy@kharis.org to
+ * dataprotection@kharis.org, which is what the approved Kharis Ministries
+ * Privacy Statement names. That is a change to the words of this document.
+ *
+ * And the version shown here had drifted from the version the API records. A
+ * member was shown "Version 2026-07-v1" while their acceptance was stored as
+ * 2026-11-v2, so the string on the page did not identify the words they
+ * agreed to, which is the one job that string has. All four documents now
+ * display the version that is actually recorded.
+ */
+export const AUP_VERSION = '2026-12-v3';
 export const AUP_EFFECTIVE_DATE = '28 July 2026';
 
 /**
@@ -35,10 +49,10 @@ export function AcceptableUseBody() {
           If you are ever unsure whether something you are about to do is
           acceptable, please pause and ask a leader or contact us at{' '}
           <a
-            href="mailto:privacy@kharis.org"
+            href="mailto:dataprotection@kharis.org"
             className="font-medium text-[#5D3FD3] hover:underline"
           >
-            privacy@kharis.org
+            dataprotection@kharis.org
           </a>
           .
         </p>
@@ -78,10 +92,10 @@ export function AcceptableUseBody() {
             believe someone has used your account without your permission, tell
             us at once at{' '}
             <a
-              href="mailto:privacy@kharis.org"
+              href="mailto:dataprotection@kharis.org"
               className="font-medium text-[#5D3FD3] hover:underline"
             >
-              privacy@kharis.org
+              dataprotection@kharis.org
             </a>
             .
           </li>
@@ -216,10 +230,10 @@ export function AcceptableUseBody() {
           fellowship or department leader, to a Branch Administrator, or
           directly to us at{' '}
           <a
-            href="mailto:privacy@kharis.org"
+            href="mailto:dataprotection@kharis.org"
             className="font-medium text-[#5D3FD3] hover:underline"
           >
-            privacy@kharis.org
+            dataprotection@kharis.org
           </a>
           . We treat reports in confidence and will not penalise anyone for
           raising a concern in good faith.
@@ -303,10 +317,10 @@ export function AcceptableUseBody() {
         <p>
           Kharis Church:{' '}
           <a
-            href="mailto:privacy@kharis.org"
+            href="mailto:dataprotection@kharis.org"
             className="font-medium text-[#5D3FD3] hover:underline"
           >
-            privacy@kharis.org
+            dataprotection@kharis.org
           </a>
         </p>
       </Section>

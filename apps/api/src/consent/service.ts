@@ -36,14 +36,46 @@ import {
  * so its text is unchanged and re-asking for marketing consent would be
  * asking a fresh question we have no reason to ask.
  */
+
+/**
+ * ── Why `privacy` alone moved on to 2026-12-v3 ────────────────────────────
+ *
+ * The privacy notice in the app was an unapproved draft. It has been replaced
+ * word for word by the approved Kharis Ministries Privacy Statement, which is
+ * charity-wide rather than iKharis-specific. That is a material change and not
+ * a rename: the controller is now named as Kharis Ministries rather than
+ * Kharis Church, the contact address is dataprotection@kharis.org rather than
+ * privacy@kharis.org, the statement covers everyone whose data the charity
+ * holds rather than only people with an account, and the retention section
+ * gives criteria rather than the seven specific periods the draft published.
+ *
+ * Somebody who accepted 2026-11-v2 agreed to different words, so their
+ * acceptance cannot be carried over.
+ *
+ * ── Why terms, acceptable_use and admin_confidentiality followed ──────────
+ *
+ * The published data protection contact changed from privacy@kharis.org to
+ * dataprotection@kharis.org, which is what the approved statement names.
+ * All three documents carry that address, so all three changed.
+ *
+ * The second reason is the one that mattered. Each of those pages rendered
+ * its own version constant, and all three still said `2026-07-v1` while this
+ * function returned `2026-11-v2`. A member was shown one version string and
+ * their acceptance was stored under another, which defeats the only purpose
+ * the string has. The four pages and this map are now the same value, and
+ * they should be changed together or not at all.
+ *
+ * `marketing` stays at 1.0. It has no page and no text of its own, so there
+ * is nothing new to ask anybody.
+ */
 export function getCurrentConsentVersions(): Record<ConsentType, string> {
   return {
-    terms: process.env['CONSENT_VERSION_TERMS'] ?? '2026-11-v2',
-    privacy: process.env['CONSENT_VERSION_PRIVACY'] ?? '2026-11-v2',
+    terms: process.env['CONSENT_VERSION_TERMS'] ?? '2026-12-v3',
+    privacy: process.env['CONSENT_VERSION_PRIVACY'] ?? '2026-12-v3',
     marketing: process.env['CONSENT_VERSION_MARKETING'] ?? '1.0',
-    acceptable_use: process.env['CONSENT_VERSION_ACCEPTABLE_USE'] ?? '2026-11-v2',
+    acceptable_use: process.env['CONSENT_VERSION_ACCEPTABLE_USE'] ?? '2026-12-v3',
     admin_confidentiality:
-      process.env['CONSENT_VERSION_ADMIN_CONFIDENTIALITY'] ?? '2026-11-v2',
+      process.env['CONSENT_VERSION_ADMIN_CONFIDENTIALITY'] ?? '2026-12-v3',
   };
 }
 

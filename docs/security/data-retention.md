@@ -8,9 +8,14 @@ Two things get confused in retention conversations, so this document keeps them
 apart:
 
 - A **defined** period is one somebody has written down. Several of ours are
-  written down in a place that matters a great deal — the published privacy
-  notice at `apps/web/src/app/legal/privacy/page.tsx`, which members accept at
-  sign-in.
+  written down in the retention cron and in this document. **They are no longer
+  written down in the privacy notice.** As of 12/12/2026 the notice at
+  `apps/web/src/app/legal/privacy/page.tsx`, which members accept at sign-in,
+  is a word-for-word transcription of the approved Kharis Ministries Privacy
+  Statement (charity-wide, last updated November 2026). Its §12 gives the
+  *criteria* for how long data is kept and no specific periods, which UK GDPR
+  Art. 13(2)(a) permits. The page it replaced was an unapproved draft that
+  published seven specific periods, four of which the code did not honour.
 - An **enforced** period is one the system actually applies.
 
 Kairos has a reasonable set of defined periods and almost no enforcement. That
@@ -68,7 +73,7 @@ proposing it and nobody has agreed it yet.
 |---|---|
 | **Tables** | `members` (`packages/database/src/schema/members.ts:8`) |
 | **Data** | Name, middle name, date of birth, gender, email, phone, home and secondary address, profile photo URL, emergency contact name/phone/relationship, honorific, profession, password hash, last login |
-| **Period** | **Published:** active for the duration of membership; archived records "up to 6 years after you leave", after which the notice promises to "anonymise or delete the record" (`privacy/page.tsx:270-274`) |
+| **Period** | **No longer published.** The draft promised "up to 6 years after you leave", then anonymise or delete. Nothing enforced it, and a follow-up carrying a safeguarding concern now outlives it by 69 years, so the promise was withdrawn with the draft on 12/12/2026 rather than made true. Still undecided as an internal period. |
 | **Basis** | Legitimate interests (church administration and pastoral care); the 6-year tail is justified in the notice by safeguarding queries and demonstrating compliance |
 | **Enforced** | **No.** Nothing expires an inactive member row. A member deactivated in 2026 still holds full PII in 2040. `deleteMyAccount` is the only scrub and only the member can trigger it. |
 
@@ -79,7 +84,7 @@ proposing it and nobody has agreed it yet.
 | **Tables** | `members` where `member_type='child'`; `member_guardians` (`member-guardians.ts:19`, migration `0056`) |
 | **Data** | Everything above, plus the guardianship graph with a free-text `relationship` and `notes` |
 | **Threshold** | 16, from `MINOR_AGE_THRESHOLD` (`packages/types/src/minor.ts:10`) via `isMinorMember` |
-| **Period** | **Published:** "in line with our safeguarding policy", then transitioning to the adult schedule — but the notice says that happens "when a child turns 18" (`privacy/page.tsx:276-279`) while the code transitions at 16. See §4. |
+| **Period** | **No longer published.** The approved statement states no age. The code transitions at 16 (`packages/types/src/minor.ts:10`), which is what the cron does, so the 18-vs-16 contradiction is gone. |
 | **Basis** | Legal obligation under safeguarding law, plus legitimate interests |
 | **Enforced** | **Partly, and not as retention.** The 03:00 cron flips `member_type` at 16 (`cron/lifecycle.ts:105-131`). Guardianship rows survive untouched, with no end date and no review prompt. `safeguarding_reviewed_at` drives a 90-day re-surfacing on `/members/safeguarding`, which is a review nudge, not a retention control. |
 
@@ -213,7 +218,7 @@ a line in the privacy notice.
 |---|---|
 | **Tables** | `service_attendance` (`service-attendance.ts:13`), `fellowship_meeting_attendance` (`fellowship-meeting-attendance.ts:6`) |
 | **Data** | Presence, arrival time, first-time-visitor flag, who recorded it, free-text notes on fellowship attendance. Present-only rows — there is no "absent" record. |
-| **Period** | **Published: 3 years on a rolling basis for reporting** (`privacy/page.tsx:281-282`) |
+| **Period** | **No longer published**, and never enforced: nothing expires attendance. Undecided. |
 | **Basis** | Legitimate interests in running services and ministries |
 | **Enforced** | **No.** Neither table has a soft-delete column. Nothing deletes or expires a row. The only path is an FK cascade from `services` or `members`, and `deleteService` is itself a soft delete (`attendance/service.ts:470-477`). |
 
@@ -228,7 +233,7 @@ HMAC over `{serviceId, timeBucket}` and writes an ordinary attendance row.
 |---|---|
 | **Tables** | `gift_aid_declarations` (`gift-aid-declarations.ts:51`) |
 | **Data** | Declared title, first and last name, full address, postcode, country, email, phone — stored here rather than read through to `members` **on purpose**. Plus the evidence of the act: `declaration_text`, `source_ip`, `user_agent`, `declared_at`. |
-| **Period** | **Published: 6 years after the end of the accounting period containing the last donation covered, longer while HMRC has an open enquiry** (`privacy/page.tsx:291-297`) |
+| **Period** | **6 years after the end of the accounting period containing the last donation covered, longer while HMRC has an open enquiry.** Reviewed by the legal and finance team 11/11/2026, see `requirements/gift-aid.md` §8. No longer in the notice, which now points people at the statutory position instead. |
 | **Basis** | **Legal obligation** under UK tax law — explicitly not consent, and explicitly not something a donor can stop by asking |
 | **Enforced** | **The date is computed and stored; nothing acts on it, and that is correct.** `retentionReviewAt` is written at four sites in `gift-aid/service.ts`. The schema comment at `:117-122` states the reason no cron touches it: an open HMRC enquiry extends the period indefinitely and no scheduled job can know about one. `member_id` is `onDelete: 'restrict'`, so a declarant can never be hard-deleted. `is_active` exists only to satisfy repo convention and is never flipped. |
 
@@ -243,7 +248,7 @@ it states what survives erasure, why, and what would break if it did not.
 |---|---|
 | **Tables** | `audit_log` (`audit-log.ts:18`) |
 | **Data** | 18 action types (`packages/types/src/audit.ts:10-29`) covering authentication, password change, email change, role grant/revoke and the OAuth authorization-server events. Each row carries `ip`, `user_agent`, `country`, `attempted_email` and a `metadata` jsonb. |
-| **Period** | **Published: "Sign-in logs and error reports are kept for up to 90 days, then automatically deleted"** (`privacy/page.tsx:299-301`) |
+| **Period** | **90 days**, set by `RETENTION_SIGNIN_DAYS` and enforced by `runRetentionCron`. No longer in the notice. |
 | **Basis** | Legitimate interests in maintaining a secure platform |
 | **Enforced** | **Partly, since 12 November 2026.** `apps/api/src/cron/retention.ts` deletes `signin_success` and `signin_failure` rows past 90 days on the nightly 03:00 cron, which makes the "sign-in logs" half of the published sentence true. Every other action is still retained indefinitely and deliberately — see the decision below. The "error reports" half of the sentence remains false, because no error reporting exists at all. |
 
@@ -318,7 +323,7 @@ Two further points the audit team will ask about:
 |---|---|
 | **Tables** | `consent_records` (`consent-records.ts:16`) — one immutable row per (member × type × version × grant) |
 | **Data** | `consent_type`, `version`, `granted`, `granted_at`. Five types: `terms`, `privacy`, `marketing`, `acceptable_use`, `admin_confidentiality` (`packages/types/src/consent.ts:25`). Versions come from `CONSENT_VERSION_*` env vars, defaulting to `2026-07-v1`. |
-| **Period** | **Published: lifetime of the account plus 6 years** (`privacy/page.tsx:285-287`) |
+| **Period** | **No longer published.** The draft said lifetime of the account plus 6 years. Undecided internally. |
 | **Basis** | Legitimate interests — they are the evidence that other processing was lawful |
 | **Enforced** | **The "lifetime" half holds; the "plus 6 years" half has no end.** Nothing writes `is_active=false` and nothing deletes. `deleteMyAccount` keeps them deliberately (`me/service.ts:238-240`), which is right — erasing the proof of consent along with the data would be self-defeating. The `member_id` cascade would remove them if a member were ever hard-deleted, and none ever is. |
 
@@ -335,7 +340,7 @@ three flags on `member_health_records`. Neither is covered by any period.
 |---|---|
 | **Tables** | `souls` (`souls.ts:9`), `outreach_participants`, `new_believer_enrollments`/`_sessions`/`_attendance` (`new-believers.ts:21,65,95`) |
 | **Data** | `souls` holds the PII of **non-members**: name, phone, email, address, city, gender, age range, free-text notes. New-believer tables hold session notes, feedback and removal reasons. |
-| **Period** | **Not defined.** The privacy notice §1 says it covers "anyone who submits information through a public Kairos form", which reaches these people, but §5 gives them no period. |
+| **Period** | **`souls`: 3 years from last contact**, for anyone who never converted. `RETENTION_OUTREACH_CONTACT_DAYS` is 1095 in both environments and `runRetentionCron` enforces it, excluding anyone with a `convertedToMemberId`. `follow_ups` cascades with the soul. **`outreach_participants` and the three `new_believer_*` tables: still not defined.** |
 | **Basis** | Legitimate interests in evangelism and pastoral follow-up — the hardest basis to defend for someone who never asked to be recorded |
 | **Enforced** | **No.** `souls` has no soft-delete column, no delete endpoint and no expiry: a contact's phone number and home address are stored forever. `new_believer_sessions` and `new_believer_attendance` likewise have no soft-delete column. `removeFromPipeline` soft-deletes an enrollment with a required reason. |
 
@@ -442,18 +447,33 @@ all survive a deletion request intact.
 
 ## 4. Where the published notice over-promises
 
-These are the statements an auditor can disprove by reading the code. Each is a
-potential Article 5(1)(a) accuracy finding and all four are cheap to fix.
+**Mostly resolved on 12/12/2026**, by replacing the unapproved draft with the
+approved Kharis Ministries Privacy Statement. Six of the seven claims below
+were made only by the draft. The approved statement does not make them, so
+there is nothing left to disprove: the promise is gone rather than kept, and
+for the two marked below the code caught up independently.
 
-| Claim | Location | Reality |
-|---|---|---|
-| "Sign-in logs and error reports are kept for up to 90 days, then automatically deleted" | `privacy/page.tsx:299-301` | `audit_log` is append-only. Nothing is ever deleted. |
-| "**Sentry, Inc.** receives error reports when Kairos fails" | `privacy/page.tsx:244-246` | **Sentry is not wired.** There is no `@sentry` dependency in any workspace and no Sentry code anywhere; the only mention of Sentry in the repo is this sentence. `docs/observability.md` is honest about this ("when wired"). Naming a processor that receives nothing is an accuracy problem in the opposite direction from the usual one. |
-| "Archived member records are kept for up to 6 years after you leave. After that period we anonymise or delete the record." | `privacy/page.tsx:270-274` | No job does this. Nothing has ever anonymised a member record except at the member's own request. |
-| "Attendance records are kept for 3 years on a rolling basis" | `privacy/page.tsx:281-282` | Nothing expires attendance. |
-| "When a child turns 18, their record transitions to the standard adult retention" | `privacy/page.tsx:276-279` | The threshold is **16** (`packages/types/src/minor.ts:10`) and the cron transitions at 16. The notice's own §7 correctly says under 16. |
-| "Kairos uses a single first-party cookie to keep you signed in during a session" | `privacy/page.tsx:397-398` | The web app keeps tokens in browser storage via Zustand `persist` (`apps/web/src/lib/auth-store.ts:45`), not a cookie. The only cookie is the short-lived OAuth state cookie (`apps/api/src/auth/oauth/state.ts:103`), which protects the OAuth flow and is not mentioned. |
-| "Access to Kairos administration is gated by role-based permissions and audit-logged" | `privacy/page.tsx:408-410` | The first half is true and well built (see `docs/auth-and-permissions.md`). The second is not: the audit log covers authentication, role grants and OAuth, and **does not cover member data changes or CSV exports**. |
+This section is kept rather than deleted because it records what was published
+and for how long, which is the question an auditor asks.
+
+| Claim the draft made | Status now |
+|---|---|
+| "Sign-in logs and error reports are kept for up to 90 days, then automatically deleted" | **Now true.** `RETENTION_SIGNIN_DAYS` is 90 in both environments and `runRetentionCron` deletes exactly the two sign-in actions past that cutoff. The approved statement no longer claims it, but the system does it. |
+| "**Sentry, Inc.** receives error reports when Kairos fails" | **Gone.** Sentry is still not wired, and the approved statement does not name it. |
+| "Archived member records are kept for up to 6 years after you leave. After that period we anonymise or delete the record." | **Gone, and it had to go.** No job does this, and a follow-up carrying a safeguarding concern is now kept 75 years, so the promise could not have been made true. |
+| "Attendance records are kept for 3 years on a rolling basis" | **Gone.** Nothing expires attendance; no period is now published for it. |
+| "When a child turns 18, their record transitions to the standard adult retention" | **Gone.** The threshold is 16 (`packages/types/src/minor.ts:10`) and the cron transitions at 16. The approved statement states no age. |
+| "Kairos uses a single first-party cookie to keep you signed in during a session" | **Now accurate.** The approved statement §11 says iKharis "stores sign-in information in your browser's local storage or on your device", which is what `apps/web/src/lib/auth-store.ts` does. |
+**Mapbox, and why it is not named.** The draft told people that typing into an
+address field sends those characters to Mapbox, who may process them outside the
+UK / EEA. The approved statement does not name Mapbox, or any other individual
+tool, among its processors. Asked on 12/12/2026, the church decided the existing
+wording covers it and that naming specific tools is not the approach: §8 lists
+categories of recipient, which is what Art. 13(1)(e) asks for, and §9 covers the
+transfer. Mapbox is live and receives typed address fragments and coordinates;
+that is recorded here rather than in the statement.
+
+| "an audit log of who views, changes or exports records" (approved statement §10) | **Now true.** It was not when the draft said it. `AuditAction` gained `member_updated`, `member_exported`, `submissions_exported` and `donor_register_exported` in November 2026, so the claim the approved statement makes is one the system keeps. |
 
 All four legal pages already carry a "Draft for review" banner saying they have
 not been reviewed by a data-protection professional, which is the right

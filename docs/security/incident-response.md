@@ -23,15 +23,19 @@ table survives staffing changes — but somebody has to be written into each one
 |---|---|
 | **Incident Lead** | Declares the incident and its severity, owns the timeline, decides when it is closed. Does **not** make the Article 33 notification call — see §4. |
 | **Technical Lead** | Containment and recovery. Holds Cloudflare, PlanetScale and GitHub access. |
-| **Data Protection Officer** — **Tianna Johnson** | Owns the breach assessment in §4, **makes the Article 33 notification call**, drafts the ICO notification, and drafts the Article 34 communication to members. |
+| **Breach Decision Owner** — ***unassigned*** | Owns the breach assessment in §4, **makes the Article 33 notification call**, drafts the ICO notification, and drafts the Article 34 communication to members. **This was the DPO's role until 12/12/2026, when the church confirmed no DPO is designated.** The responsibility sits with the Data Protection Team, but the call itself needs one named person and a deputy — see the note below. |
 | **Safeguarding Lead** | Mandatory participant whenever children's data is in scope. Decides whether a safeguarding referral is needed independently of the data-protection question. |
 | **Church Leadership / Trustees** | Informed at Severity 1 and 2. Approve any external communication. |
 
 > **DECISION NEEDED: name the four remaining roles and a deputy for each, with contact details and an out-of-hours route.**
-> **The DPO is settled — Tianna Johnson.** Her contact details are still
-> outstanding (`dpia.md` §6), and the 72-hour clock in §4 does not pause for a
-> weekend, so an out-of-hours route for her specifically is the one that matters
-> most.
+> **This got harder on 12/12/2026, not easier.** The church confirmed no DPO is
+> designated, so the Article 33 call no longer has an owner by default. The
+> approved privacy statement assigns data protection responsibility to the Data
+> Protection Team overseen by the Board, which is the right answer for
+> accountability and the wrong shape for this decision: the 72-hour clock in §4
+> does not pause for a weekend, and a team cannot be woken up. **Name one person
+> for the Breach Decision Owner row and a deputy, with an out-of-hours route.**
+> That row is now the single most important unassigned field in this plan.
 > **Recommended:** Incident Lead and Technical Lead may be the same person at
 > current scale, but the **DPO must not also be the Technical Lead** — the person
 > who caused or fixed a breach should not be the sole judge of whether it is
@@ -44,9 +48,9 @@ table survives staffing changes — but somebody has to be written into each one
 > scale. Where there is no deputy, write that down as an accepted
 > single-point-of-failure rather than leaving the cell blank.
 
-Contact point already published to data subjects: **privacy@kharis.org**, with a
-one-calendar-month response commitment (`privacy/page.tsx:357-366`). The ICO
-complaint route is published at `privacy/page.tsx:367-380`, and again in the
+Contact point already published to data subjects: **dataprotection@kharis.org**,
+with a one-calendar-month response commitment (approved privacy statement §13).
+The ICO complaint route is published at §14 of the same statement, and again in the
 Acceptable Use Policy and the Confidentiality Undertaking.
 
 ---
@@ -469,7 +473,7 @@ investigate today — which is the point.
 Read out, with no further detail:
 
 > It is 14:10 on a Tuesday. A Fellowship Leader at the pilot branch emails
-> privacy@kharis.org. She says that last Sunday she was shown, on another
+> dataprotection@kharis.org. She says that last Sunday she was shown, on another
 > leader's phone, a Kairos screen listing the medical conditions and allergies
 > of several children in the Sunday school — including two who are not in her
 > fellowship and one whose family specifically asked that her epilepsy not be
@@ -594,8 +598,9 @@ also evidences that the plan is tested.
 ## 9. Open decisions, collected
 
 1. Name the four remaining roles in §1 and a deputy for each, with out-of-hours
-   contact. **The DPO is settled — Tianna Johnson** — but her contact details
-   and out-of-hours route are still outstanding.
+   contact. **The Breach Decision Owner is now unassigned**: that row belonged
+   to the DPO, and no DPO is designated as of 12/12/2026. It needs a named
+   person, a deputy and an out-of-hours route before the pilot.
 2. **Enable Logpush before the pilot** (§2). Confirmed off: it needs
    `"logpush": true` in both Worker configs *and* an account-level job. Adds a
    processor — see `ropa.md` §3.

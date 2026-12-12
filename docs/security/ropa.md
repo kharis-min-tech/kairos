@@ -21,8 +21,41 @@ unavailable and a ROPA is mandatory regardless of the church's size.
 | ICO registration | **ZB659958.** Registered 13 February 2024, **expires 12 February 2027**. Payment Tier 1. Registered address 2A Orchard Road, Belvedere, Kent, DA17 5BP. |
 | Registered charity number | **1139291** |
 | Legal form | Charitable company limited by guarantee, **Companies House 07308725** |
-| **Data Protection Officer** | **Tianna Johnson.** Contact details not yet supplied — see `dpia.md` §6. |
-| Published data protection contact | **privacy@kharis.org** (one calendar month response commitment). Does not name the DPO, which Article 13(1)(b) requires. |
+| **Data Protection Officer** | **None designated.** Confirmed 12/12/2026 — see the note below this table. |
+| Published data protection contact | **dataprotection@kharis.org** (one calendar month response commitment), as named in the approved Kharis Ministries Privacy Statement §2. Changed from `privacy@kharis.org` on 12/12/2026. |
+
+**Settled 12/12/2026: no Data Protection Officer is designated.** The approved
+Kharis Ministries Privacy Statement §2 is correct as published: *"We are not
+required by law to appoint a Data Protection Officer. Our Data Protection Team,
+overseen by the Board, is responsible for data protection."* These documents
+previously named an individual as DPO and have been corrected to match the
+statement, not the other way round.
+
+Two findings close as a result. **Art. 13(1)(b)** asks for a DPO's contact
+details only where one is designated, so nothing is owed. **Art. 35(2)** makes
+DPO advice on a DPIA mandatory only where one is designated, so the DPIA's
+consultation requirement is Art. 35(9) alone.
+
+`dpia.md` §6 framed this as the choice it is: a statutory Art. 37 designation
+brings Art. 38 independence, which means the person cannot be instructed on how
+to perform the role and cannot be dismissed for performing it. Those are real
+constraints on a small organisation. The church has chosen not to take them on.
+
+**Two things this does not settle, both carried forward:**
+
+1. **Who owns the Article 33 notification call.** `incident-response.md` §1
+   assigned it to the DPO. With no DPO it falls to the Data Protection Team,
+   but a team does not make a decision at two in the morning against a 72-hour
+   clock. A named individual and a deputy still have to own it.
+2. **Whether Art. 37(1)(c) is engaged at all.** "No DPO" is only a free choice
+   if a DPO is not mandatory. Art. 37(1)(c) bites where core activities consist
+   of large-scale processing of special category data, and this system holds
+   religious belief, health and safeguarding data across a growing number of
+   branches. The statement asserts no requirement; nothing here has tested that
+   assertion, and it is a question for a data protection professional rather
+   than for this document.
+
+
 | System | Kairos, an internal church administration platform. Pilot scope: **one branch, on production, structural seeding only, no member import.** |
 
 **On the two names.** Kharis Ministries is the legal name and the registered
