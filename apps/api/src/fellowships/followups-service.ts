@@ -17,6 +17,7 @@ import {
 import { enforceScopeAllows } from '../lib/scope';
 import { authHasAnyCapability, ANY_SCOPE } from '../lib/grants';
 import { dispatchConcernsRaised } from '../notifications/concerns';
+import { auditConcernAmendment } from '../followups/concern-audit';
 
 const DEFAULT_OVERDUE_DAYS = 7;
 
@@ -259,6 +260,15 @@ export async function updateFellowshipFollowup(
     .where(eq(memberFollowups.id, followupId))
     .returning();
 
+  // Unticking the box is the delete we took away, so it is written down.
+  await auditConcernAmendment(db, auth, {
+    followupId,
+    branchId: fellowship.branchId,
+    contextKind: 'fellowship',
+    before: existing,
+    after: updated!,
+  });
+
   // Only on the false -> true transition. Editing the notes on a row that
   // already carries a concern must not re-announce it, or the inbox trains its
   // readers to ignore the alert. Unticking and re-ticking does tell again,
@@ -273,29 +283,6 @@ export async function updateFellowshipFollowup(
   return updated!;
 }
 
-export async function deleteFellowshipFollowup(
-  db: Database,
-  auth: AuthContext,
-  fellowshipId: string,
-  followupId: string,
-) {
-  await enforceFellowshipAccess(db, auth, fellowshipId);
-
-  const [existing] = await db
-    .select({
-      id: memberFollowups.id,
-      fellowshipId: memberFollowups.fellowshipId,
-    })
-    .from(memberFollowups)
-    .where(eq(memberFollowups.id, followupId));
-
-  if (!existing || existing.fellowshipId !== fellowshipId) {
-    throw new NotFoundError('Followup not found');
-  }
-
-  await db.delete(memberFollowups).where(eq(memberFollowups.id, followupId));
-  return { id: followupId };
-}
 
 export async function listFellowshipFollowupsForMember(
   db: Database,

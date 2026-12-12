@@ -590,6 +590,26 @@ export interface CreateFellowshipFollowupRequest {
 
 export interface UpdateFellowshipFollowupRequest extends Partial<CreateFellowshipFollowupRequest> {}
 
+// ── Branch Followups ───────────────────────────────────────
+//
+// The branch context is the one everybody has: people in no fellowship and no
+// department have only this one. There is a create and an update request here
+// and deliberately no delete: follow-ups are corrected, never destroyed
+// (12/12/2026), and the two group delete routes were removed in the same
+// change.
+
+export interface CreateBranchFollowupRequest extends CreateFellowshipFollowupRequest {
+  /** The subject. The record is filed under THEIR branch, not the caller's. */
+  memberId: string;
+}
+
+/**
+ * `memberId` is omitted on purpose: re-pointing a record at a different person
+ * is not a correction, it is a different record.
+ */
+export interface UpdateBranchFollowupRequest
+  extends Partial<Omit<CreateBranchFollowupRequest, 'memberId'>> {}
+
 // ── Region ─────────────────────────────────────────────────
 
 export interface CreateRegionRequest {

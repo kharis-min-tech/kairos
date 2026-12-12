@@ -236,3 +236,57 @@ describe('POST /api/followups', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('follow-ups are corrected, not deleted', () => {
+  async function adminToken() {
+    return signTestToken({ systemRole: 'admin', memberId: TEST_IDS.memberId, branchId: branchA });
+  }
+
+  // The route-level pin. The service-level "exports no delete" cases say the
+  // function is gone; this says the door is. A client that still sends DELETE
+  // gets 404, which is what the removed web buttons used to call.
+  it.each([
+    ['/api/followups/aaaaaaaa-0000-0000-0000-000000000009'],
+    ['/api/fellowships/aaaaaaaa-0000-0000-0000-000000000001/followups/aaaaaaaa-0000-0000-0000-000000000009'],
+    ['/api/departments/aaaaaaaa-0000-0000-0000-000000000001/followups/aaaaaaaa-0000-0000-0000-000000000009'],
+  ])('DELETE %s is not a route', async (path) => {
+    const token = await adminToken();
+    const res = await app.request(path, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(404);
+    expect(mockDb.delete).not.toHaveBeenCalled();
+  });
+
+  it('PATCH /api/followups/:id is', async () => {
+    mockDb.select.mockReturnValue(
+      chainTo([
+        {
+          id: 'aaaaaaaa-0000-0000-0000-000000000009',
+          branchId: branchA,
+          contextKind: 'branch',
+          welfareConcern: false,
+          safeguardingConcern: false,
+        },
+      ]),
+    );
+    mockDb.update.mockReturnValue(
+      chainTo([
+        {
+          id: 'aaaaaaaa-0000-0000-0000-000000000009',
+          welfareConcern: false,
+          safeguardingConcern: false,
+        },
+      ]),
+    );
+    mockDb.insert.mockReturnValue(chainTo([]));
+    const token = await adminToken();
+    const res = await app.request('/api/followups/aaaaaaaa-0000-0000-0000-000000000009', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: 'corrected' }),
+    });
+    expect(res.status).toBe(200);
+  });
+});

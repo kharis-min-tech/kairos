@@ -141,7 +141,27 @@
     // minutes at most and single use, so a week-old code has been useless for
     // six days and twenty three hours. The only reason to keep one at all is
     // to be able to show that a replay was attempted.
-    "RETENTION_OAUTH_CODE_DAYS": "7"
+    "RETENTION_OAUTH_CODE_DAYS": "7",
+    
+    // 6 years for a follow-up carrying no safeguarding concern, welfare
+    // concerns included. Decided by the church 12/12/2026. Six years matches
+    // the general UK limitation period for civil claims, which is the usual
+    // anchor for a pastoral record with no statutory obligation attached.
+    //
+    // The clock is the contact date, so a member of twenty years keeps the
+    // last six years of ordinary pastoral contact and no more. That is the
+    // consequence of this number rather than a side effect of the code.
+    "RETENTION_FOLLOWUP_DAYS": "2190",
+    
+    // 75 years for a follow-up carrying a safeguarding concern. Decided by
+    // the church 12/12/2026. This is the IICSA recommendation and what Church
+    // of England and Methodist guidance use, so it is the number an inspector
+    // expects to see without further argument.
+    //
+    // Unsetting this does NOT fall back to the ordinary period: it switches
+    // the whole follow-up purge off, including ordinary rows. See
+    // `retention-policy.ts`. Delete this line only on purpose.
+    "RETENTION_SAFEGUARDING_FOLLOWUP_DAYS": "27375"
   },
 
   // Enable head sampling for logs in the Cloudflare dashboard.

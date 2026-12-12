@@ -1,8 +1,10 @@
-import { and, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import {
   auditLog,
   emailChangeRequests,
+  memberFollowups,
+  mentorFollowups,
   oauthAuthorizationCodes,
   souls,
 } from '@kairos/database';
@@ -184,6 +186,76 @@ export async function runRetentionCron(
       )
       .returning({ id: oauthAuthorizationCodes.id });
     purged['oauthCodes'] = rows.length;
+  }
+
+  // ── Follow-ups, in two tiers ────────────────────────────────────────────
+  //
+  // Decided by the church 12/12/2026: 75 years for a follow-up carrying a
+  // safeguarding concern, 6 years for everything else, welfare concerns
+  // included. 75 years is the IICSA recommendation and what Church of England
+  // and Methodist guidance use; 6 years matches the general UK limitation
+  // period for civil claims.
+  //
+  // **This is the one purge in this file that can destroy the record an
+  // inquiry would ask for**, so it fails safe in three separate ways.
+  //
+  // First: if EITHER period is unset, nothing is purged. Running the ordinary
+  // period alone would expire a safeguarding record at six years, and the
+  // fail-safe for a half-configured policy is to purge nothing rather than
+  // the part we happen to be sure about. Both appear in `unset` so the gap is
+  // named rather than inferred from a zero.
+  //
+  // Second: the two deletes are issued separately, each with its own
+  // `safeguarding_concern` predicate, rather than as one statement with a
+  // CASE. A single statement that got the branch wrong would take the
+  // safeguarding rows with it; two statements can only ever be wrong about
+  // their own tier.
+  //
+  // Third: the ordinary delete carries `eq(safeguardingConcern, false)`
+  // EXPLICITLY, not as the absence of the other condition. The column is
+  // NOT NULL with a false default, so the two predicates partition the table,
+  // and a reader can see the exclusion rather than having to derive it.
+  //
+  // The clock is the contact date, so the age of the record governs. Note the
+  // consequence, which is deliberate and worth knowing: a member of twenty
+  // years keeps only the last six years of ordinary pastoral contact.
+  if (policy.followupDays === null || policy.safeguardingFollowupDays === null) {
+    if (policy.followupDays === null) unset.push('followups');
+    if (policy.safeguardingFollowupDays === null) unset.push('safeguardingFollowups');
+  } else {
+    const ordinaryCutoff = cutoffFor(policy.followupDays);
+    const safeguardingCutoff = cutoffFor(policy.safeguardingFollowupDays);
+
+    const ordinary = await db
+      .delete(memberFollowups)
+      .where(
+        and(
+          eq(memberFollowups.safeguardingConcern, false),
+          lt(memberFollowups.contactedAt, ordinaryCutoff),
+        ),
+      )
+      .returning({ id: memberFollowups.id });
+    purged['followups'] = ordinary.length;
+
+    const safeguarding = await db
+      .delete(memberFollowups)
+      .where(
+        and(
+          eq(memberFollowups.safeguardingConcern, true),
+          lt(memberFollowups.contactedAt, safeguardingCutoff),
+        ),
+      )
+      .returning({ id: memberFollowups.id });
+    purged['safeguardingFollowups'] = safeguarding.length;
+
+    // Mentor follow-ups are "the rest": a pastoral note on a new believer,
+    // with no concern flags on the table at all, so the ordinary period
+    // governs and there is no tier to get wrong.
+    const mentor = await db
+      .delete(mentorFollowups)
+      .where(lt(mentorFollowups.contactedAt, ordinaryCutoff))
+      .returning({ id: mentorFollowups.id });
+    purged['mentorFollowups'] = mentor.length;
   }
 
   return {

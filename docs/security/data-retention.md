@@ -131,13 +131,60 @@ dedicated column for it.
 |---|---|
 | **Tables** | `member_followups` (`member-followups.ts:37`), `follow_ups` (souls pipeline, `follow-ups.ts:6`), `mentor_followups` (`mentor-followups.ts:13`) |
 | **Data** | Free-text `notes`, contact methods, visit arrival/departure times, companion member ids, interest level, outcome, next follow-up date. On `member_followups`: `welfare_concern` and `safeguarding_concern`, the two orthogonal flags feeding the `/concerns` inboxes. |
-| **Period** | **Not defined.** Not mentioned in the privacy notice's retention section, though §2.3 tells members that safeguarding notes are collected. |
+| **Period** | **75 years from the date of contact for a follow-up carrying a safeguarding concern, 6 years for everything else.** Decided by the church 12/12/2026. 75 years is the IICSA recommendation and matches Church of England and Methodist practice; 6 years is the ordinary limitation period. Enforced by the retention cron, see below. Still absent from the privacy notice's retention section, though §2.3 tells members that safeguarding notes are collected: that is the remaining gap. |
 | **Basis** | Legitimate interests and safeguarding legal obligation |
-| **Enforced** | **No, and the delete coverage is uneven.** `member_followups` has no soft-delete column at all. Two hard deletes exist — `fellowships/followups-service.ts:242` and `departments/followups-service.ts:239` — both per-row and user-initiated. **There is no branch-context delete path**, so a `context_kind='branch'` follow-up, which is where a branch-level safeguarding concern lives, cannot be removed through the API at all. `follow_ups` has neither a soft-delete column nor any delete. `mentor_followups` soft-deletes via `DELETE /api/new-believers/mentor-followups/:id`. |
+| **Enforced** | **`member_followups` cannot be deleted, by anybody, through any route.** Decided 12/12/2026: a follow-up is corrected, never destroyed. The two hard deletes that used to exist on the fellowship and department routes were removed, along with their api-client methods and the Delete control on both web tabs. `follow_ups` (souls) has neither a soft-delete column nor any delete. `mentor_followups` cannot be deleted either: its soft-delete route was replaced by `PATCH /api/new-believers/mentor-followups/:id` in the same change, confirmed 12/12/2026 that **no** follow-up in any table is deletable. `follow_ups` (souls) is the remaining one and has no delete to remove. |
 
-A safeguarding concern that can never be deleted is arguably the right
-behaviour. It is not the right behaviour by accident, and the asymmetry between
-the three context kinds is an accident.
+**How the period is enforced.** `runRetentionCron`
+(`apps/api/src/cron/retention.ts`) purges in two tiers, driven by
+`RETENTION_FOLLOWUP_DAYS` (2190) and `RETENTION_SAFEGUARDING_FOLLOWUP_DAYS`
+(27375) in `apps/api/wrangler.jsonc`. Three fail-safes, because this is the one
+purge in the system that can destroy the record an inquiry would ask for:
+
+1. **Both or nothing.** If either period is unset the whole follow-up purge is
+   skipped and both appear in the summary's `unset` list. A half-configured
+   policy cannot delete safeguarding rows on an ordinary clock.
+2. **Separate deletes per tier**, each with its own predicate, so a mistake can
+   only ever be about its own tier.
+3. **The ordinary delete names `safeguarding_concern = false` explicitly**
+   rather than relying on the cutoff to exclude those rows.
+
+Floors in `retention-policy.ts` refuse an obviously mistyped period: 365 days
+for the ordinary tier, 7300 for the safeguarding one. `mentor_followups` sits on
+the ordinary clock, since that table carries no concern flags; a disclosure
+belongs on a `member_followups` row where the flag and the 75-year clock apply.
+`follow_ups` (souls) is not purged at all and still has no defined period.
+
+A safeguarding concern that can never be deleted is the right behaviour, and it
+is now the deliberate version of it rather than the accidental one. The previous
+shape had it backwards in both directions at once: a fellowship leader or
+department lead could hard-delete a row carrying a safeguarding concern, with no
+audit trail and nothing to recover, while a branch pastor could not touch a
+branch-context follow-up at all. The first was a hole, the second was the gap
+this section used to flag, and they were the same accident seen from two sides.
+
+**What replaces deletion.** `PATCH /api/followups/:id` corrects a branch
+follow-up; the fellowship and department routes already had their own. The edit
+form on both web tabs now seeds from the row and is reached by a **Correct**
+control where Delete used to be. `memberId` is not editable: re-pointing a
+record at a different person is not a correction.
+
+**What correction cannot quietly do.** Unticking a concern box is the delete we
+took away: the row survives but leaves the `/concerns` inbox and reads from then
+on exactly like a follow-up on which no concern was ever raised. Every change to
+either flag, in any of the three contexts, writes an `audit_log` row with action
+`concern_amended` (migration `0072`), naming which flag moved and in which
+direction. It carries no notes, no description and no subject: an audit log
+holding special-category data is a second copy of it under a different retention
+period.
+
+**The erasure consequence, stated plainly.** An Article 17 request that names a
+follow-up cannot be honoured by deleting it. UK GDPR Art. 17(3)(b) and (c)
+provide for exactly this, a legal obligation and a public-interest task in the
+safeguarding field, but the refusal has to be a written decision rather than a
+missing endpoint. **Retention is still undefined**, which is the remaining gap
+in this row: a record kept forever by design needs a period, a review point and
+a line in the privacy notice.
 
 ### Form submissions
 

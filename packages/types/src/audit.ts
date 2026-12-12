@@ -73,6 +73,14 @@ export const AuditAction = {
   // account would make before taking over a leader's, which is why it is here
   // and not filed as directory bookkeeping.
   MfaReset: 'mfa_reset',
+  // A welfare or safeguarding concern flag was changed on an existing
+  // follow-up. Recorded because follow-ups cannot be deleted (decision of
+  // 12/12/2026) and editing is therefore the only way a concern can leave the
+  // inbox: unticking the box is, in effect, the delete we took away. Without
+  // this row that removal is indistinguishable from a concern never having
+  // been raised. Metadata names which flag moved and in which direction, and
+  // never the notes, the description or the subject.
+  ConcernAmended: 'concern_amended',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -103,6 +111,7 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   AuditAction.DonorRegisterExported,
   AuditAction.MemberErased,
   AuditAction.MfaReset,
+  AuditAction.ConcernAmended,
 ];
 
 export const AuditOutcome = {
@@ -141,6 +150,7 @@ export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
   donor_register_exported: 'Gift Aid register exported',
   member_erased: 'Account erased',
   mfa_reset: 'Two-step sign-in reset by an administrator',
+  concern_amended: 'Concern flag changed on a follow-up',
 };
 
 export interface AuditLogRow {

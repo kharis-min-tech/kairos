@@ -14,6 +14,7 @@ import {
   bulkAdvanceSchema,
   healthQuerySchema,
   createMentorFollowupSchema,
+  updateMentorFollowupSchema,
   removeEnrollmentSchema,
 } from './schemas';
 import {
@@ -31,7 +32,7 @@ import {
   getHealthSummary,
   listMentorFollowups,
   createMentorFollowup,
-  deleteMentorFollowup,
+  updateMentorFollowup,
   getNewBelieverHats,
 } from './service';
 
@@ -219,8 +220,15 @@ newBelieversRouter.post(
   },
 );
 
-newBelieversRouter.delete('/mentor-followups/:id', async (c) => {
-  const auth = getAuth(c);
-  const result = await deleteMentorFollowup(db, auth, c.req.param('id')!);
-  return c.json(successResponse(result));
-});
+// No DELETE. No follow-up in this system is deletable, in any table, by
+// anybody (12/12/2026) — the fellowship and department routes went in the same
+// change. This is the correction path that replaces it.
+newBelieversRouter.patch(
+  '/mentor-followups/:id',
+  zValidator('json', updateMentorFollowupSchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const row = await updateMentorFollowup(db, auth, c.req.param('id')!, c.req.valid('json'));
+    return c.json(successResponse(row));
+  },
+);

@@ -345,39 +345,70 @@ describe('createMentorFollowup', () => {
   });
 });
 
-describe('deleteMentorFollowup', () => {
-  it('the author can soft-delete their own follow-up', async () => {
+describe('updateMentorFollowup', () => {
+  // Replaces the deleteMentorFollowup suite. No follow-up in this system is
+  // deletable, in any table, by anybody (12/12/2026); correction replaces it,
+  // and carries the same permission the delete used to.
+  it('the author can correct their own follow-up', async () => {
     setupSelectSequence(
       [{ id: 'fu-1', enrollmentId, createdBy: memberId }],
       [{ id: enrollmentId, branchId, mentorId: memberId }],
     );
-    setupUpdate();
-    const { deleteMentorFollowup } = await import('./service');
-    const result = await deleteMentorFollowup(mockDb, memberAuth, 'fu-1');
+    setupUpdate([{ id: 'fu-1', note: 'corrected' }]);
+    const { updateMentorFollowup } = await import('./service');
+    const result = await updateMentorFollowup(mockDb, memberAuth, 'fu-1', {
+      note: 'corrected',
+    });
     expect(result?.id).toBe('fu-1');
   });
 
-  it('a different member without NB-leader role is denied', async () => {
+  it('a different member without the NB-leader role is denied', async () => {
     setupSelectSequence(
       [{ id: 'fu-1', enrollmentId, createdBy: 'someone-else' }],
       [{ id: enrollmentId, branchId, mentorId: memberId }],
       [], // not NB-leader
     );
-    const { deleteMentorFollowup } = await import('./service');
-    await expect(deleteMentorFollowup(mockDb, memberAuth, 'fu-1')).rejects.toThrow(
-      /author|NB leader|pastor\/admin/i,
-    );
+    const { updateMentorFollowup } = await import('./service');
+    await expect(
+      updateMentorFollowup(mockDb, memberAuth, 'fu-1', { note: 'x' }),
+    ).rejects.toThrow(/author|NB leader|pastor\/admin/i);
   });
 
-  it('admin can delete any follow-up', async () => {
+  it('an admin can correct any follow-up', async () => {
     setupSelectSequence(
       [{ id: 'fu-1', enrollmentId, createdBy: 'someone-else' }],
       [{ id: enrollmentId, branchId, mentorId: 'someone-else' }],
     );
-    setupUpdate();
-    const { deleteMentorFollowup } = await import('./service');
-    const result = await deleteMentorFollowup(mockDb, adminAuth, 'fu-1');
+    setupUpdate([{ id: 'fu-1', note: 'corrected' }]);
+    const { updateMentorFollowup } = await import('./service');
+    const result = await updateMentorFollowup(mockDb, adminAuth, 'fu-1', {
+      note: 'corrected',
+    });
     expect(result?.id).toBe('fu-1');
+  });
+
+  it('never deactivates the row', async () => {
+    setupSelectSequence(
+      [{ id: 'fu-1', enrollmentId, createdBy: memberId }],
+      [{ id: enrollmentId, branchId, mentorId: memberId }],
+    );
+    setupUpdate([{ id: 'fu-1' }]);
+    const { updateMentorFollowup } = await import('./service');
+    await updateMentorFollowup(mockDb, memberAuth, 'fu-1', { note: 'corrected' });
+    // What the removed function did was `isActive: false`, which hid the row
+    // from every reader. A correction that soft-deletes is the delete again
+    // under a different name.
+    const chain = vi.mocked(mockDb.update).mock.results[0]!.value as Record<
+      string,
+      ReturnType<typeof vi.fn>
+    >;
+    const patch = chain['set']!.mock.calls[0]![0] as Record<string, unknown>;
+    expect(patch).not.toHaveProperty('isActive');
+  });
+
+  it('is not accompanied by a delete', async () => {
+    const mod = await import('./service');
+    expect('deleteMentorFollowup' in mod).toBe(false);
   });
 });
 

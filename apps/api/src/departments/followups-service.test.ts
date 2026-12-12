@@ -77,7 +77,6 @@ import { dispatchConcernsRaised } from '../notifications/concerns';
 import {
   createFollowup,
   updateFollowup,
-  deleteFollowup,
   listFollowupsForMember,
   listFollowupsForDepartment,
   listOverdueFollowups,
@@ -175,27 +174,14 @@ describe('updateFollowup', () => {
 
 // ── deleteFollowup ────────────────────────────────────────
 
-describe('deleteFollowup', () => {
-  it('hard-deletes the followup', async () => {
-    setupSelectSequence([sampleBd], [{ id: followupId, branchDepartmentId: branchDeptId }]);
-    setupDelete();
-    const result = await deleteFollowup(mockDb, adminAuth, branchDeptId, followupId);
-    expect(result.id).toBe(followupId);
-    expect(mockDb.delete).toHaveBeenCalled();
-  });
-
-  it('throws ForbiddenError for member', async () => {
-    setupSelectSequence([sampleBd]);
-    await expect(
-      deleteFollowup(mockDb, memberAuth, branchDeptId, followupId),
-    ).rejects.toThrow('Only department leads or above');
-  });
-
-  it('throws NotFoundError when missing', async () => {
-    setupSelectSequence([sampleBd], []);
-    await expect(
-      deleteFollowup(mockDb, adminAuth, branchDeptId, followupId),
-    ).rejects.toThrow('Followup not found');
+describe('a follow-up cannot be deleted', () => {
+  it('exports no delete function', async () => {
+    const mod = await import('./followups-service');
+    // Decided 12/12/2026: follow-ups are corrected, never destroyed. A welfare
+    // or safeguarding concern lives on one of these rows, and the function
+    // that used to be here hard-deleted it with no audit trail. Correction
+    // goes through updateFollowup.
+    expect('deleteFollowup' in mod).toBe(false);
   });
 });
 
@@ -312,7 +298,6 @@ const SCOPE_ENTRY_POINTS: ScopeEntry[] = [
     })],
   ['updateFollowup', 'lead', (a) =>
     updateFollowup(mockDb, a, branchDeptId, followupId, { notes: 'edited' })],
-  ['deleteFollowup', 'lead', (a) => deleteFollowup(mockDb, a, branchDeptId, followupId)],
   ['listFollowupsForMember', 'lead', (a) =>
     listFollowupsForMember(mockDb, a, branchDeptId, memberAId)],
   ['listFollowupsForDepartment', 'branch', (a) =>

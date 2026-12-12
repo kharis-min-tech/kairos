@@ -46,6 +46,24 @@ export interface RetentionPolicy {
   emailChangeRequestDays: number | null;
   /** Spent or expired OAuth authorization codes. Operational residue. */
   oauthCodeDays: number | null;
+  /**
+   * Follow-ups carrying no safeguarding concern, including welfare ones.
+   * 6 years, decided by the church 12/12/2026.
+   */
+  followupDays: number | null;
+  /**
+   * Follow-ups carrying a safeguarding concern. 75 years, decided by the
+   * church 12/12/2026, matching the IICSA recommendation and Church of
+   * England and Methodist practice.
+   *
+   * **This one is load-bearing in a way the others are not.** When it is
+   * unset, NO follow-up is purged at all, not even an ordinary one. Running
+   * the ordinary period with no safeguarding period configured would expire
+   * a safeguarding record at six years, and the fail-safe for that is to
+   * purge nothing rather than to purge the part we are sure about. See
+   * `runRetentionCron`.
+   */
+  safeguardingFollowupDays: number | null;
 }
 
 /** Below these, a number is more likely a typo than a decision. */
@@ -54,6 +72,13 @@ const FLOORS = {
   RETENTION_OUTREACH_CONTACT_DAYS: 30,
   RETENTION_EMAIL_CHANGE_DAYS: 7,
   RETENTION_OAUTH_CODE_DAYS: 1,
+  // A year. Below that, a pastoral contact record is being deleted while the
+  // contact is arguably still live.
+  RETENTION_FOLLOWUP_DAYS: 365,
+  // Twenty years. Nothing a church would choose on purpose for a safeguarding
+  // record sits below this, so anything smaller is a typo in a field where a
+  // typo destroys the record an inquiry would ask for.
+  RETENTION_SAFEGUARDING_FOLLOWUP_DAYS: 7300,
 } as const;
 
 /** The period the privacy notice publishes for sign-in logs. */
@@ -131,5 +156,7 @@ export function readRetentionPolicy(env: EnvLike): RetentionPolicy {
     outreachContactDays: days(env, 'RETENTION_OUTREACH_CONTACT_DAYS'),
     emailChangeRequestDays: days(env, 'RETENTION_EMAIL_CHANGE_DAYS'),
     oauthCodeDays: days(env, 'RETENTION_OAUTH_CODE_DAYS'),
+    followupDays: days(env, 'RETENTION_FOLLOWUP_DAYS'),
+    safeguardingFollowupDays: days(env, 'RETENTION_SAFEGUARDING_FOLLOWUP_DAYS'),
   };
 }

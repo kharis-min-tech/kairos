@@ -22,7 +22,6 @@ import {
   useFellowshipFollowups,
   useOverdueFellowshipFollowups,
   useCreateFellowshipFollowup,
-  useDeleteFellowshipFollowup,
 } from './use-fellowships';
 
 vi.mock('@/lib/api', () => ({
@@ -53,7 +52,8 @@ vi.mock('@/lib/api', () => ({
         listForMember: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
-        delete: vi.fn(),
+        // No `delete`, mirroring the real client. Follow-ups are corrected,
+        // never destroyed (12/12/2026).
       },
       joinRequests: {
         list: vi.fn(),
@@ -432,17 +432,3 @@ describe('useCreateFellowshipFollowup', () => {
   });
 });
 
-describe('useDeleteFellowshipFollowup', () => {
-  it('calls api.fellowships.followups.delete', async () => {
-    vi.mocked(api.fellowships.followups.delete).mockResolvedValue({ data: { id: 'fu1' } } as never);
-
-    const { result } = renderHook(() => useDeleteFellowshipFollowup(), { wrapper: createWrapper() });
-
-    await act(async () => {
-      result.current.mutate({ fellowshipId: 'f1', followupId: 'fu1' });
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(api.fellowships.followups.delete).toHaveBeenCalledWith('f1', 'fu1');
-  });
-});

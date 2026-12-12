@@ -1309,10 +1309,26 @@ export async function createMentorFollowup(
   return created;
 }
 
-export async function deleteMentorFollowup(
+/**
+ * Correct a mentor follow-up.
+ *
+ * This replaces `deleteMentorFollowup`, which soft-deleted the row. No
+ * follow-up in this system is deletable, in any table, by anybody: decided
+ * 12/12/2026, after the same change removed the fellowship and department
+ * hard deletes. A mentoring note is a pastoral record on a new believer and
+ * the reason to remove one is almost always that it was typed wrongly, which
+ * is what this is for.
+ *
+ * Same permission as deleting used to carry: the author, a branch reader, the
+ * New Believers department leader. Not `enforceMentorFollowupWrite`, which
+ * also admits the assigned mentor and any NB teacher — those two may ADD a
+ * note on this mentee without being entitled to rewrite somebody else's.
+ */
+export async function updateMentorFollowup(
   db: Database,
   auth: AuthContext,
   followupId: string,
+  data: { note?: string; contactedAt?: string },
 ) {
   const [row] = await db
     .select({
@@ -1338,22 +1354,28 @@ export async function deleteMentorFollowup(
 
   enforceBranchScope(auth, enrollment.branchId);
 
-  // Only the author, NB-dept leader, pastor, or admin can soft-delete.
   if (
     !authHasCapability(auth, 'branch:read', { kind: 'branch', id: enrollment.branchId }) &&
     row.createdBy !== auth.memberId
   ) {
     const isNbLeader = await isNewBelieversDeptLeader(db, auth.memberId, enrollment.branchId);
     if (!isNbLeader) {
-      throw new ForbiddenError('Only the author, NB leader, or pastor/admin can delete this follow-up');
+      throw new ForbiddenError(
+        'Only the author, NB leader, or pastor/admin can correct this follow-up',
+      );
     }
   }
 
-  await db
+  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  if (data.note !== undefined) patch.note = data.note;
+  if (data.contactedAt !== undefined) patch.contactedAt = new Date(data.contactedAt);
+
+  const [updated] = await db
     .update(mentorFollowups)
-    .set({ isActive: false, updatedAt: new Date() })
-    .where(eq(mentorFollowups.id, followupId));
-  return { id: followupId };
+    .set(patch)
+    .where(eq(mentorFollowups.id, followupId))
+    .returning();
+  return updated!;
 }
 
 /**
