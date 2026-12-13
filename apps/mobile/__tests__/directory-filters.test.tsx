@@ -22,6 +22,17 @@ const mockDepartmentsList = jest.fn();
 const mockDepartmentsListGlobal = jest.fn();
 const mockBranchesList = jest.fn();
 const mockSubmissionsList = jest.fn();
+let mockSystemRole: 'admin' | 'member' = 'admin';
+
+/**
+ * The signed-in member. Registered at Bristol and not visiting, unless a test
+ * says otherwise.
+ */
+let mockUser: {
+  homeBranchId: string;
+  secondaryBranchId: string | null;
+  isAtSecondaryBranch: boolean;
+} = { homeBranchId: 'b-bristol', secondaryBranchId: null, isAtSecondaryBranch: false };
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
@@ -46,13 +57,12 @@ jest.mock('lucide-react-native', () => {
 
 jest.mock('@/lib/capabilities', () => ({
   DIRECTORY_CAPABILITIES: ['branch:read'],
-  useCapabilities: () => ({ systemRole: 'admin', has: () => true }),
+  useCapabilities: () => ({ systemRole: mockSystemRole, has: () => true }),
   useRequireCapability: () => undefined,
 }));
 
 jest.mock('@/store/auth', () => ({
-  useAuthStore: (select: (s: unknown) => unknown) =>
-    select({ user: { homeBranchId: 'b-bristol', secondaryBranchId: null } }),
+  useAuthStore: (select: (s: unknown) => unknown) => select({ user: mockUser }),
 }));
 
 jest.mock('@/lib/api-client', () => ({
@@ -81,6 +91,8 @@ function renderScreen(Screen: () => React.ReactElement) {
 beforeEach(() => {
   jest.clearAllMocks();
   clearAllListFilters();
+  mockSystemRole = 'admin';
+  mockUser = { homeBranchId: 'b-bristol', secondaryBranchId: null, isAtSecondaryBranch: false };
 
   mockFellowshipsList.mockResolvedValue({
     data: {
@@ -138,9 +150,12 @@ beforeEach(() => {
       { id: 'd-hosts', departmentName: 'Host Team', description: null },
     ],
   });
+  // What GET /api/branches returns: your own, plus any a grant reaches. For
+  // Esther that is Bristol (home) and Chatham (her grant).
   mockBranchesList.mockResolvedValue({
     data: [
       { id: 'b-bristol', branchName: 'Bristol', city: 'Bristol', regionName: 'South West' },
+      { id: 'b-chatham', branchName: 'Chatham', city: 'Chatham', regionName: 'South East' },
     ],
   });
   mockSubmissionsList.mockResolvedValue({
@@ -151,17 +166,119 @@ beforeEach(() => {
 const lastCall = (m: jest.Mock) => m.mock.calls.at(-1)?.[0] as Record<string, unknown>;
 
 describe('the fellowships directory', () => {
-  it('drops the branch filter when the scope widens to every branch', async () => {
+  it('lets a grant-holder read the branch they administer', async () => {
+    // Esther is Branch Data Admin for Chatham and lives in Bristol. Looking
+    // into Chatham's fellowships IS her job, and the first pass at this
+    // ruling took it away from her by pinning every non-admin to their home
+    // branch. A grant widens what you can reach; it never relocates you.
+    mockSystemRole = 'member';
     renderScreen(FellowshipsDirectory);
     await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    // Bristol by default, because that is where she is.
     expect(lastCall(mockFellowshipsList)).toMatchObject({ branchId: 'b-bristol' });
 
     fireEvent.press(screen.getByTestId('filter-bar-open'));
-    fireEvent.press(screen.getByLabelText('All branches'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+    fireEvent.press(screen.getByTestId('branch-picker-option-b-chatham'));
 
     await waitFor(() =>
-      expect(lastCall(mockFellowshipsList).branchId).toBeUndefined(),
+      expect(lastCall(mockFellowshipsList)).toMatchObject({ branchId: 'b-chatham' }),
     );
+    // And the collapsed bar names Chatham, so she can never be looking at
+    // another branch without the screen saying so.
+    expect(screen.getByTestId('filter-bar-summary').props.children).toContain('Chatham');
+  });
+
+  it('asks for the branch a visiting member is AT, not the one they belong to', async () => {
+    // The regression. A member registered at Bristol who is visiting Chatham
+    // holds a token naming Chatham, and the API accepts only the branches
+    // that token reaches. Defaulting this filter to the profile's home branch
+    // asked for Bristol while standing in Chatham, and the directory 403'd.
+    mockSystemRole = 'member';
+    mockUser = {
+      homeBranchId: 'b-bristol',
+      secondaryBranchId: 'b-chatham',
+      isAtSecondaryBranch: true,
+    };
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    expect(lastCall(mockFellowshipsList)).toMatchObject({ branchId: 'b-chatham' });
+  });
+
+  it('offers a grant-holder no way to read every branch at once', async () => {
+    // One branch at a time, named. Pooling Bristol and Chatham into one
+    // unlabelled list is what this picker replaced.
+    mockSystemRole = 'member';
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+
+    expect(screen.getByTestId('branch-picker-option-b-bristol')).toBeTruthy();
+    expect(screen.getByTestId('branch-picker-option-b-chatham')).toBeTruthy();
+    expect(screen.queryByTestId('branch-picker-option-all-branches')).toBeNull();
+  });
+
+  it('offers a global admin every branch at once', async () => {
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+    fireEvent.press(screen.getByTestId('branch-picker-option-all-branches'));
+
+    await waitFor(() => expect(lastCall(mockFellowshipsList).branchId).toBeUndefined());
+  });
+
+  it('hides the branch row entirely from a member who holds one branch', async () => {
+    mockSystemRole = 'member';
+    mockBranchesList.mockResolvedValue({
+      data: [
+        { id: 'b-bristol', branchName: 'Bristol', city: 'Bristol', regionName: 'South West' },
+      ],
+    });
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+
+    // A picker offering one option is noise.
+    expect(screen.queryByTestId('branch-filter-row')).toBeNull();
+    expect(lastCall(mockFellowshipsList)).toMatchObject({ branchId: 'b-bristol' });
+  });
+
+  it('keeps a non-admin off every branch even if the store already holds it', async () => {
+    // Pick "All branches" as an admin, then come back as a member in the same
+    // process. Nothing in the app does this, which is why it is worth
+    // pinning: the capability check lives in `resolveBranchParam`, so a
+    // stored ALL_BRANCHES cannot widen a request for someone who may not
+    // make one.
+    const admin = renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+    fireEvent.press(screen.getByTestId('branch-picker-option-all-branches'));
+    await waitFor(() => expect(lastCall(mockFellowshipsList).branchId).toBeUndefined());
+    admin.unmount();
+
+    mockSystemRole = 'member';
+    const before = mockFellowshipsList.mock.calls.length;
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(mockFellowshipsList.mock.calls.length).toBeGreaterThan(before));
+
+    // Their FIRST request, not their last. Putting the store back in step
+    // happens in an effect, so a screen that read the store directly would
+    // fire one church-wide request and only then correct itself.
+    expect(mockFellowshipsList.mock.calls[before][0]).toMatchObject({
+      branchId: 'b-bristol',
+    });
+
+    // And the badge does not count a scope that is not in force. One that did
+    // would offer them a filter there is no way to clear.
+    await waitFor(() => expect(screen.getByLabelText('Filters')).toBeTruthy());
   });
 
   it('carries the fellowship type into the request', async () => {
@@ -195,18 +312,6 @@ describe('the fellowships directory', () => {
     expect(screen.getByText('Mandeville K-Group')).toBeTruthy();
   });
 
-  it('names the scope on the collapsed bar once it is widened', async () => {
-    renderScreen(FellowshipsDirectory);
-    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
-
-    fireEvent.press(screen.getByTestId('filter-bar-open'));
-    fireEvent.press(screen.getByLabelText('All branches'));
-    fireEvent.press(screen.getByTestId('filter-apply'));
-
-    expect(screen.getByTestId('filter-bar-summary').props.children).toContain(
-      'All branches',
-    );
-  });
 });
 
 describe('the departments directory', () => {
@@ -221,6 +326,56 @@ describe('the departments directory', () => {
     expect(screen.getByLabelText('Department: Any')).toBeTruthy();
     // And none of the nine is on screen until the row is tapped.
     expect(screen.queryByTestId('department-picker-option-d-choir')).toBeNull();
+  });
+
+  it('offers a grant-holder their branches and not the whole church', async () => {
+    mockSystemRole = 'member';
+    renderScreen(DepartmentsDirectory);
+    await waitFor(() => expect(screen.getByText('Ushers')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+
+    expect(screen.getByTestId('branch-picker-option-b-chatham')).toBeTruthy();
+    expect(screen.queryByTestId('branch-picker-option-all-branches')).toBeNull();
+    expect(lastCall(mockDepartmentsList)).toMatchObject({ branchId: 'b-bristol' });
+  });
+
+  it('lets a grant-holder read the departments of the branch they administer', async () => {
+    mockSystemRole = 'member';
+    renderScreen(DepartmentsDirectory);
+    await waitFor(() => expect(screen.getByText('Ushers')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+    fireEvent.press(screen.getByTestId('branch-picker-option-b-chatham'));
+
+    await waitFor(() =>
+      expect(lastCall(mockDepartmentsList)).toMatchObject({ branchId: 'b-chatham' }),
+    );
+  });
+
+  it('keeps a non-admin narrow from the very first request', async () => {
+    const admin = renderScreen(DepartmentsDirectory);
+    await waitFor(() => expect(screen.getByText('Ushers')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+    fireEvent.press(screen.getByTestId('branch-picker-option-all-branches'));
+    await waitFor(() => expect(lastCall(mockDepartmentsList).branchId).toBeUndefined());
+    admin.unmount();
+
+    mockSystemRole = 'member';
+    const before = mockDepartmentsList.mock.calls.length;
+    renderScreen(DepartmentsDirectory);
+    await waitFor(() => expect(mockDepartmentsList.mock.calls.length).toBeGreaterThan(before));
+
+    expect(mockDepartmentsList.mock.calls[before][0]).toMatchObject({
+      branchId: 'b-bristol',
+    });
+
+    // And no badge, for the same reason as on fellowships: a count over a
+    // scope that is not in force offers a filter nothing can clear.
+    await waitFor(() => expect(screen.getByLabelText('Filters')).toBeTruthy());
   });
 
   it('carries the picked department into the request', async () => {

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -16,8 +16,6 @@ import {
   EmptyState,
   Badge,
   Card,
-  Chip,
-  ChipRow,
   FilterBar,
   FilterGroup,
   FilterRow,
@@ -34,15 +32,22 @@ import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
 import { summarise, useFilterSheets, useListFilters } from '@/lib/list-filters';
+import {
+  ALL_BRANCHES,
+  BranchFilterRow,
+  BranchPickerSheet,
+  resolveBranchParam,
+  useBranchOptions,
+} from '@/components/branch-filter';
 
 const PAGE_SIZE = 25;
 
-type BranchScope = 'home' | 'all';
 
-// Same reasoning as the fellowships directory: browsing departments in
-// another branch is discovery, not grant-scoped admin, so the scope stays.
+// Same rule as the fellowships directory: one branch at a time, chosen by
+// the caller, and the whole church only for a global admin.
 const DEFAULT_FILTERS = {
-  branchScope: 'home' as BranchScope,
+  /** `null` is the caller's own branch; `ALL_BRANCHES` is admin-only. */
+  branchId: null as string | null,
   departmentId: null as string | null,
 };
 
@@ -58,11 +63,37 @@ export default function DepartmentsDirectory() {
   const canCreateDepartment =
     caps.systemRole === 'admin' || (!!homeBranchId && caps.has('branch:write', { kind: 'branch', id: homeBranchId }));
 
+  // Only a global admin may widen either directory past their own branch.
+  const canSeeAllBranches = caps.systemRole === 'admin';
+
   const { search, setSearch, debouncedSearch, filters, setFilter, clear, activeCount } =
     useListFilters('departments', DEFAULT_FILTERS, { debounceMs: 250 });
-  const sheets = useFilterSheets<'department'>();
+  const sheets = useFilterSheets<'branch' | 'department'>();
 
-  const branchIdParam = filters.branchScope === 'home' ? homeBranchId : undefined;
+  // `resolveBranchParam` holds the capability check, so a stored
+  // ALL_BRANCHES cannot widen a request for someone who may not make one.
+  //
+  // `activeBranchId` and not `homeBranchId`: the server accepts the branches
+  // the caller's TOKEN reaches, and a member visiting their secondary branch
+  // has a token naming that branch. Defaulting to their home branch asked for
+  // one the server had not granted them from there, and 403'd the directory.
+  //
+  // `nameOf` comes from the same hook, because the bar must name the branch
+  // rather than say a filter is on: a bar reading "1 filter" over someone
+  // else's branch is the thing the summary exists to prevent.
+  const { nameOf: branchNameOf, activeBranchId } = useBranchOptions({
+    includeAll: canSeeAllBranches,
+  });
+  const branchIdParam = resolveBranchParam(filters.branchId, activeBranchId, canSeeAllBranches);
+  const branchSummary = filters.branchId ? branchNameOf(filters.branchId) : null;
+
+  // And put the store back in step, so the Filters badge cannot count a
+  // scope that is not in force and offers nothing to clear.
+  useEffect(() => {
+    if (!canSeeAllBranches && filters.branchId === ALL_BRANCHES) {
+      setFilter('branchId', null);
+    }
+  }, [canSeeAllBranches, filters.branchId, setFilter]);
 
   const globalDepts = useQuery({
     queryKey: ['departments', 'listGlobal'],
@@ -152,7 +183,7 @@ export default function DepartmentsDirectory() {
           searchPlaceholder="Search departments"
           activeCount={activeCount}
           activeSummary={summarise(
-            filters.branchScope === 'all' && 'All branches',
+            branchSummary,
             selectedDeptName,
           )}
           onOpenFilters={sheets.openFilters}
@@ -167,20 +198,11 @@ export default function DepartmentsDirectory() {
         resultCount={list.isLoading ? null : filtered.length}
         resultNoun={{ one: 'department', many: 'departments' }}
       >
-        <FilterGroup label="Branch">
-          <ChipRow>
-            <Chip
-              label="My branch"
-              selected={filters.branchScope === 'home'}
-              onPress={() => setFilter('branchScope', 'home')}
-            />
-            <Chip
-              label="All branches"
-              selected={filters.branchScope === 'all'}
-              onPress={() => setFilter('branchScope', 'all')}
-            />
-          </ChipRow>
-        </FilterGroup>
+        <BranchFilterRow
+          value={filters.branchId}
+          onPress={() => sheets.drillTo('branch')}
+          includeAll={canSeeAllBranches}
+        />
 
         <FilterGroup label="Department">
           <FilterRow
@@ -192,6 +214,14 @@ export default function DepartmentsDirectory() {
           />
         </FilterGroup>
       </FilterSheet>
+
+      <BranchPickerSheet
+        open={sheets.isOpen('branch')}
+        value={filters.branchId}
+        onChange={(id) => setFilter('branchId', id)}
+        onClose={sheets.back}
+        includeAll={canSeeAllBranches}
+      />
 
       <PickerSheet
         open={sheets.isOpen('department')}

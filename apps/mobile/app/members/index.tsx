@@ -66,7 +66,7 @@ export default function MembersDirectory() {
   const { search, setSearch, debouncedSearch, filters, setFilter, clear, activeCount } =
     useListFilters('members', DEFAULT_FILTERS);
   const sheets = useFilterSheets<'branch'>();
-  const { homeBranchId, nameOf } = useBranchOptions();
+  const { activeBranchId, nameOf } = useBranchOptions();
   const caps = useCapabilities();
   const canAdmin = caps.has('signup:approve') || caps.has('branch:write');
 
@@ -84,7 +84,11 @@ export default function MembersDirectory() {
   // here rather than being left off: a grant-holder opening the directory
   // should see one named branch, not every branch their grants reach pooled
   // into one list with no label saying so.
-  const branchId = filters.branchId ?? homeBranchId ?? undefined;
+  // `activeBranchId`, not the profile's home branch: a member visiting their
+  // secondary branch has a token naming that branch, and `listMembers`
+  // resolves a branch outside the set that token reaches to a false
+  // condition, so the guess returned an empty directory rather than an error.
+  const branchId = filters.branchId ?? activeBranchId ?? undefined;
 
   const members = useInfiniteQuery({
     queryKey: [

@@ -1128,18 +1128,69 @@ function whereArgOfSelect(index = 0): unknown {
   return chain?.where.mock.calls[0]?.[0];
 }
 
-describe('listFellowships: binds a branch set, not every branch', () => {
-  it('binds the granted branch AND the caller\'s own, and nothing else', async () => {
+/**
+ * One branch at a time, and the caller chooses which.
+ *
+ * This block has been wrong twice, in opposite directions, which is why each
+ * case now names the person it is about.
+ *
+ * It first asserted that a grant held elsewhere ADDED that branch, so a read
+ * with no `branchId` bound the home branch and the granted one together. That
+ * pooled two branches into one unlabelled list.
+ *
+ * The fix over-corrected to "your own branch, whatever you ask for", which
+ * took Chatham away from the Branch Data Admin for Chatham and left her
+ * reading Bristol. `branchIdsVisibleFor`'s own doc comment warns against
+ * exactly that: a grant widens what you can reach, it never relocates you.
+ */
+describe('listFellowships: one branch at a time, chosen by the caller', () => {
+  it('gives a grant-holder their own branch when they name none', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     await listFellowships(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
 
     const bound = boundValues(whereArgOfSelect(0));
-    expect(bound).toContain(GRANTED_BRANCH);
     expect(bound).toContain(HOME_BRANCH);
-    expect(bound).not.toContain(FOREIGN_BRANCH);
+    // Not both at once. Pooling them was the leak.
+    expect(bound).not.toContain(GRANTED_BRANCH);
   });
 
-  it('refuses an explicit branchId the caller holds no grant over', async () => {
+  it('gives a grant-holder the granted branch when they name it', async () => {
+    // Esther administers Chatham's data and lives in Bristol. This is the
+    // case the whole grant exists for, and the one the over-correction broke.
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, grantElsewhereAuth, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('binds the branch a visiting member is AT, not the one they belong to', async () => {
+    // The regression this block exists to stop coming back. `auth.branchId`
+    // is the SECONDARY branch while a member is visiting it, because that is
+    // what `getActiveBranchId` puts in the token. Both clients used to
+    // default this filter to the profile's `homeBranchId` instead, which
+    // asked for a branch the token had never reached and 403'd the directory
+    // for every visiting member. The clients now send the active branch, and
+    // `activeBranchIdOf` in `@kairos/types` is the one rule all three share.
+    const visiting = testAuth({ branchId: GRANTED_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, visiting, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('refuses a branch the caller holds nothing over', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     await expect(
       listFellowships(mockDb, grantElsewhereAuth, {
@@ -1147,19 +1198,46 @@ describe('listFellowships: binds a branch set, not every branch', () => {
         limit: 20,
         branchId: FOREIGN_BRANCH,
       }),
-    ).rejects.toThrow('You can only access fellowships in your branch');
+    ).rejects.toThrow('You can only browse fellowships in your own branch or one you administer');
   });
 
-  it('honours an explicit branchId inside the set', async () => {
+  it('gives a member with no grants their own branch and nothing to widen it with', async () => {
+    const plainAuth = testAuth({ branchId: HOME_BRANCH });
     setupSelectSequence([], [{ value: 0 }]);
-    await listFellowships(mockDb, grantElsewhereAuth, {
-      page: 1,
-      limit: 20,
-      branchId: GRANTED_BRANCH,
+    await expect(
+      listFellowships(mockDb, plainAuth, { page: 1, limit: 20, branchId: GRANTED_BRANCH }),
+    ).rejects.toThrow('You can only browse fellowships in your own branch or one you administer');
+  });
+
+  it('gives a branch grant-holder who also leads a fellowship the whole branch', async () => {
+    // Both reads apply, and the branch one is the wider. Narrowing her to
+    // "only the fellowship I lead" would be a downgrade dressed up as a
+    // security fix, which is what dropping the `holdsBranchGrant` guard does.
+    const bothAuth = grantedElsewhere({
+      home: HOME_BRANCH,
+      granted: GRANTED_BRANCH,
+      alsoHolding: [groupGrant('fellowship', fellowshipId, HOME_BRANCH)],
     });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, bothAuth, { page: 1, limit: 20 });
+
     const bound = boundValues(whereArgOfSelect(0));
-    expect(bound).toContain(GRANTED_BRANCH);
-    expect(bound).not.toContain(HOME_BRANCH);
+    expect(bound).toContain(HOME_BRANCH);
+    // Her own member id would be bound only by the lead/co-lead narrowing.
+    expect(bound).not.toContain(bothAuth.memberId);
+  });
+
+  it('still narrows a leader who holds no branch grant to what they lead', async () => {
+    const leaderAuth = testAuth({
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('fellowship', fellowshipId, HOME_BRANCH)],
+    });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, leaderAuth, { page: 1, limit: 20 });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).toContain(leaderAuth.memberId);
   });
 
   it('still binds no branch at all for a platform admin', async () => {
@@ -1168,6 +1246,16 @@ describe('listFellowships: binds a branch set, not every branch', () => {
     const bound = boundValues(whereArgOfSelect(0));
     expect(bound).not.toContain(HOME_BRANCH);
     expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+
+  it('honours any branch for a platform admin, including one nobody granted', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, adminAuth, {
+      page: 1,
+      limit: 20,
+      branchId: FOREIGN_BRANCH,
+    });
+    expect(boundValues(whereArgOfSelect(0))).toContain(FOREIGN_BRANCH);
   });
 });
 

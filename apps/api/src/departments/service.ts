@@ -27,7 +27,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncDepartmentLeadGrants, syncDepartmentDeputyGrants } from '../lib/role-sync';
-import { authHasAnyCapability, branchIdsVisibleFor, ANY_SCOPE } from '../lib/grants';
+import { authHasAnyCapability, directoryBranch, holdsBranchGrant, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -262,34 +262,29 @@ export async function listBranchDepartments(
 ) {
   const conditions = [eq(branchDepartments.isActive, true)];
 
-  // The set, not the gate — see the matching block in fellowships/service.ts.
-  // `branchIdsVisibleFor` because this is a directory members browse, so a
-  // grant adds branches rather than replacing the caller's own.
-  const visible = branchIdsVisibleFor(auth, 'branch:read');
-  if (visible === 'all' || visible.length > 1) {
-    if (query.branchId) {
-      if (visible !== 'all' && !visible.includes(query.branchId)) {
-        throw new ForbiddenError(
-          'This department belongs to a different branch. You can only join departments in your own branch.',
-        );
-      }
-      conditions.push(eq(branchDepartments.branchId, query.branchId));
-    } else if (visible !== 'all') {
-      conditions.push(inArray(branchDepartments.branchId, visible));
-    }
-  } else if (authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) {
-    // Leaders see only departments they lead or co-lead, scoped to their branch.
-    // A department-only leader who doesn't lead anything (e.g. a fellowship leader)
-    // gets an empty list.
-    conditions.push(eq(branchDepartments.branchId, auth.branchId));
+  // One branch at a time — the twin of the block in fellowships/service.ts.
+  const target = directoryBranch(auth, 'branch:read', query.branchId);
+  if (target === null) {
+    throw new ForbiddenError(
+      'You can only browse departments in your own branch or one you administer',
+    );
+  }
+  if (target !== 'all') {
+    conditions.push(eq(branchDepartments.branchId, target));
+  }
+
+  // Leaders see only departments they lead or deputise. A department-only
+  // leader who leads nothing gets an empty list, which is pre-existing.
+  if (
+    !holdsBranchGrant(auth, 'branch:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')
+  ) {
     conditions.push(
       or(
         eq(branchDepartments.leadMemberId, auth.memberId),
         eq(branchDepartments.deputyMemberId, auth.memberId),
       )!,
     );
-  } else {
-    conditions.push(eq(branchDepartments.branchId, auth.branchId));
   }
 
   if (query.departmentId) {

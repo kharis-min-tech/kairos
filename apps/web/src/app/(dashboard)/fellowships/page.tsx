@@ -13,7 +13,7 @@ import { Button, CustomSelect, Pagination } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@kairos/ui';
 import { useAuthStore } from '@/lib/auth-store';
 import type { FellowshipListParams } from '@kairos/types';
-import { FellowshipType } from '@kairos/types';
+import { FellowshipType, activeBranchIdOrNull } from '@kairos/types';
 import type { FellowshipWithBranch } from '@kairos/types';
 import { useConfirm } from '@/components/confirm-dialog';
 
@@ -80,10 +80,15 @@ function FellowshipsContent() {
   const [showMap, setShowMap] = useState(false);
   const [focusedFellowship, setFocusedFellowship] = useState<FellowshipWithBranch | null>(null);
 
-  // Only admins see all branches; pastors and members are scoped to their branch
+  // Only admins see all branches; pastors and members are scoped to their branch.
+  //
+  // The ACTIVE branch, not the home branch. A member visiting their secondary
+  // branch holds a token naming the branch they are at, and the API accepts
+  // only the branches that token reaches, so sending their home branch here
+  // asked for one it had never granted them and 403'd the directory.
   const fetchParams: FellowshipListParams = activeRole === 'admin'
     ? params
-    : { ...params, branchId: profile?.homeBranchId };
+    : { ...params, branchId: activeBranchIdOrNull(profile) ?? undefined };
 
   const { data: result, isLoading, error } = useFellowships(fetchParams);
   const deleteFellowship = useDeleteFellowship();

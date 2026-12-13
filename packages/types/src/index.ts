@@ -5,6 +5,7 @@ export * from './api';
 export * from './form-engine';
 export * from './minor';
 export * from './rbac';
+export * from './branch-scope';
 export * from './notifications';
 export * from './audit';
 export * from './oauth-server';

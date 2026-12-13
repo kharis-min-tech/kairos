@@ -1,4 +1,4 @@
-import { eq, and, or, count, sql, exists, gte, desc, inArray } from 'drizzle-orm';
+import { eq, and, or, count, sql, exists, gte, desc } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
 import {
@@ -26,7 +26,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncFellowshipLeaderGrants } from '../lib/role-sync';
-import { authHasAnyCapability, branchIdsVisibleFor, ANY_SCOPE } from '../lib/grants';
+import { authHasAnyCapability, directoryBranch, holdsBranchGrant, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -108,35 +108,32 @@ export async function listFellowships(
 ) {
   const conditions = [eq(fellowships.isActive, true)];
 
-  // Which branches may I see, not may I see this one — so the answer is a
-  // set. Scope-less, `authHasCapability(auth, 'branch:read')` showed every
-  // fellowship in the church to anyone who administered one branch, and
-  // honoured `?branchId=` for a branch they held nothing over.
-  //
-  // `branchIdsVisibleFor` rather than `branchIdsWithCapability`: this is a
-  // directory members browse to find a fellowship to join, so a grant has to
-  // add branches without taking the caller's own away.
-  const visible = branchIdsVisibleFor(auth, 'branch:read');
-  if (visible === 'all' || visible.length > 1) {
-    if (query.branchId) {
-      if (visible !== 'all' && !visible.includes(query.branchId)) {
-        throw new ForbiddenError('You can only access fellowships in your branch');
-      }
-      conditions.push(eq(fellowships.branchId, query.branchId));
-    } else if (visible !== 'all') {
-      conditions.push(inArray(fellowships.branchId, visible));
-    }
-  } else if (authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) {
-    // Leaders see only fellowships they lead or co-lead, scoped to their branch.
-    conditions.push(eq(fellowships.branchId, auth.branchId));
+  // One branch at a time, and the caller chooses which. See
+  // `directoryBranch` for the table; the short version is that a Branch Data
+  // Admin for Chatham whose home is Bristol gets Bristol by default and
+  // Chatham when they ask for it, and never the two pooled together.
+  const target = directoryBranch(auth, 'branch:read', query.branchId);
+  if (target === null) {
+    throw new ForbiddenError('You can only browse fellowships in your own branch or one you administer');
+  }
+  if (target !== 'all') {
+    conditions.push(eq(fellowships.branchId, target));
+  }
+
+  // Leaders see only fellowships they lead or co-lead. Gated on holding no
+  // branch grant at all, because a grant-holder who also leads a fellowship
+  // holds the wider read of the two and narrowing them to their own group
+  // would be a downgrade.
+  if (
+    !holdsBranchGrant(auth, 'branch:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')
+  ) {
     conditions.push(
       or(
         eq(fellowships.leaderId, auth.memberId),
         eq(fellowships.coLeaderId, auth.memberId),
       )!,
     );
-  } else {
-    conditions.push(eq(fellowships.branchId, auth.branchId));
   }
 
   if (query.fellowshipType) {

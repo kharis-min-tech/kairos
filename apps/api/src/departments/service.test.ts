@@ -1358,17 +1358,33 @@ function whereArgOfSelect(index = 0): unknown {
   return chain?.where.mock.calls[0]?.[0];
 }
 
-describe('listBranchDepartments: binds a branch set, not every branch', () => {
-  it('binds the granted branch AND the caller\'s own, and nothing else', async () => {
+/**
+ * The twin of the fellowships block, and wrong in the same two directions
+ * before this: first pooling a grant-holder's branches into one list, then
+ * taking the granted branch away from them altogether.
+ */
+describe('listBranchDepartments: one branch at a time, chosen by the caller', () => {
+  it('gives a grant-holder their own branch when they name none', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     await listBranchDepartments(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
     const bound = boundValues(whereArgOfSelect(0));
-    expect(bound).toContain(GRANTED_BRANCH);
     expect(bound).toContain(HOME_BRANCH);
-    expect(bound).not.toContain(FOREIGN_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
   });
 
-  it('refuses an explicit branchId the caller holds no grant over', async () => {
+  it('gives a grant-holder the granted branch when they name it', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, grantElsewhereAuth, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('refuses a branch the caller holds nothing over', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     await expect(
       listBranchDepartments(mockDb, grantElsewhereAuth, {
@@ -1376,7 +1392,15 @@ describe('listBranchDepartments: binds a branch set, not every branch', () => {
         limit: 20,
         branchId: FOREIGN_BRANCH,
       }),
-    ).rejects.toThrow('This department belongs to a different branch');
+    ).rejects.toThrow('You can only browse departments in your own branch or one you administer');
+  });
+
+  it('still binds no branch at all for a platform admin', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, adminAuth, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).not.toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
   });
 });
 
