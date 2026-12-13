@@ -72,13 +72,14 @@ const serviceId = '770e8400-e29b-41d4-a716-446655440010';
 const memberId = '550e8400-e29b-41d4-a716-446655440002';
 const visitorMemberId = '550e8400-e29b-41d4-a716-4466554400ff';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 // RBAC Phase 4c: pastor/leader systemRole gone — granted explicitly.
 const pastorAuth = {
   memberId: '000-pastor',
   email: 'pastor@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -90,6 +91,7 @@ const leaderAuth = {
   email: 'leader@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -98,11 +100,11 @@ const leaderAuth = {
     { role: FunctionalRole.FellowshipLeader, scope: { kind: 'fellowship' as const, id: '__leader_scope__' }, branchId },
   ],
 };
-const leaderOtherBranch = { memberId: '000-leader2', email: 'l2@test.com', systemRole: 'member' as const, branchId: otherBranchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const leaderOtherBranch = { memberId: '000-leader2', email: 'l2@test.com', systemRole: 'member' as const, branchId: otherBranchId, homeBranchId: otherBranchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 // Admin-desk volunteer: a regular member whose home branch has them on the Admin dept roster.
 // Distinct from `adminAuth` (which is a system admin, branch-agnostic).
-const adminDeptAuth = { memberId: '000-admin-dept', email: 'desk@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminDeptAuth = { memberId: '000-admin-dept', email: 'desk@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 
 /**
  * The new `enforceServiceWriter` calls `isInAdminDepartment` for non-admin/non-pastor
@@ -1495,6 +1497,7 @@ describe('getAttendanceTrends: a leader who leads nobody gets nothing, not every
       email: 'l@x',
       systemRole: 'member' as const,
       branchId,
+      homeBranchId: branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [],
       grants: [
@@ -1537,6 +1540,7 @@ const adGrantElsewhere = {
   email: 'ada@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [

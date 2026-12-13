@@ -86,7 +86,7 @@ const memberId = '330e8400-0000-0000-0000-000000000003';
 const departmentId = '550e8400-0000-0000-0000-000000000005';
 const requestId = '660e8400-0000-0000-0000-000000000006';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 // RBAC Phase 4c: 'pastor' systemRole gone. Tests of the old branch-tier admin
 // path now exercise a member with an explicit BranchAdmin grant.
 const pastorAuth = {
@@ -94,20 +94,22 @@ const pastorAuth = {
   email: 'pastor@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
     { role: FunctionalRole.BranchAdmin, scope: { kind: 'branch' as const, id: branchId }, branchId },
   ],
 };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', homeBranchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 // leaderAuth = a department leader scoped to branchDeptId.
 const leaderAuth = {
   memberId: '000-leader',
   email: 'leader@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -314,7 +316,7 @@ describe('listBranchDepartments', () => {
 
   it('returns empty list for a leader who leads no department (e.g. fellowship-only leader)', async () => {
     setupSelectSequence([], [{ value: 0 }]);
-    const otherLeader = { memberId: 'other-leader', email: 'x@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+    const otherLeader = { memberId: 'other-leader', email: 'x@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
     const result = await listBranchDepartments(mockDb, otherLeader, { page: 1, limit: 20 });
     expect(result.data).toEqual([]);
   });
@@ -1392,6 +1394,40 @@ describe('listBranchDepartments: one branch at a time, chosen by the caller', ()
         limit: 20,
         branchId: FOREIGN_BRANCH,
       }),
+    ).rejects.toThrow('You can only browse departments in your own branch or one you administer');
+  });
+
+  it('lets a visiting member read their own branch while they are away', async () => {
+    // Ruled 13/12/2026, and the twin of the fellowships case. Both ids are
+    // spelled out because that is what makes the fixture a visitor: setting
+    // only `branchId` describes a member who LIVES there, which exercises
+    // none of this.
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, visiting, {
+      page: 1,
+      limit: 20,
+      branchId: HOME_BRANCH,
+    });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+
+  it('still binds where a visiting member is standing when they name none', async () => {
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, visiting, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('still refuses a visiting member a third branch they hold nothing over', async () => {
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listBranchDepartments(mockDb, visiting, { page: 1, limit: 20, branchId: FOREIGN_BRANCH }),
     ).rejects.toThrow('You can only browse departments in your own branch or one you administer');
   });
 

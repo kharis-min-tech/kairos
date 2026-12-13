@@ -181,7 +181,38 @@ export interface AuthContext {
   memberId: string;
   email: string;
   systemRole: SystemRole;
+  /**
+   * The branch the caller is AT: their secondary branch while they are
+   * visiting it, otherwise their home branch. See `activeBranchIdOf`.
+   *
+   * This is the branch a read binds when the caller names none, so it is the
+   * default, not the limit. What they may reach is `homeBranchId` as well,
+   * plus wherever a grant takes them.
+   */
   branchId: string;
+  /**
+   * The branch the caller BELONGS to, which they keep sight of while away.
+   *
+   * Ruled 13/12/2026: a member visiting another branch keeps their own
+   * branch's directories. The case that settled it is a student whose home
+   * branch is Bristol and who is at Chatham through term time: they want
+   * Chatham's lists while they are there and have not stopped being a Bristol
+   * member. Reading a directory is not authority, and a grant-holder already
+   * behaved this way, because a grant names its branch and never moves with
+   * the holder. Without this field an ordinary member on a visit LOST their
+   * own branch, so having a grant kept your home branch and having none lost
+   * it, which was backwards.
+   *
+   * It also makes `isAtSecondaryBranch` far less dangerous: the flag now
+   * chooses which branch is DEFAULTED rather than which branch is reachable,
+   * so one left ticked after a single Sunday elsewhere is an annoyance rather
+   * than a lockout.
+   *
+   * Equal to `branchId` for the great majority, who are not visiting. Tokens
+   * minted before this field existed lack it, and the auth middleware fills
+   * it from `branchId`, which is exactly right for everyone not mid-visit.
+   */
+  homeBranchId: string;
   activeRole?: SystemRole;
   /**
    * Optional scope tying the chosen activeRole to a specific entity. Encoded

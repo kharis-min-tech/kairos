@@ -88,15 +88,16 @@ const leaderAuth = {
   email: 'l@x',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
     { role: FunctionalRole.DepartmentLeader, scope: { kind: 'department' as const, id: branchDeptId }, branchId },
   ],
 };
-const memberAuth = { memberId: memberId1, email: 'm@x', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const adminAuth = { memberId: 'admin-1', email: 'a@x', systemRole: 'admin' as const, branchId: 'other', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const crossBranchAuth = { memberId: 'x', email: 'x@x', systemRole: 'member' as const, branchId: 'other-br', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId: memberId1, email: 'm@x', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: 'admin-1', email: 'a@x', systemRole: 'admin' as const, branchId: 'other', homeBranchId: 'other', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const crossBranchAuth = { memberId: 'x', email: 'x@x', systemRole: 'member' as const, branchId: 'other-br', homeBranchId: 'other-br', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 
 const sampleBd = {
   id: branchDeptId,

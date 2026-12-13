@@ -506,6 +506,9 @@ export async function issueAuthenticatedSession(
     email: member.email,
     systemRole: member.systemRole as SystemRole,
     branchId: getActiveBranchId(member),
+    // Where they are, and where they belong. Both, because a visit does not
+    // end their membership of their own branch: see AuthContext.homeBranchId.
+    homeBranchId: member.homeBranchId,
     activeRole: member.systemRole as SystemRole,
     branchSystemAdminBranchIds,
     branchDataAdminBranchIds,
@@ -689,6 +692,7 @@ export async function refreshAccessToken(
     email: member.email,
     systemRole: member.systemRole as AuthContext['systemRole'],
     branchId: getActiveBranchId(member),
+    homeBranchId: member.homeBranchId,
     activeRole: member.systemRole as AuthContext['systemRole'],
     branchSystemAdminBranchIds,
     branchDataAdminBranchIds,

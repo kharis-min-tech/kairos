@@ -12,6 +12,7 @@ export async function signTestToken(overrides: Partial<AuthContext> = {}): Promi
     systemRole: 'admin',
     activeRole: 'admin',
     branchId: '660e8400-e29b-41d4-a716-446655440000',
+    homeBranchId: '660e8400-e29b-41d4-a716-446655440000',
     branchSystemAdminBranchIds: [],
     branchDataAdminBranchIds: [],
     ...overrides,
@@ -115,12 +116,18 @@ export function churchGrant(role: FunctionalRole, homeBranchId: string): Grant {
 export function testAuth(
   overrides: Partial<AuthContext> & { grants?: readonly Grant[] } = {},
 ): AuthContext & { grants: readonly Grant[] } {
+  // Not visiting, unless a test says so. `homeBranchId` tracks `branchId`
+  // rather than the default id, so `testAuth({ branchId: X })` still reads as
+  // "a member who lives at X and is standing there" and widens nothing.
+  // A visitor is written out in full: both ids, deliberately different.
+  const branchId = overrides.branchId ?? TEST_IDS.branchId;
   return {
     memberId: TEST_IDS.memberId,
     email: 'member@kairos.local',
     systemRole: 'member',
     activeRole: 'member',
-    branchId: TEST_IDS.branchId,
+    branchId,
+    homeBranchId: branchId,
     branchSystemAdminBranchIds: [],
     branchDataAdminBranchIds: [],
     grants: [],

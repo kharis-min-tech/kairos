@@ -131,9 +131,9 @@ const memberId = '330e8400-0000-0000-0000-000000000003';
 const roleId = '550e8400-0000-0000-0000-000000000005';
 const roleAssignmentId = '660e8400-0000-0000-0000-000000000006';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', homeBranchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 
 const sampleMember = {
   id: memberId, firstName: 'John', lastName: 'Doe', email: 'john@test.com',
@@ -1161,6 +1161,23 @@ describe('switchActiveBranch', () => {
     expect(result.activeBranchId).toBe(branchId);
   });
 
+  it('keeps the home branch in the token when the member switches away from it', async () => {
+    // The token names two branches: where they are and where they belong.
+    // Setting both to the active branch would mean a member who toggles over
+    // to their second branch loses sight of their own, which is precisely
+    // what the home branch was added to stop (ruled 13/12/2026).
+    setupSelect([sampleMemberForSwitch]);
+    setupUpdate([]);
+    const result = await switchActiveBranch(mockDb, memberAuth, memberId, TEST_SECRETS);
+
+    const payloadSegment = result.tokens.accessToken.split('.')[1] ?? '';
+    const claims = JSON.parse(
+      Buffer.from(payloadSegment, 'base64url').toString('utf8'),
+    ) as { branchId: string; homeBranchId: string };
+    expect(claims.branchId).toBe(secondaryBranchId);
+    expect(claims.homeBranchId).toBe(branchId);
+  });
+
   it('throws ForbiddenError when switching another member\'s branch', async () => {
     await expect(switchActiveBranch(mockDb, otherAuth, memberId, TEST_SECRETS))
       .rejects.toThrow('You can only switch your own active branch');
@@ -1224,6 +1241,7 @@ function viewer(
     email: `${memberId}@test.com`,
     systemRole: 'member' as const,
     branchId: activeBranchId,
+    homeBranchId: activeBranchId,
     branchSystemAdminBranchIds: [],
     branchDataAdminBranchIds: [],
     grants,

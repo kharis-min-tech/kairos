@@ -1,0 +1,382 @@
+# How we run things: the decisions behind the system
+
+This is the record of every decision about **church process** that the system
+now depends on. It is not a technical document. Each entry says what the system
+does, what it means for the person using it, and why we chose it.
+
+It exists for two reasons. The first is pilot onboarding: when somebody asks
+"why can't I see that?", the answer should be a decision we took on purpose,
+not a shrug. The second is that only the church knows how the church runs, so
+every entry here came from a decision made by us rather than a sensible-looking
+default. If one of these is wrong, it is wrong because the process changed or
+because we got it wrong, and either way it should be changed here first.
+
+Dates in the right-hand column are when the decision was taken.
+
+---
+
+## 1. Branches, and who can see what
+
+### Your access follows where it was given, not where you are
+
+> Decided 09/12/2026
+
+If somebody is given a role over Chatham, that role works at Chatham. It gives
+them nothing over any other branch, including the branch they themselves belong
+to. Someone who is Branch Data Admin for Chatham but is a Bristol member is an
+ordinary member at Bristol.
+
+The exception is for roles that belong to the whole charity rather than a
+branch: Gift Aid Admin, Membership Admin and Safeguarding Head. Those reach
+every branch, because what they cover is the charity, not a place.
+
+**Why:** a role given for one branch should not quietly become authority over
+another. "Do you hold this anywhere?" and "may you do this here?" are different
+questions, and the second is the one that matters.
+
+### One branch at a time, chosen by the person looking
+
+> Decided 13/12/2026
+
+Lists such as fellowships and departments show one branch at a time. If you hold
+a role over more than one branch, you choose which branch you are looking at
+from a picker, and the screen names that branch while you are in it.
+
+There is no pooled view that quietly mixes two branches together.
+
+**Why:** we had it both ways before and both were wrong. Mixing two branches
+into one list meant you could be reading another branch's records without the
+screen saying so. Pinning everybody to their own branch meant a Branch Data
+Admin for Chatham could not do the job she was given.
+
+### Every branch at once is for system administrators only
+
+> Decided 13/12/2026
+
+"All branches" is offered only to system administrators. Holding a role over
+two or three branches does not get you that option, because naming each branch
+is clearer than a total nobody can break down.
+
+### Visiting another branch adds a branch, it never takes one away
+
+> Decided 13/12/2026
+
+Somebody marked as being at another branch sees **both**: the branch they are
+at, which is what their screens default to, and their own branch, which they can
+still switch to.
+
+The case that settled it is a student whose home branch is Bristol and who is at
+Chatham through term time. They want Chatham's lists while they are there, and
+they have not stopped being a Bristol member.
+
+**Why:** looking at a directory is not authority. It shows a name, a photo and a
+branch, nothing more, and that is the same whichever branch you are looking at.
+Somebody with a role over another branch already kept their own branch while
+standing elsewhere, so the old behaviour amounted to "having a role keeps your
+own branch, having none loses it", which was backwards.
+
+### Members switch themselves between their two branches
+
+> Decided 13/12/2026
+
+Somebody with a second branch set on their record moves between the two
+themselves, in the app. It is not an admin action and nobody needs to be asked.
+
+The student turns it on when term starts and off when they go home, and
+nothing about the switch needs anybody's permission, because it changes which
+branch their screens open on and nothing else.
+
+**Worth saying during onboarding:** nothing prompts anybody to turn it off. If
+somebody forgets, their screens keep opening on the branch they were last at.
+That is a minor annoyance rather than a problem, because of the decision above:
+they still reach their own branch, it just is not the one in front of them.
+Setting the second branch on a record in the first place is still an admin job.
+
+### Checking yourself in works at any branch
+
+> Decided 09/12/2026
+
+Self check-in is deliberately open across branches. If you are at a service, you
+can record that you were there, wherever the service was.
+
+**Why:** it records only your own attendance, about yourself, and visiting
+another branch is a normal thing to do.
+
+### What you see about another member of your branch
+
+> Decided 09/12/2026
+
+Name, photo and branch. Nothing else.
+
+More than that is for people with a reason: the branch's leadership and
+safeguarding readers, a guardian looking at their own child, and a group leader
+looking at somebody in the group they lead.
+
+## 2. Reports and figures
+
+### No branch role, no branch figures
+
+> Decided 10/12/2026
+
+Somebody with no role over a branch and no fellowship or department
+responsibility sees **their own** rows on reports: their own attendance, their
+own enrolment. Not the branch's.
+
+**Why:** branch figures are leadership information. There is a reasonable
+argument the other way, that a branch's attendance is not a secret from the
+people in it, and we chose this.
+
+## 3. Fellowships and departments
+
+### A fellowship cannot be moved to another branch
+
+> Decided 10/12/2026
+
+Not a permissions question, and not something a system administrator can do
+either. Close the fellowship and start a new one at the other branch.
+
+**Why:** a fellowship is a group of people who meet in one place. "The same
+fellowship, somewhere else" does not describe anything real.
+
+## 4. Outreach
+
+### Whoever organises an outreach takes part in it
+
+> Decided 11/12/2026
+
+Anyone who can see an outreach programme can register for it, the person who
+created it and the named coordinator included.
+
+**Why, in the words it was decided in:** if you call the evangelism and create
+the programme you should be out on it winning souls yourself, to set the
+example.
+
+### The organiser's name is for leadership
+
+> Decided 11/12/2026
+
+"Created by" is shown to system administrators and to anybody holding a role
+over that branch. An ordinary member sees the programme but not who set it up.
+
+## 5. Follow-ups
+
+### Being assigned a person is what lets you follow them up
+
+> Decided 09/12/2026
+
+Not a role, not being in the group, not a job title. The assignment is the
+authority.
+
+**Why:** in a fifty-person ushers department the lead cannot ring fifty people.
+Before this, exactly two people per group could log anything, the lead and the
+deputy, and everybody else was refused.
+
+### Who assigns
+
+> Decided 09/12/2026, completed 10/12/2026
+
+| Context | Who can assign |
+|---|---|
+| A fellowship or a department | The lead, the deputy, and the branch's Main Pastor |
+| Members in no group at all | The Follow-Up Team lead, and the branch's Main Pastor |
+
+No onward delegation by the people assigned, and no branch admin.
+
+**Why the Main Pastor is on both rows:** they carry pastoral responsibility for
+everybody in the branch, which is exactly who the branch queue is for.
+
+### What somebody who is assigned can see
+
+> Decided 09/12/2026
+
+The person's contact details, so they can actually make contact, and the
+follow-ups **they recorded themselves**. Not the lead's notes, and not another
+assignee's notes.
+
+This is the one thing that widens the name, photo and branch rule, and it
+widens it only for the people you have been assigned.
+
+### Anyone who can log a follow-up can raise a concern
+
+> Decided 09/12/2026
+
+If you can log a follow-up, you can tick welfare or safeguarding on it. You can
+put something into those inboxes without being able to read them.
+
+A concern can also be raised on a phone call, not only on a visit.
+
+### Joining a group ends the assignment and keeps the history
+
+> Decided 09/12/2026
+
+When somebody who was on the Follow-Up Team queue joins a fellowship or a
+department, the assignment ends automatically, they come off the queue, the
+person who had them is told, and everything already recorded stays on the
+profile, visible to exactly who could see it before.
+
+### Follow-ups are corrected, never deleted
+
+> Decided 12/12/2026
+
+Nobody can delete a follow-up, in any context. They can be edited, because
+people do enter things wrong. Removing a welfare or safeguarding tick is
+recorded.
+
+**Why:** a safeguarding concern lives on a follow-up record. Before this a
+fellowship leader could delete one outright with no trace, while a branch pastor
+could not touch a branch-level one at all. Both halves of that were accidental.
+
+### Where you log one, and naming the context
+
+> Decided 09/12/2026
+
+The control sits on the member's page, next to their follow-up history, so you
+can log on anybody rather than only on somebody who has turned up in a queue.
+
+The person logging says each time what the contact was as: pastoral, their
+fellowship, or their department. The two records are visible to different
+people, and that is the point of asking.
+
+## 6. Welfare and safeguarding
+
+### One inbox for each branch
+
+> Decided 11/12/2026
+
+Every welfare and safeguarding concern goes to the branch's one inbox, whatever
+context the follow-up was raised in. There is deliberately no
+fellowship-by-fellowship or department-by-department view.
+
+**Why:** the branch pastor needs oversight of what is going on across the whole
+branch. A scoped inbox would hide a fellowship's concerns from them.
+
+### Who is told, and what the message says
+
+> Decided 11/12/2026
+
+| Concern | Who is notified |
+|---|---|
+| Safeguarding | The branch Safeguarding Lead, the branch Main Pastor, and the church-wide Safeguarding Head |
+| Welfare | The Branch System Admin, and the branch Main Pastor |
+
+**The email carries no detail.** No name, no notes, no description of the
+concern. It says that one was raised at a named branch, and links to the tab.
+
+**Why:** email is less controlled than the app, and the record is special
+category data, often about a child. The Main Pastor is told for welfare as well
+as safeguarding so that pastoral care does not depend on an ops role noticing.
+
+### When a child turns 16
+
+> Decided 09/12/2026
+
+The alert goes to the Branch System Admin, the Safeguarding Lead and the Main
+Pastor. Not the Branch Data Admin, who was on the old list.
+
+**Why:** the message names a child and says to review with the Safeguarding
+Lead, which is not a data-administration matter.
+
+### No Data Protection Officer is designated
+
+> Confirmed 12/12/2026
+
+The approved Kharis Ministries Privacy Statement is right as published: we are
+not required by law to appoint one, and the responsibility sits with the Data
+Protection Team overseen by the Board.
+
+**Still open:** the breach decision in our incident response procedure, the call
+on whether something is reportable to the ICO within 72 hours, currently has no
+named owner. It needs one person named, and a deputy.
+
+## 7. Records and privacy
+
+### How long we keep things
+
+> Decided 11/12/2026
+
+Safeguarding records: **75 years**. Everything else: **6 years**.
+
+### The privacy statement is the source, word for word
+
+> Confirmed 12/12/2026
+
+The privacy notice in the app is a transcription of the approved charity-wide
+Privacy Statement. It is not a document written by whoever is building the
+system.
+
+Nothing may be added to that page that the approved statement does not say,
+and individual suppliers and tools are not named. If the system starts doing
+something the statement does not cover, the statement gets amended and
+re-transcribed, not the page edited.
+
+All four legal documents share one consent version, so accepting them is one
+decision rather than four.
+
+### Notifications about roles do not name who acted
+
+> Decided 11/12/2026
+
+When somebody is given a role, has one taken away, or has their login
+verification reset, the message tells them what happened and not who did it. At
+most it says an administrator did.
+
+**Why:** who took an action is not information the person it was taken against
+is owed, and naming them invites a conversation that should go through
+leadership.
+
+This applies to those three things only. It does not apply to ordinary workflow
+messages, where saying who did something is the useful part.
+
+## 8. Dates and screens
+
+### UK date order, and long dates stay long
+
+> Decided 12/12/2026
+
+Dates read in UK order, dd/mm/yyyy, everywhere.
+
+Where a date is written out in full, such as "21 May 2026", it stays written out
+in full. That is good reading in the places it appears, and some screens carry
+the weekday with it, which a numeric date would lose.
+
+### Picking a date range
+
+> Decided 12/12/2026
+
+Tap a start date, then tap an end date, and the days between fill in. The
+ordinary range picker everybody recognises.
+
+There is no dragging across the calendar, and tapping does not build up a
+scatter of unconnected days.
+
+## 9. Membership and New Believers
+
+### Joining a membership class is not self-service
+
+Expressing interest puts somebody in a pool. An admin then admits them into a
+class. Interest in the pool lapses after 180 days.
+
+Admins mark the class, and teaching is recorded per session rather than per
+class.
+
+### The backfill
+
+> Decided earlier in the build
+
+Existing members who have already done Membership or New Believers are marked
+as completed. No session-by-session history is reconstructed.
+
+---
+
+## What is still open
+
+Two things in this document are decisions we have not finished taking. They are
+repeated here so they are easy to find.
+
+1. **Who owns the breach decision** in the incident response procedure, and who
+   deputises for them.
+2. **Whether a fellowship leader browsing the fellowships directory should see
+   the rest of their branch's fellowships**, or only the ones they lead. It
+   currently shows only the ones they lead, which looks wrong for a directory.
+   This has always behaved this way, so it is a question rather than a
+   regression.

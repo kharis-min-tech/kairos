@@ -9,6 +9,8 @@ import {
 } from '@kairos/types';
 import {
   authHasCapability,
+  branchIdsVisibleFor,
+  directoryBranch,
   branchIdsWithCapability,
   hasCapability,
   resolveGrants,
@@ -743,5 +745,84 @@ describe('ANY_SCOPE — the unscoped question, written down', () => {
         authHasAnyCapability(auth([]), ANY_SCOPE, 'fellowship:read', 'department:read'),
       ).toBe(false);
     });
+  });
+});
+
+// ── branchIdsVisibleFor — where you are, and where you belong ──
+//
+// This has been wrong in both directions. First it pooled a grant-holder's
+// two branches into one unlabelled list. Then, correcting that, it bound the
+// single branch the token names, which quietly relocated anybody on a visit:
+// they stood in Chatham and lost Bristol, their own branch, entirely.
+//
+// Ruled 13/12/2026: a visit adds a branch, it never takes one away. The
+// student at Kent through term time has not stopped being a Bristol member,
+// and reading a directory is not authority. A grant-holder already worked
+// this way, because a grant names its branch and does not travel with the
+// holder, so only the ungranted member was being moved.
+
+describe('branchIdsVisibleFor — a visit adds a branch, it never takes one away', () => {
+  const HOME = 'branch-bristol';
+  const VISITING = 'branch-chatham';
+  const GRANTED = 'branch-freetown';
+
+  const bdaOver = (branchId: string): Grant => ({
+    role: FunctionalRole.BranchDataAdmin,
+    scope: { kind: 'branch', id: branchId },
+    branchId,
+  });
+
+  /** `at` is the branch the token names; `home` is the one they belong to. */
+  const member = (at: string, home: string, grants: Grant[] = []) =>
+    ({
+      systemRole: 'member' as SystemRole,
+      memberId: 'M-1',
+      branchId: at,
+      homeBranchId: home,
+      grants,
+    }) as never;
+
+  it('gives a visiting member both the branch they are at and their own', () => {
+    const visible = branchIdsVisibleFor(member(VISITING, HOME), 'branch:read');
+    expect(new Set(visible as string[])).toEqual(new Set([VISITING, HOME]));
+  });
+
+  it('gives a member who is not visiting exactly one branch, not it twice', () => {
+    // The two ids are the same value for the great majority of members, so
+    // the common case must not come back as a duplicate: `directoryBranch`
+    // and every `inArray` downstream read this list.
+    expect(branchIdsVisibleFor(member(HOME, HOME), 'branch:read')).toEqual([HOME]);
+  });
+
+  it('keeps a grant-holder their home branch while they are standing elsewhere', () => {
+    // Esther: Branch Data Admin over Freetown, lives in Bristol, visiting
+    // Chatham. All three, and no fourth.
+    const visible = branchIdsVisibleFor(
+      member(VISITING, HOME, [bdaOver(GRANTED)]),
+      'branch:read',
+    );
+    expect(new Set(visible as string[])).toEqual(new Set([GRANTED, VISITING, HOME]));
+  });
+
+  it('still says `all` for a platform admin', () => {
+    const admin = {
+      systemRole: 'admin' as SystemRole,
+      memberId: 'M-2',
+      branchId: VISITING,
+      homeBranchId: HOME,
+      grants: [],
+    } as never;
+    expect(branchIdsVisibleFor(admin, 'branch:read')).toBe('all');
+  });
+
+  it('is the set `directoryBranch` will accept, so a picker cannot over-offer', () => {
+    // The contract the mobile and web branch pickers rest on: they render
+    // GET /api/branches, which is this list, so every row they show is a row
+    // the directory read will accept. Asserted here rather than trusted.
+    const visiting = member(VISITING, HOME);
+    for (const branchId of branchIdsVisibleFor(visiting, 'branch:read') as string[]) {
+      expect(directoryBranch(visiting, 'branch:read', branchId)).toBe(branchId);
+    }
+    expect(directoryBranch(visiting, 'branch:read', GRANTED)).toBeNull();
   });
 });
