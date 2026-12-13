@@ -9,6 +9,7 @@ useful nor appropriate there.
 
 | | |
 |---|---|
+| [How we run things](church-process-decisions.md) | **Every church-process decision the system depends on**, in plain English: who sees what, how follow-ups work, where concerns go, what we keep and for how long. Written to be read by church staff, so it is the source for pilot onboarding material rather than a note to engineers. Also lists what is still undecided. |
 | [Architecture overview](architecture-overview.md) | The workspace map, the request path, and where each app is deployed. |
 | [Auth and permissions](auth-and-permissions.md) | The capability model, the four scope kinds, and the one matcher both clients and the API gate on. |
 | [Database architecture](database-architecture.md) | 2026-06-24 ADR: the PlanetScale PS-5 → PS-80 path, pricing, and why not Neon or Aurora. |
