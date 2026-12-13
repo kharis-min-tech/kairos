@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,13 +11,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, X, Plus, MapPin } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Plus, MapPin } from 'lucide-react-native';
 import {
   EmptyState,
   Badge,
   Card,
-  Input,
-  radii,
+  FilterBar,
   spacing,
   typography,
   useThemedStyles,
@@ -26,15 +25,8 @@ import {
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
+import { useListFilters } from '@/lib/list-filters';
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
 
 export default function BranchesDirectory() {
   const styles = useThemedStyles(makeStyles);
@@ -45,8 +37,14 @@ export default function BranchesDirectory() {
   // pressability is gated per-row on branch:write for that branch (falls
   // through for system admins).
   const canCreateBranch = caps.systemRole === 'admin';
-  const [searchInput, setSearchInput] = useState('');
-  const debouncedSearch = useDebounced(searchInput.trim().toLowerCase(), 250);
+  // Branches are searched, never filtered: there is one short list and no
+  // dimension to narrow it by, so the bar carries no Filters button.
+  const { search, setSearch, debouncedSearch, clear } = useListFilters(
+    'branches',
+    {},
+    { debounceMs: 250 },
+  );
+  const needle = debouncedSearch.toLowerCase();
 
   const branches = useQuery({
     queryKey: ['branches', 'list'],
@@ -55,12 +53,12 @@ export default function BranchesDirectory() {
 
   const filtered = useMemo(() => {
     const rows = branches.data ?? [];
-    if (!debouncedSearch) return rows;
+    if (!needle) return rows;
     return rows.filter((r) => {
       const hay = `${r.branchName} ${r.regionName ?? ''} ${r.city ?? ''}`.toLowerCase();
-      return hay.includes(debouncedSearch);
+      return hay.includes(needle);
     });
-  }, [branches.data, debouncedSearch]);
+  }, [branches.data, needle]);
 
   const showEmpty = !branches.isLoading && filtered.length === 0;
 
@@ -86,22 +84,12 @@ export default function BranchesDirectory() {
       </View>
 
       <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search branches"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search branches"
+          activeCount={0}
+          onClear={clear}
         />
       </View>
 

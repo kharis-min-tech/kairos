@@ -11,10 +11,11 @@ import {
   Platform,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Search, UserPlus, Check, PenLine } from 'lucide-react-native';
+import { UserPlus, Check, PenLine } from 'lucide-react-native';
 import {
   Avatar,
-  Input,
+  SearchInput,
+  useDebounced,
   radii,
   spacing,
   typography,
@@ -23,15 +24,6 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
-
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
 
 /** The picked row, handed back so a caller can show a name without a second fetch. */
 export interface PickedMember {
@@ -176,16 +168,12 @@ export function MemberPickerSheet({
           <Text style={styles.sheetTitle}>{title}</Text>
           <Text style={styles.sheetSub}>{subtitle}</Text>
 
-          <Input
+          <SearchInput
             value={searchInput}
             onChangeText={setSearchInput}
             placeholder="Search by name or email"
-            autoCapitalize="none"
-            autoCorrect={false}
             autoFocus
-            leadingSlot={
-              <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-            }
+            testID="member-picker-search"
           />
 
           <ScrollView style={{ maxHeight: 340 }} keyboardShouldPersistTaps="handled">

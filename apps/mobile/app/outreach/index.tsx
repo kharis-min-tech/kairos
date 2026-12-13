@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,13 +11,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, X, Plus, MapPin, Calendar } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Plus, MapPin, Calendar } from 'lucide-react-native';
 import {
   EmptyState,
   Badge,
   Card,
-  Input,
-  radii,
+  Chip,
+  ChipRow,
+  FilterBar,
+  FilterGroup,
+  FilterSheet,
   spacing,
   typography,
   useThemedStyles,
@@ -29,18 +32,20 @@ import { formatShortDate } from '@kairos/core';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
+import { summarise, useFilterSheets, useListFilters } from '@/lib/list-filters';
 
 const PAGE_SIZE = 25;
 type CompletedFilter = 'active' | 'completed' | 'all';
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
+const STATUS_LABEL: Record<CompletedFilter, string> = {
+  active: 'Active',
+  completed: 'Completed',
+  all: 'All',
+};
+
+// Active is the default, so "Completed" and "All" are the states worth
+// naming on the collapsed bar.
+const DEFAULT_FILTERS = { status: 'active' as CompletedFilter };
 
 export default function OutreachDirectory() {
   const styles = useThemedStyles(makeStyles);
@@ -53,24 +58,24 @@ export default function OutreachDirectory() {
   const canCreateOutreach =
     caps.systemRole === 'admin' ||
     (!!homeBranchId && caps.has('branch:write', { kind: 'branch', id: homeBranchId }));
-  const [searchInput, setSearchInput] = useState('');
-  const [statusFilter, setStatusFilter] = useState<CompletedFilter>('active');
-  const debouncedSearch = useDebounced(searchInput.trim(), 250);
+  const { search, setSearch, debouncedSearch, filters, setFilter, clear, activeCount } =
+    useListFilters('outreach', DEFAULT_FILTERS, { debounceMs: 250 });
+  const sheets = useFilterSheets();
 
   const list = useInfiniteQuery({
     queryKey: [
       'outreach',
       'programs',
-      { search: debouncedSearch, statusFilter },
+      { search: debouncedSearch, status: filters.status },
     ],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const res = await api.outreach.programs.list({
         search: debouncedSearch || undefined,
         isCompleted:
-          statusFilter === 'active'
+          filters.status === 'active'
             ? false
-            : statusFilter === 'completed'
+            : filters.status === 'completed'
               ? true
               : undefined,
         page: pageParam,
@@ -118,43 +123,39 @@ export default function OutreachDirectory() {
       </View>
 
       <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search programs"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search programs"
+          activeCount={activeCount}
+          activeSummary={summarise(
+            filters.status !== 'active' && STATUS_LABEL[filters.status],
+          )}
+          onOpenFilters={sheets.openFilters}
+          onClear={clear}
         />
-
-        <View style={styles.filterRow}>
-          {(['active', 'completed', 'all'] as CompletedFilter[]).map((f) => {
-            const selected = statusFilter === f;
-            return (
-              <Pressable
-                key={f}
-                onPress={() => setStatusFilter(f)}
-                style={[styles.filterChip, selected && styles.filterChipActive]}
-              >
-                <Text
-                  style={[styles.filterLabel, selected && styles.filterLabelActive]}
-                >
-                  {f === 'active' ? 'Active' : f === 'completed' ? 'Completed' : 'All'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
       </View>
+
+      <FilterSheet
+        open={sheets.isFilters}
+        onClose={sheets.close}
+        onClearAll={activeCount > 0 ? clear : undefined}
+        resultCount={list.isLoading ? null : total}
+        resultNoun={{ one: 'programme', many: 'programmes' }}
+      >
+        <FilterGroup label="Status">
+          <ChipRow>
+            {(Object.keys(STATUS_LABEL) as CompletedFilter[]).map((f) => (
+              <Chip
+                key={f}
+                label={STATUS_LABEL[f]}
+                selected={filters.status === f}
+                onPress={() => setFilter('status', f)}
+              />
+            ))}
+          </ChipRow>
+        </FilterGroup>
+      </FilterSheet>
 
       <FlatList
         data={rows}
@@ -207,7 +208,9 @@ export default function OutreachDirectory() {
                 message={
                   debouncedSearch
                     ? `Nothing matched "${debouncedSearch}".`
-                    : 'No programs in this scope. Tap + to schedule one.'
+                    : activeCount > 0
+                      ? 'No programmes match these filters. Clear them to see every one.'
+                      : 'No programmes yet. Tap + to schedule one.'
                 }
               />
             </Card>
@@ -283,28 +286,6 @@ function makeStyles(c: ThemeColors) {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
     gap: spacing.sm,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  filterChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  filterChipActive: {
-    backgroundColor: c.primary,
-  },
-  filterLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  filterLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
   },
   container: {
     padding: spacing.lg,

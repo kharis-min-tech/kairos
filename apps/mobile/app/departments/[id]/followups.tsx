@@ -28,6 +28,8 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
+  ChipRow,
   DatePicker,
   TimePicker,
   radii,
@@ -505,47 +507,41 @@ function CreateSheet({
 
         <View style={{ gap: 4 }}>
           <Text style={styles.fieldLabel}>Type</Text>
-          <View style={styles.chipRow}>
+          <ChipRow>
             {(['contact', 'visit'] as FollowupTypeChoice[]).map((t) => {
               const active = t === type;
               return (
-                <Pressable
+                <Chip
                   key={t}
+                  label={t === 'contact' ? 'Contact' : 'Visit'}
+                  selected={active}
                   onPress={() => {
                     setType(t);
                     setErrors({});
                   }}
-                  style={[styles.chip, active && styles.chipActive]}
-                >
-                  <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                    {t === 'contact' ? 'Contact' : 'Visit'}
-                  </Text>
-                </Pressable>
+                />
               );
             })}
-          </View>
+          </ChipRow>
         </View>
 
         {type === 'contact' ? (
           <>
             <View style={{ gap: 4 }}>
               <Text style={styles.fieldLabel}>Methods (pick one or more)</Text>
-              <View style={styles.chipRow}>
+              <ChipRow>
                 {CONTACT_METHOD_OPTIONS.map(({ value, label }) => {
                   const active = methods.has(value);
                   return (
-                    <Pressable
+                    <Chip
                       key={value}
+                      label={label}
+                      selected={active}
                       onPress={() => toggleMethod(value)}
-                      style={[styles.chip, active && styles.chipActive]}
-                    >
-                      <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                        {label}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
-              </View>
+              </ChipRow>
               {errors['methods'] ? (
                 <Text style={styles.errorLine}>{errors['methods']}</Text>
               ) : null}
@@ -553,7 +549,7 @@ function CreateSheet({
 
             <View style={{ gap: 4 }}>
               <Text style={styles.fieldLabel}>Reached them?</Text>
-              <View style={styles.chipRow}>
+              <ChipRow>
                 {(
                   [
                     { value: true, label: 'Yes' },
@@ -562,21 +558,18 @@ function CreateSheet({
                 ).map(({ value, label }) => {
                   const active = contactReached === value;
                   return (
-                    <Pressable
+                    <Chip
                       key={label}
+                      label={label}
+                      selected={active}
                       onPress={() => {
                         setContactReached(value);
                         if (value === false) setInterestLevel(null);
                       }}
-                      style={[styles.chip, active && styles.chipActive]}
-                    >
-                      <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                        {label}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
-              </View>
+              </ChipRow>
               {errors['reached'] ? (
                 <Text style={styles.errorLine}>{errors['reached']}</Text>
               ) : null}
@@ -585,7 +578,7 @@ function CreateSheet({
             {contactReached === true ? (
               <View style={{ gap: 4 }}>
                 <Text style={styles.fieldLabel}>Interest</Text>
-                <View style={styles.chipRow}>
+                <ChipRow>
                   {(
                     [
                       { value: 'interested', label: 'Interested' },
@@ -595,18 +588,15 @@ function CreateSheet({
                   ).map(({ value, label }) => {
                     const active = interestLevel === value;
                     return (
-                      <Pressable
+                      <Chip
                         key={value}
+                        label={label}
+                        selected={active}
                         onPress={() => setInterestLevel(value)}
-                        style={[styles.chip, active && styles.chipActive]}
-                      >
-                        <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                          {label}
-                        </Text>
-                      </Pressable>
+                      />
                     );
                   })}
-                </View>
+                </ChipRow>
               </View>
             ) : null}
           </>
@@ -614,7 +604,7 @@ function CreateSheet({
           <>
             <View style={{ gap: 4 }}>
               <Text style={styles.fieldLabel}>Kind</Text>
-              <View style={styles.chipRow}>
+              <ChipRow>
                 {(
                   [
                     { value: 'in_person', label: 'In-person' },
@@ -623,18 +613,15 @@ function CreateSheet({
                 ).map(({ value, label }) => {
                   const active = visitKind === value;
                   return (
-                    <Pressable
+                    <Chip
                       key={value}
+                      label={label}
+                      selected={active}
                       onPress={() => setVisitKind(value)}
-                      style={[styles.chip, active && styles.chipActive]}
-                    >
-                      <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                        {label}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
-              </View>
+              </ChipRow>
               {errors['visitKind'] ? (
                 <Text style={styles.errorLine}>{errors['visitKind']}</Text>
               ) : null}
@@ -642,7 +629,7 @@ function CreateSheet({
 
             <View style={{ gap: 4 }}>
               <Text style={styles.fieldLabel}>Announced?</Text>
-              <View style={styles.chipRow}>
+              <ChipRow>
                 {(
                   [
                     { value: true, label: 'Announced' },
@@ -651,18 +638,15 @@ function CreateSheet({
                 ).map(({ value, label }) => {
                   const active = visitAnnounced === value;
                   return (
-                    <Pressable
+                    <Chip
                       key={label}
+                      label={label}
+                      selected={active}
                       onPress={() => setVisitAnnounced(value)}
-                      style={[styles.chip, active && styles.chipActive]}
-                    >
-                      <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                        {label}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
-              </View>
+              </ChipRow>
               {errors['announced'] ? (
                 <Text style={styles.errorLine}>{errors['announced']}</Text>
               ) : null}
@@ -711,7 +695,7 @@ function CreateSheet({
 
             <View style={{ gap: 4 }}>
               <Text style={styles.fieldLabel}>Outcome</Text>
-              <View style={styles.chipRow}>
+              <ChipRow>
                 {(
                   [
                     { value: 'present', label: 'Present' },
@@ -721,18 +705,15 @@ function CreateSheet({
                 ).map(({ value, label }) => {
                   const active = visitOutcome === value;
                   return (
-                    <Pressable
+                    <Chip
                       key={value}
+                      label={label}
+                      selected={active}
                       onPress={() => setVisitOutcome(value)}
-                      style={[styles.chip, active && styles.chipActive]}
-                    >
-                      <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                        {label}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
-              </View>
+              </ChipRow>
               {errors['outcome'] ? (
                 <Text style={styles.errorLine}>{errors['outcome']}</Text>
               ) : null}
@@ -1007,21 +988,6 @@ function makeStyles(c: ThemeColors) {
     },
     recordLabel: { ...typography.meta, color: '#ffffff', fontWeight: '700' },
     fieldLabel: { ...typography.eyebrow, color: c.ink, opacity: 0.6 },
-    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-    chip: {
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 6,
-      borderRadius: radii.pill,
-      backgroundColor: c.card,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    chipActive: {
-      backgroundColor: 'rgba(93,63,211,0.1)',
-      borderColor: c.primary,
-    },
-    chipLabel: { ...typography.meta, color: c.inkMuted, fontWeight: '600' },
-    chipLabelActive: { color: c.primary, fontWeight: '700' },
     errorLine: { ...typography.meta, color: c.danger, marginTop: 4 },
     textarea: {
       ...typography.body,

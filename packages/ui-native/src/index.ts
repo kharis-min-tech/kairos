@@ -20,6 +20,24 @@ export { TimePicker } from './TimePicker';
 export { AddressAutofillInput } from './AddressAutofillInput';
 export type { AddressAutofillValue, AddressAutofillInputProps } from './AddressAutofillInput';
 
+export { Chip, ChipRow, CHIP_HEIGHT, CHIP_MAX_VALUES } from './Chip';
+export type { ChipProps, ChipRowProps } from './Chip';
+export { Sheet } from './Sheet';
+export type { SheetProps } from './Sheet';
+export { SearchInput } from './SearchInput';
+export type { SearchInputProps } from './SearchInput';
+export { FilterBar } from './FilterBar';
+export type { FilterBarProps } from './FilterBar';
+export { FilterSheet, FilterGroup, FilterRow } from './FilterSheet';
+export type {
+  FilterSheetProps,
+  FilterGroupProps,
+  FilterRowProps,
+  ResultNoun,
+} from './FilterSheet';
+export { PickerSheet } from './PickerSheet';
+export type { PickerSheetProps, PickerOption } from './PickerSheet';
+
 export { useDebounced } from './use-debounced';
 
 export * from './tokens';

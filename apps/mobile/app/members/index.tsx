@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,26 +7,21 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  X,
-  Plus,
-  ShieldCheck,
-} from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Plus, ShieldCheck } from 'lucide-react-native';
 import {
   EmptyState,
   Avatar,
   Badge,
   Card,
-  Input,
-  radii,
+  Chip,
+  ChipRow,
+  FilterBar,
+  FilterGroup,
+  FilterSheet,
   spacing,
   typography,
   useThemedStyles,
@@ -36,36 +31,42 @@ import {
 import type { MemberWithBranchProtected } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { DIRECTORY_CAPABILITIES, useCapabilities, useRequireCapability } from '@/lib/capabilities';
+import { BranchFilterRow, BranchPickerSheet, useBranchOptions } from '@/components/branch-filter';
+import { summarise, useFilterSheets, useListFilters } from '@/lib/list-filters';
 
 type TypeFilter = 'all' | 'member' | 'attendee';
 type StatusFilter = 'all' | 'approved' | 'pending' | 'rejected';
 
 const STATUS_LABEL: Record<StatusFilter, string> = {
-  all: 'All statuses',
+  all: 'Any',
   approved: 'Approved',
   pending: 'Pending',
   rejected: 'Rejected',
 };
 
+const TYPE_LABEL: Record<TypeFilter, string> = {
+  all: 'All',
+  member: 'Members',
+  attendee: 'Attendees',
+};
+
 const PAGE_SIZE = 25;
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
+const DEFAULT_FILTERS = {
+  memberType: 'all' as TypeFilter,
+  approvalStatus: 'all' as StatusFilter,
+  /** `null` is the caller's own branch, which is the default view. */
+  branchId: null as string | null,
+};
 
 export default function MembersDirectory() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const [searchInput, setSearchInput] = useState('');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const debouncedSearch = useDebounced(searchInput.trim(), 300);
+  const { search, setSearch, debouncedSearch, filters, setFilter, clear, activeCount } =
+    useListFilters('members', DEFAULT_FILTERS);
+  const sheets = useFilterSheets<'branch'>();
+  const { homeBranchId, nameOf } = useBranchOptions();
   const caps = useCapabilities();
   const canAdmin = caps.has('signup:approve') || caps.has('branch:write');
 
@@ -79,18 +80,31 @@ export default function MembersDirectory() {
   const canSeeDirectory = DIRECTORY_CAPABILITIES.some((cap) => caps.has(cap));
   useRequireCapability(canSeeDirectory);
 
+  // `null` means the caller's own branch, so it resolves to their home branch
+  // here rather than being left off: a grant-holder opening the directory
+  // should see one named branch, not every branch their grants reach pooled
+  // into one list with no label saying so.
+  const branchId = filters.branchId ?? homeBranchId ?? undefined;
+
   const members = useInfiniteQuery({
     queryKey: [
       'members',
       'list-infinite',
-      { search: debouncedSearch, memberType: typeFilter, approvalStatus: statusFilter },
+      {
+        search: debouncedSearch,
+        memberType: filters.memberType,
+        approvalStatus: filters.approvalStatus,
+        branchId,
+      },
     ],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const res = await api.members.list({
         search: debouncedSearch || undefined,
-        memberType: typeFilter === 'all' ? undefined : typeFilter,
-        approvalStatus: statusFilter === 'all' ? undefined : statusFilter,
+        memberType: filters.memberType === 'all' ? undefined : filters.memberType,
+        approvalStatus:
+          filters.approvalStatus === 'all' ? undefined : filters.approvalStatus,
+        branchId,
         page: pageParam,
         limit: PAGE_SIZE,
       });
@@ -141,67 +155,68 @@ export default function MembersDirectory() {
       </View>
 
       <View style={styles.controlsBlock}>
-        <Input
-          value={searchInput}
-          onChangeText={setSearchInput}
-          placeholder="Search by name or email"
-          autoCapitalize="none"
-          autoCorrect={false}
-          leadingSlot={
-            <Search color={c.inkFaded} size={16} strokeWidth={1.5} />
-          }
-          trailingSlot={
-            searchInput.length > 0 ? (
-              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-                <X color={c.inkFaded} size={14} strokeWidth={1.5} />
-              </Pressable>
-            ) : null
-          }
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search by name or email"
+          activeCount={activeCount}
+          activeSummary={summarise(
+            filters.memberType !== 'all' && TYPE_LABEL[filters.memberType],
+            filters.approvalStatus !== 'all' && STATUS_LABEL[filters.approvalStatus],
+            filters.branchId ? nameOf(filters.branchId) : null,
+          )}
+          onOpenFilters={sheets.openFilters}
+          onClear={clear}
         />
+      </View>
 
-        <View style={styles.filterRow}>
-          {(['all', 'member', 'attendee'] as TypeFilter[]).map((f) => {
-            const selected = typeFilter === f;
-            return (
-              <Pressable
+      <FilterSheet
+        open={sheets.isFilters}
+        onClose={sheets.close}
+        onClearAll={activeCount > 0 ? clear : undefined}
+        resultCount={members.isLoading ? null : total}
+        resultNoun={{ one: 'member', many: 'members' }}
+      >
+        <FilterGroup label="Type">
+          <ChipRow>
+            {(Object.keys(TYPE_LABEL) as TypeFilter[]).map((f) => (
+              <Chip
                 key={f}
-                onPress={() => setTypeFilter(f)}
-                style={[styles.filterChip, selected && styles.filterChipActive]}
-              >
-                <Text style={[styles.filterLabel, selected && styles.filterLabelActive]}>
-                  {f === 'all' ? 'All' : f === 'member' ? 'Members' : 'Attendees'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                label={TYPE_LABEL[f]}
+                selected={filters.memberType === f}
+                onPress={() => setFilter('memberType', f)}
+              />
+            ))}
+          </ChipRow>
+        </FilterGroup>
 
         {canAdmin ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, flexShrink: 0 }}
-            contentContainerStyle={styles.filterRow}
-          >
-            {(Object.keys(STATUS_LABEL) as StatusFilter[]).map((s) => {
-              const selected = statusFilter === s;
-              return (
-                <Pressable
-                  key={s}
-                  onPress={() => setStatusFilter(s)}
-                  style={[styles.filterChip, selected && styles.filterChipActive]}
-                >
-                  <Text
-                    style={[styles.filterLabel, selected && styles.filterLabelActive]}
-                  >
-                    {STATUS_LABEL[s]}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+          <FilterGroup label="Approval">
+            <ChipRow>
+              {(Object.keys(STATUS_LABEL) as StatusFilter[]).map((st) => (
+                <Chip
+                  key={st}
+                  label={STATUS_LABEL[st]}
+                  selected={filters.approvalStatus === st}
+                  onPress={() => setFilter('approvalStatus', st)}
+                />
+              ))}
+            </ChipRow>
+          </FilterGroup>
         ) : null}
-      </View>
+
+        <BranchFilterRow
+          value={filters.branchId}
+          onPress={() => sheets.drillTo('branch')}
+        />
+      </FilterSheet>
+
+      <BranchPickerSheet
+        open={sheets.isOpen('branch')}
+        value={filters.branchId}
+        onChange={(id) => setFilter('branchId', id)}
+        onClose={sheets.back}
+      />
 
       <FlatList
         data={rows}
@@ -254,7 +269,9 @@ export default function MembersDirectory() {
                 message={
                   debouncedSearch
                     ? `Nothing matched "${debouncedSearch}". Try a different name or email.`
-                    : 'Your directory is empty for this filter.'
+                    : activeCount > 0
+                      ? 'No members match these filters. Clear them to see everyone.'
+                      : 'Your directory is empty.'
                 }
               />
             </Card>
@@ -326,28 +343,6 @@ function makeStyles(c: ThemeColors) {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
     gap: spacing.sm,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  filterChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  filterChipActive: {
-    backgroundColor: c.primary,
-  },
-  filterLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '500',
-  },
-  filterLabelActive: {
-    color: '#ffffff',
-    fontWeight: '600',
   },
   container: {
     padding: spacing.lg,

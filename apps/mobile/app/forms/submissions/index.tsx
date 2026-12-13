@@ -1,4 +1,3 @@
-import { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,12 +9,17 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import {
   EmptyState,
   Card,
-  radii,
+  Chip,
+  ChipRow,
+  FilterBar,
+  FilterGroup,
+  FilterRow,
+  FilterSheet,
+  PickerSheet,
   spacing,
   typography,
   useThemedStyles,
@@ -31,6 +35,7 @@ import { usePagedQuery } from '@/lib/use-paged-query';
 import { ListFooter } from '@/components/list-footer';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
+import { summarise, useFilterSheets, useListFilters } from '@/lib/list-filters';
 
 const FORM_LABEL: Record<string, string> = {
   altar_call: 'Altar call',
@@ -44,33 +49,39 @@ const FORM_LABEL: Record<string, string> = {
   kgroup_host: 'K-group host',
 };
 
-const FORM_FILTERS: { key: FormType | 'all'; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'altar_call' as FormType, label: 'Altar' },
-  { key: 'baptism' as FormType, label: 'Baptism' },
-  { key: 'testimony' as FormType, label: 'Testimony' },
-  { key: 'baby_naming' as FormType, label: 'Baby name' },
-  { key: 'baby_dedication' as FormType, label: 'Baby ded.' },
-  { key: 'first_time_visitor' as FormType, label: 'First-timer' },
-  { key: 'signature_request' as FormType, label: 'Signature' },
-  { key: 'marriage_pack' as FormType, label: 'Marriage' },
-  { key: 'kgroup_host' as FormType, label: 'Hosting' },
-];
+// Nine form types and rising, so this one sits behind a row and a picker
+// rather than a chip row. The labels are the full ones from FORM_LABEL: a
+// picker row has the width for "Baby dedication" where a chip did not.
+const FORM_TYPE_OPTIONS = Object.keys(FORM_LABEL).map((k) => ({
+  id: k,
+  label: FORM_LABEL[k],
+}));
 
-const STATUS_FILTERS: { key: 'all' | 'new' | 'reviewed' | 'converted' | 'dismissed'; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'new', label: 'New' },
-  { key: 'reviewed', label: 'Reviewed' },
-  { key: 'converted', label: 'Converted' },
-  { key: 'dismissed', label: 'Dismissed' },
-];
+type SubmissionStatusFilter = 'all' | 'new' | 'reviewed' | 'converted' | 'dismissed';
+
+const STATUS_LABEL: Record<SubmissionStatusFilter, string> = {
+  all: 'Any',
+  new: 'New',
+  reviewed: 'Reviewed',
+  converted: 'Converted',
+  dismissed: 'Dismissed',
+};
+
+const DEFAULT_FILTERS = {
+  formType: null as FormType | null,
+  status: 'all' as SubmissionStatusFilter,
+};
 
 export default function FormsSubmissions() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
   const router = useRouter();
-  const [formType, setFormType] = useState<FormType | 'all'>('all');
-  const [status, setStatus] = useState<'all' | 'new' | 'reviewed' | 'converted' | 'dismissed'>('all');
+  const { filters, setFilter, clear, activeCount } = useListFilters(
+    'form-submissions',
+    DEFAULT_FILTERS,
+  );
+  const sheets = useFilterSheets<'formType'>();
+  const formTypeLabel = filters.formType ? FORM_LABEL[filters.formType] ?? filters.formType : null;
 
   const caps = useCapabilities();
   const branchId = useAuthStore((s) => s.user?.homeBranchId ?? null);
@@ -83,11 +94,11 @@ export default function FormsSubmissions() {
   useRequireCapability(canAccess, '/my-form-submissions');
 
   const rows = usePagedQuery<FormSubmission>({
-    queryKey: ['forms', 'submissions', { formType, status }],
+    queryKey: ['forms', 'submissions', { formType: filters.formType, status: filters.status }],
     fetchPage: (page, limit) =>
       api.forms.submissions.list({
-        formType: formType === 'all' ? undefined : formType,
-        status: status === 'all' ? undefined : status,
+        formType: filters.formType ?? undefined,
+        status: filters.status === 'all' ? undefined : filters.status,
         page,
         limit,
       }),
@@ -106,58 +117,59 @@ export default function FormsSubmissions() {
       </View>
 
       <View style={styles.filters}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chipsScroll}
-          contentContainerStyle={styles.chipsRow}
-        >
-          {FORM_FILTERS.map((f) => {
-            const active = formType === f.key;
-            return (
-              <Pressable
-                key={f.key}
-                onPress={() => setFormType(f.key)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                  {f.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chipsScroll}
-          contentContainerStyle={styles.chipsRow}
-        >
-          {STATUS_FILTERS.map((f) => {
-            const active = status === f.key;
-            return (
-              <Pressable
-                key={f.key}
-                onPress={() => setStatus(f.key)}
-                style={[
-                  styles.chip,
-                  styles.statusChip,
-                  active && styles.statusChipActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.chipLabel,
-                    active && styles.statusChipLabelActive,
-                  ]}
-                >
-                  {f.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <FilterBar
+          activeCount={activeCount}
+          activeSummary={summarise(
+            formTypeLabel,
+            filters.status !== 'all' && STATUS_LABEL[filters.status],
+          )}
+          onOpenFilters={sheets.openFilters}
+          onClear={clear}
+        />
       </View>
+
+      <FilterSheet
+        open={sheets.isFilters}
+        onClose={sheets.close}
+        onClearAll={activeCount > 0 ? clear : undefined}
+        resultCount={rows.isLoading ? null : rows.total}
+        resultNoun={{ one: 'submission', many: 'submissions' }}
+      >
+        <FilterGroup label="Form">
+          <FilterRow
+            label="Form type"
+            value={formTypeLabel ?? 'Any'}
+            active={!!filters.formType}
+            onPress={() => sheets.drillTo('formType')}
+            testID="filter-form-type"
+          />
+        </FilterGroup>
+
+        <FilterGroup label="Status">
+          <ChipRow>
+            {(Object.keys(STATUS_LABEL) as SubmissionStatusFilter[]).map((k) => (
+              <Chip
+                key={k}
+                label={STATUS_LABEL[k]}
+                selected={filters.status === k}
+                onPress={() => setFilter('status', k)}
+              />
+            ))}
+          </ChipRow>
+        </FilterGroup>
+      </FilterSheet>
+
+      <PickerSheet
+        open={sheets.isOpen('formType')}
+        onClose={sheets.back}
+        title="Form type"
+        options={FORM_TYPE_OPTIONS}
+        selectedIds={filters.formType ? [filters.formType] : []}
+        onChange={(ids) => setFilter('formType', (ids[0] as FormType) ?? null)}
+        searchable
+        searchPlaceholder="Search form types"
+        testID="form-type-picker"
+      />
 
       <ScrollView
         contentContainerStyle={styles.container}
@@ -175,7 +187,11 @@ export default function FormsSubmissions() {
           <Card padding="lg">
             <EmptyState
               title="No submissions"
-              message="Nothing matches these filters yet."
+              message={
+                activeCount > 0
+                  ? 'No submissions match these filters. Clear them to see the rest.'
+                  : 'No forms have been submitted in this branch yet.'
+              }
             />
           </Card>
         ) : (
@@ -241,26 +257,6 @@ function makeStyles(c: ThemeColors) {
     paddingBottom: spacing.sm,
     gap: spacing.xs,
   },
-  chipsScroll: { flexGrow: 0, flexShrink: 0 },
-  chipsRow: {
-    flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
-    alignItems: 'center',
-  },
-  chip: {
-    paddingHorizontal: spacing.md,
-    height: 32,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  chipActive: { backgroundColor: c.primary },
-  chipLabel: { ...typography.meta, color: c.ink, fontWeight: '600' },
-  chipLabelActive: { color: '#ffffff' },
-  statusChip: { borderWidth: 1, borderColor: c.divider, backgroundColor: c.card },
-  statusChipActive: { borderColor: c.gold, backgroundColor: 'rgba(248,181,55,0.15)' },
-  statusChipLabelActive: { color: c.goldDark },
   container: {
     padding: spacing.lg,
     paddingBottom: spacing.xxl,
