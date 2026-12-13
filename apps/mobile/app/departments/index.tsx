@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -39,8 +39,8 @@ const PAGE_SIZE = 25;
 
 type BranchScope = 'home' | 'all';
 
-// Same reasoning as the fellowships directory: browsing departments in
-// another branch is discovery, not grant-scoped admin, so the scope stays.
+// Same ruling as the fellowships directory: "All branches" is for global
+// admins only, not for branch grant-holders.
 const DEFAULT_FILTERS = {
   branchScope: 'home' as BranchScope,
   departmentId: null as string | null,
@@ -58,11 +58,25 @@ export default function DepartmentsDirectory() {
   const canCreateDepartment =
     caps.systemRole === 'admin' || (!!homeBranchId && caps.has('branch:write', { kind: 'branch', id: homeBranchId }));
 
+  // Only a global admin may widen either directory past their own branch.
+  const canSeeAllBranches = caps.systemRole === 'admin';
+
   const { search, setSearch, debouncedSearch, filters, setFilter, clear, activeCount } =
     useListFilters('departments', DEFAULT_FILTERS, { debounceMs: 250 });
   const sheets = useFilterSheets<'department'>();
 
-  const branchIdParam = filters.branchScope === 'home' ? homeBranchId : undefined;
+  // Read the scope through the capability, not straight off the store, so a
+  // stored 'all' can never widen a request for someone who may not make one.
+  const allBranches = canSeeAllBranches && filters.branchScope === 'all';
+  const branchIdParam = allBranches ? undefined : homeBranchId;
+
+  // And put the store back in step, so the Filters badge cannot count a
+  // scope that is not in force and offers nothing to clear.
+  useEffect(() => {
+    if (!canSeeAllBranches && filters.branchScope !== 'home') {
+      setFilter('branchScope', 'home');
+    }
+  }, [canSeeAllBranches, filters.branchScope, setFilter]);
 
   const globalDepts = useQuery({
     queryKey: ['departments', 'listGlobal'],
@@ -152,7 +166,7 @@ export default function DepartmentsDirectory() {
           searchPlaceholder="Search departments"
           activeCount={activeCount}
           activeSummary={summarise(
-            filters.branchScope === 'all' && 'All branches',
+            allBranches && 'All branches',
             selectedDeptName,
           )}
           onOpenFilters={sheets.openFilters}
@@ -167,20 +181,22 @@ export default function DepartmentsDirectory() {
         resultCount={list.isLoading ? null : filtered.length}
         resultNoun={{ one: 'department', many: 'departments' }}
       >
-        <FilterGroup label="Branch">
-          <ChipRow>
-            <Chip
-              label="My branch"
-              selected={filters.branchScope === 'home'}
-              onPress={() => setFilter('branchScope', 'home')}
-            />
-            <Chip
-              label="All branches"
-              selected={filters.branchScope === 'all'}
-              onPress={() => setFilter('branchScope', 'all')}
-            />
-          </ChipRow>
-        </FilterGroup>
+        {canSeeAllBranches ? (
+          <FilterGroup label="Branch">
+            <ChipRow>
+              <Chip
+                label="My branch"
+                selected={!allBranches}
+                onPress={() => setFilter('branchScope', 'home')}
+              />
+              <Chip
+                label="All branches"
+                selected={allBranches}
+                onPress={() => setFilter('branchScope', 'all')}
+              />
+            </ChipRow>
+          </FilterGroup>
+        ) : null}
 
         <FilterGroup label="Department">
           <FilterRow

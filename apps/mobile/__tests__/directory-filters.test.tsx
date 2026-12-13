@@ -22,6 +22,7 @@ const mockDepartmentsList = jest.fn();
 const mockDepartmentsListGlobal = jest.fn();
 const mockBranchesList = jest.fn();
 const mockSubmissionsList = jest.fn();
+let mockSystemRole: 'admin' | 'member' = 'admin';
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
@@ -46,7 +47,7 @@ jest.mock('lucide-react-native', () => {
 
 jest.mock('@/lib/capabilities', () => ({
   DIRECTORY_CAPABILITIES: ['branch:read'],
-  useCapabilities: () => ({ systemRole: 'admin', has: () => true }),
+  useCapabilities: () => ({ systemRole: mockSystemRole, has: () => true }),
   useRequireCapability: () => undefined,
 }));
 
@@ -81,6 +82,7 @@ function renderScreen(Screen: () => React.ReactElement) {
 beforeEach(() => {
   jest.clearAllMocks();
   clearAllListFilters();
+  mockSystemRole = 'admin';
 
   mockFellowshipsList.mockResolvedValue({
     data: {
@@ -164,6 +166,53 @@ describe('the fellowships directory', () => {
     );
   });
 
+  it('hides the branch scope from everyone but a global admin', async () => {
+    // A grant is effective where it was granted, so holding one over another
+    // branch does not buy a church-wide directory. `has` returns true for
+    // every capability here, which is the point: this is gated on the system
+    // role alone, not on a grant.
+    mockSystemRole = 'member';
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+
+    expect(screen.queryByLabelText('All branches')).toBeNull();
+    // A group of one chip is noise, so the whole group goes, not just the chip.
+    expect(screen.queryByLabelText('My branch')).toBeNull();
+    // And the request stays on their own branch.
+    expect(lastCall(mockFellowshipsList)).toMatchObject({ branchId: 'b-bristol' });
+  });
+
+  it('keeps a non-admin narrow even if the store already holds the wide scope', async () => {
+    // Set it as an admin, then come back as a member with the same process.
+    // Nothing in the app does this today, which is exactly why it is worth
+    // pinning: the scope is read through the capability, so a stored value
+    // can never widen a request for someone who may not make one.
+    const admin = renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByLabelText('All branches'));
+    await waitFor(() => expect(lastCall(mockFellowshipsList).branchId).toBeUndefined());
+    admin.unmount();
+
+    mockSystemRole = 'member';
+    const before = mockFellowshipsList.mock.calls.length;
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(mockFellowshipsList.mock.calls.length).toBeGreaterThan(before));
+
+    // Their FIRST request, not their last. Putting the store back in step
+    // happens in an effect, so a screen that read the scope off the store
+    // would fire one church-wide request and only then correct itself. One
+    // widened read is still a widened read.
+    expect(mockFellowshipsList.mock.calls[before][0]).toMatchObject({
+      branchId: 'b-bristol',
+    });
+
+    // And once corrected, the badge does not count a scope that is not in force.
+    await waitFor(() => expect(screen.queryByTestId('filter-bar-clear')).toBeNull());
+  });
+
   it('carries the fellowship type into the request', async () => {
     renderScreen(FellowshipsDirectory);
     await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
@@ -221,6 +270,37 @@ describe('the departments directory', () => {
     expect(screen.getByLabelText('Department: Any')).toBeTruthy();
     // And none of the nine is on screen until the row is tapped.
     expect(screen.queryByTestId('department-picker-option-d-choir')).toBeNull();
+  });
+
+  it('hides the branch scope from everyone but a global admin', async () => {
+    mockSystemRole = 'member';
+    renderScreen(DepartmentsDirectory);
+    await waitFor(() => expect(screen.getByText('Ushers')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+
+    expect(screen.queryByLabelText('All branches')).toBeNull();
+    // The department picker is unaffected: it narrows within a branch.
+    expect(screen.getByLabelText('Department: Any')).toBeTruthy();
+    expect(lastCall(mockDepartmentsList)).toMatchObject({ branchId: 'b-bristol' });
+  });
+
+  it('keeps a non-admin narrow from the very first request', async () => {
+    const admin = renderScreen(DepartmentsDirectory);
+    await waitFor(() => expect(screen.getByText('Ushers')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByLabelText('All branches'));
+    await waitFor(() => expect(lastCall(mockDepartmentsList).branchId).toBeUndefined());
+    admin.unmount();
+
+    mockSystemRole = 'member';
+    const before = mockDepartmentsList.mock.calls.length;
+    renderScreen(DepartmentsDirectory);
+    await waitFor(() => expect(mockDepartmentsList.mock.calls.length).toBeGreaterThan(before));
+
+    expect(mockDepartmentsList.mock.calls[before][0]).toMatchObject({
+      branchId: 'b-bristol',
+    });
   });
 
   it('carries the picked department into the request', async () => {
