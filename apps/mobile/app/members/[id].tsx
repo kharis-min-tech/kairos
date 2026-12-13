@@ -48,6 +48,8 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
+  ChipRow,
   EmptyState,
   Input,
   gradients,
@@ -60,6 +62,8 @@ import {
 } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
 import { MemberPickerSheet } from '@/components/member-picker-sheet';
+// The same sheet the fellowship and department follow-up screens use.
+import { FollowupCreateSheet } from '@/components/followup-create-sheet';
 import { useCapabilities } from '@/lib/capabilities';
 import { useAuthStore } from '@/store/auth';
 
@@ -357,6 +361,15 @@ export default function MemberProfile() {
     retry: false,
   });
 
+  // Logging is the same gate as reading, minus self: `createBranchFollowup`
+  // wants branch:write on the SUBJECT's branch, so a member reading their own
+  // history has nothing to record against themselves and a control there
+  // would only produce a 403.
+  const canLogFollowup = !isSelf && canManageMember;
+  const [logFollowupOpen, setLogFollowupOpen] = useState(false);
+  /** `'branch'` is pastoral; otherwise `fellowship:<id>` or `department:<id>`. */
+  const [followupContext, setFollowupContext] = useState('branch');
+
   const refresh = () => {
     member.refetch();
     fellowships.refetch();
@@ -626,6 +639,14 @@ export default function MemberProfile() {
                 <FollowupHistoryRow key={h.id} row={h} />
               ))
             )}
+            {canLogFollowup ? (
+              <Button
+                variant="secondary"
+                label="Log a follow-up"
+                onPress={() => setLogFollowupOpen(true)}
+                testID="log-followup-open"
+              />
+            ) : null}
           </Section>
         ) : null}
 
@@ -1001,6 +1022,47 @@ export default function MemberProfile() {
           );
         }}
       />
+
+      {logFollowupOpen && memberBranchId ? (
+        <FollowupCreateSheet
+          branchId={memberBranchId}
+          member={{ memberId: id, memberName: `${m.firstName} ${m.lastName}` }}
+          contextField={
+            <FollowupContextPicker
+              value={followupContext}
+              onChange={setFollowupContext}
+              fellowships={(fellowships.data ?? []).map((f) => ({
+                id: f.id,
+                name: f.fellowshipName,
+              }))}
+              departments={(departments.data ?? []).map((d) => ({
+                id: d.id,
+                name: d.departmentName,
+              }))}
+            />
+          }
+          onSubmit={async (payload) => {
+            if (followupContext === 'branch') {
+              return (await api.followups.createBranchFollowup({ ...payload, memberId: id })).data!;
+            }
+            const [kind, groupId] = followupContext.split(':');
+            if (kind === 'fellowship') {
+              return (await api.fellowships.followups.create(groupId!, id, payload)).data!;
+            }
+            return (await api.departments.followups.create(groupId!, id, payload)).data!;
+          }}
+          onClose={() => {
+            setLogFollowupOpen(false);
+            setFollowupContext('branch');
+          }}
+          onDone={() => {
+            followupHistory.refetch();
+            qc.invalidateQueries({ queryKey: ['followups'] });
+            setLogFollowupOpen(false);
+            setFollowupContext('branch');
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -1276,6 +1338,52 @@ function Section({
           children
         )}
       </Card>
+    </View>
+  );
+}
+
+/**
+ * Which context this follow-up is being recorded under.
+ *
+ * Pastoral first and always offered: it is the only context a member in no
+ * fellowship and no department has, and it is a deliberate choice for a
+ * pastor following up somebody who is in both. The logger declares it every
+ * time rather than it being inferred from the groups the member happens to
+ * belong to (09/12/2026), because the records are visible to different people
+ * and inferring it would file the call somewhere the caller did not mean.
+ *
+ * Chips rather than a dropdown: `packages/ui-native` has no Select, and the
+ * list is short enough that every option being on screen is better anyway.
+ */
+function FollowupContextPicker({
+  value,
+  onChange,
+  fellowships,
+  departments,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  fellowships: { id: string; name: string }[];
+  departments: { id: string; name: string }[];
+}) {
+  const options = [
+    { id: 'branch', label: 'Pastoral' },
+    ...fellowships.map((f) => ({ id: `fellowship:${f.id}`, label: f.name })),
+    ...departments.map((d) => ({ id: `department:${d.id}`, label: d.name })),
+  ];
+  return (
+    <View style={{ gap: 4 }}>
+      <ChipRow>
+        {options.map((o) => (
+          <Chip
+            key={o.id}
+            label={o.label}
+            selected={o.id === value}
+            onPress={() => onChange(o.id)}
+            testID={`followup-context-${o.id}`}
+          />
+        ))}
+      </ChipRow>
     </View>
   );
 }
