@@ -75,6 +75,14 @@ export async function authMiddleware(c: Context, next: Next) {
   auth.branchSystemAdminBranchIds = auth.branchSystemAdminBranchIds ?? [];
   auth.branchDataAdminBranchIds = auth.branchDataAdminBranchIds ?? [];
 
+  // Same treatment for the home branch, added when a visiting member stopped
+  // losing sight of their own branch. A token minted before it carries only
+  // the ACTIVE branch, and for everyone not mid-visit the two are the same
+  // value, so this fallback is exact rather than approximate. Someone who was
+  // visiting when their token was minted keeps the old behaviour, seeing only
+  // where they stand, until the token refreshes.
+  auth.homeBranchId = auth.homeBranchId ?? auth.branchId;
+
   // RBAC Phase 1: resolve functional role grants from member_roles + leadership
   // FKs on every request. JWT itself stays minimal — grants change without
   // re-issuing tokens (e.g. an admin grants a role mid-session, the user sees

@@ -88,6 +88,7 @@ function auth(overrides: Partial<AuthContext> = {}): AuthContext {
     email: 'grace@kharis.org',
     systemRole: 'member',
     branchId: TEST_IDS.branchId,
+    homeBranchId: TEST_IDS.branchId,
     branchSystemAdminBranchIds: [],
     branchDataAdminBranchIds: [],
     grants: [],

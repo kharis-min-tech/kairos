@@ -78,10 +78,10 @@ const enrollmentId = '660e8400-0000-0000-0000-000000000006';
 const enrollment2Id = '660e8400-0000-0000-0000-000000000007';
 const enrollment3Id = '660e8400-0000-0000-0000-000000000008';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const leaderAuth = { memberId: '000-leader', email: 'leader@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const leaderOtherBranch = { memberId: '000-leader-b', email: 'leader-b@test.com', systemRole: 'member' as const, branchId: otherBranchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const leaderAuth = { memberId: '000-leader', email: 'leader@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const leaderOtherBranch = { memberId: '000-leader-b', email: 'leader-b@test.com', systemRole: 'member' as const, branchId: otherBranchId, homeBranchId: otherBranchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -983,6 +983,7 @@ const nbGrantElsewhere = {
   email: 'nba@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [

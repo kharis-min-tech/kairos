@@ -131,9 +131,9 @@ const subjectId = '550e8400-0000-0000-0000-000000000005';
 const enrollmentId = '660e8400-0000-0000-0000-000000000006';
 const submissionId = '770e8400-0000-0000-0000-000000000007';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const leaderAuth = { memberId: '000-leader', email: 'leader@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const leaderAuth = { memberId: '000-leader', email: 'leader@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 
 /**
  * The Phase 1 read gates call `getVisibleFormTypes`, which for non-admin/non-pastor
@@ -2403,6 +2403,7 @@ const formsReaderElsewhere = {
   email: 'f@x',
   systemRole: 'member' as const,
   branchId: FORMS_HOME,
+  homeBranchId: FORMS_HOME,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [

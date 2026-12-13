@@ -84,8 +84,8 @@ const base = {
   branchDataAdminBranchIds: [],
   grants: [],
 };
-const adminAuth = { memberId: '000-admin', email: 'a@t.com', systemRole: 'admin' as const, branchId, ...base };
-const memberAuth = { memberId, email: 'm@t.com', systemRole: 'member' as const, branchId, ...base };
+const adminAuth = { memberId: '000-admin', email: 'a@t.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, ...base };
+const memberAuth = { memberId, email: 'm@t.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, ...base };
 
 /**
  * A Membership Admin who is NOT a platform admin. This is the case the module
@@ -97,6 +97,7 @@ const membershipAdminAuth = {
   email: 'ma@t.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -113,7 +114,7 @@ const membershipAdminAuth = {
  * NO permissions — different people teach different sessions of the same
  * cohort, and admins do the marking. This auth exists to prove that.
  */
-const sessionTeacherAuth = { memberId: teacherId, email: 't@t.com', systemRole: 'member' as const, branchId, ...base };
+const sessionTeacherAuth = { memberId: teacherId, email: 't@t.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, ...base };
 
 /** A branch leader with real authority, but none of it over a church-wide cohort. */
 const branchLeaderAuth = {
@@ -121,6 +122,7 @@ const branchLeaderAuth = {
   email: 'l@t.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -869,6 +871,7 @@ describe('getBranchMembershipView: a plain member cannot open the champion view'
       email: 'sg@t.com',
       systemRole: 'member' as const,
       branchId,
+      homeBranchId: branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [],
       grants: [
@@ -970,6 +973,7 @@ const mdLeaderElsewhere = {
   email: 'mdl@t.com',
   systemRole: 'member' as const,
   branchId: MD_HOME,
+  homeBranchId: MD_HOME,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [

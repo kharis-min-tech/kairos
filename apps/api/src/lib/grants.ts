@@ -340,6 +340,12 @@ export function authHasAnyCapability(
  * Which of the two a call site wants is decided by one question: does a
  * caller with no grants at all already see rows here? If yes, use this. If
  * no, use `branchIdsWithCapability`.
+ *
+ * "Their own" is BOTH branches for someone on a visit: the one they are at
+ * and the one they belong to. Ruled 13/12/2026, and the reasoning is on
+ * `AuthContext.homeBranchId`. In short, a grant-holder never lost their home
+ * branch by standing somewhere else, because a grant names its branch, so
+ * only the ungranted member was being relocated. That asymmetry was the bug.
  */
 export function branchIdsVisibleFor(
   auth: AuthContext & { grants?: readonly Grant[] },
@@ -347,7 +353,10 @@ export function branchIdsVisibleFor(
 ): string[] | 'all' {
   const granted = branchIdsWithCapability(auth, cap);
   if (granted === 'all') return 'all';
-  return granted.includes(auth.branchId) ? granted : [...granted, auth.branchId];
+  // A Set, because the three sources overlap for nearly everybody: a member
+  // who is not visiting has the same id in `branchId` and `homeBranchId`, and
+  // a grant over your own branch is common.
+  return [...new Set([...granted, auth.branchId, auth.homeBranchId])];
 }
 
 /**

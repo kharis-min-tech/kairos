@@ -207,6 +207,53 @@ describe('the fellowships directory', () => {
     expect(lastCall(mockFellowshipsList)).toMatchObject({ branchId: 'b-chatham' });
   });
 
+  it('still offers a visiting member their own branch while they are away', async () => {
+    // Ruled 13/12/2026. The student whose home branch is Bristol and who is
+    // at Chatham through term time keeps Bristol: a visit adds a branch, it
+    // never swaps one out. The picker needed no change for this, because it
+    // renders GET /api/branches and the server now returns both, which is
+    // the property that keeps a picker from offering a branch the read
+    // refuses.
+    mockSystemRole = 'member';
+    mockUser = {
+      homeBranchId: 'b-bristol',
+      secondaryBranchId: 'b-chatham',
+      isAtSecondaryBranch: true,
+    };
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+    fireEvent.press(screen.getByTestId('branch-picker-option-b-bristol'));
+
+    await waitFor(() =>
+      expect(lastCall(mockFellowshipsList)).toMatchObject({ branchId: 'b-bristol' }),
+    );
+  });
+
+  it('lists the branch a visiting member is at first, because it is the default', async () => {
+    // The list should open on the row that is already in effect. Ordering by
+    // home branch put Bristol at the top while Chatham was what the filter
+    // was actually sending.
+    mockSystemRole = 'member';
+    mockUser = {
+      homeBranchId: 'b-bristol',
+      secondaryBranchId: 'b-chatham',
+      isAtSecondaryBranch: true,
+    };
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('filter-bar-open'));
+    fireEvent.press(screen.getByTestId('branch-filter-row'));
+
+    const order = screen
+      .getAllByTestId(/^branch-picker-option-/)
+      .map((node) => node.props.testID as string);
+    expect(order[0]).toBe('branch-picker-option-b-chatham');
+  });
+
   it('offers a grant-holder no way to read every branch at once', async () => {
     // One branch at a time, named. Pooling Bristol and Chatham into one
     // unlabelled list is what this picker replaced.

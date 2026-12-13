@@ -305,6 +305,9 @@ describe('signup', () => {
   });
 });
 
+/** A second branch for the fixture to be visiting. */
+const SECOND_BRANCH = '660e8400-e29b-41d4-a716-4466554400ff';
+
 describe('login', () => {
   it('should return tokens and member profile on valid credentials', async () => {
     const { login } = await import('./service');
@@ -326,6 +329,31 @@ describe('login', () => {
     expect(decoded['memberId']).toBe(baseMember.id);
     expect(decoded['email']).toBe('john@example.com');
     expect(decoded['systemRole']).toBe('member');
+  });
+
+  it('mints both branches for a member signing in while visiting their second', async () => {
+    // The token names where they ARE and where they BELONG. Collapsing the
+    // second into the first would sign a visiting member in with no sight of
+    // their own branch, which is the thing the field was added to stop
+    // (ruled 13/12/2026). A member who is not visiting carries the same id
+    // twice, so only this fixture can tell the two apart.
+    const { login } = await import('./service');
+
+    const hashed = await hashPassword('MyPassword1!');
+    const visiting = {
+      ...baseMember,
+      passwordHash: hashed,
+      secondaryBranchId: SECOND_BRANCH,
+      isAtSecondaryBranch: true,
+    };
+    setupSelectChain([visiting]);
+    setupUpdateChain();
+
+    const result = await login(mockDb, 'john@example.com', 'MyPassword1!', TEST_SECRETS);
+    const decoded = await verifyAccess(tokensOf(result).accessToken);
+
+    expect(decoded['branchId']).toBe(SECOND_BRANCH);
+    expect(decoded['homeBranchId']).toBe(baseMember.homeBranchId);
   });
 
   it('should throw UnauthorizedError for non-existent email', async () => {
@@ -478,6 +506,26 @@ describe('refreshAccessToken', () => {
 
     expect(result.accessToken).toBeDefined();
     expect(result.refreshToken).toBeDefined();
+  });
+
+  it('carries both branches through a refresh for a member who is visiting', async () => {
+    // The refresh path mints a full access token from the refresh token
+    // alone, so a field filled in only at login silently disappears on the
+    // first refresh. That exact shape of bug has already happened here once
+    // with `grants`, which is why the comment beside this one in the service
+    // says to re-resolve rather than trust the old token.
+    const { refreshAccessToken } = await import('./service');
+
+    const token = await signTestRefresh(baseMember.id);
+    setupSelectChain([
+      { ...baseMember, secondaryBranchId: SECOND_BRANCH, isAtSecondaryBranch: true },
+    ]);
+
+    const result = await refreshAccessToken(mockDb, token, TEST_SECRETS);
+    const decoded = await verifyAccess(result.accessToken);
+
+    expect(decoded['branchId']).toBe(SECOND_BRANCH);
+    expect(decoded['homeBranchId']).toBe(baseMember.homeBranchId);
   });
 
   it('should throw UnauthorizedError for invalid refresh token', async () => {
@@ -712,6 +760,7 @@ describe('completeOauthProfile', () => {
     email: ONBOARDING_MEMBER.email,
     systemRole: 'member' as const,
     branchId: ONBOARDING_MEMBER.homeBranchId,
+    homeBranchId: ONBOARDING_MEMBER.homeBranchId,
     activeRole: 'member' as const,
     branchSystemAdminBranchIds: [],
     branchDataAdminBranchIds: [],

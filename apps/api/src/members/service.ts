@@ -2601,6 +2601,11 @@ export async function switchActiveBranch(
     email: member.email,
     systemRole: member.systemRole as AuthContext['systemRole'],
     branchId: activeBranchId,
+    // The branch they BELONG to, which switching does not move. Setting this
+    // to `activeBranchId` would mean a member who toggles themselves over to
+    // their second branch loses sight of their own, which is the thing the
+    // home branch was added to stop.
+    homeBranchId: member.homeBranchId,
     activeRole: auth.activeRole,
     branchSystemAdminBranchIds: auth.branchSystemAdminBranchIds,
     branchDataAdminBranchIds: auth.branchDataAdminBranchIds,

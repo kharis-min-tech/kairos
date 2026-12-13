@@ -64,6 +64,7 @@ function makeAuth(over: Partial<AuthContext> = {}): AuthContext {
     email: 'user@kairos.local',
     systemRole: 'member',
     branchId: branchA,
+    homeBranchId: branchA,
     branchSystemAdminBranchIds: [],
     branchDataAdminBranchIds: [],
     grants: [],
@@ -143,6 +144,50 @@ describe('authMiddleware', () => {
     expect(next).toHaveBeenCalledOnce();
     expect(getAuthPayload()?.memberId).toBe('11111111-1111-1111-1111-111111111111');
     expect(getAuthPayload()?.activeRole).toBe('member');
+  });
+
+  it('fills the home branch from the active branch on a token minted without it', async () => {
+    // Every token already in circulation when `homeBranchId` was added lacks
+    // the field. Reading it as `undefined` would put `undefined` into the
+    // branch set `branchIdsVisibleFor` builds, so the fallback is not a
+    // nicety. It is also exact rather than approximate: for everyone who is
+    // not mid-visit the two ids are the same value, and a member who WAS
+    // visiting keeps the old behaviour until their token refreshes.
+    const legacyToken = await signTestJwt(
+      {
+        memberId: '11111111-1111-1111-1111-111111111111',
+        email: 'user@kairos.local',
+        systemRole: 'member',
+        activeRole: 'member',
+        branchId: branchA,
+      },
+      JWT_SECRET,
+      '15m',
+    );
+    const next = vi.fn();
+    const { ctx, getAuthPayload } = makeAuthCtx(`Bearer ${legacyToken}`);
+    await authMiddleware(ctx, next);
+    expect(getAuthPayload()?.homeBranchId).toBe(branchA);
+  });
+
+  it('keeps both branches from a token that carries them', async () => {
+    const visitingToken = await signTestJwt(
+      {
+        memberId: '11111111-1111-1111-1111-111111111111',
+        email: 'user@kairos.local',
+        systemRole: 'member',
+        activeRole: 'member',
+        branchId: branchB,
+        homeBranchId: branchA,
+      },
+      JWT_SECRET,
+      '15m',
+    );
+    const next = vi.fn();
+    const { ctx, getAuthPayload } = makeAuthCtx(`Bearer ${visitingToken}`);
+    await authMiddleware(ctx, next);
+    expect(getAuthPayload()?.branchId).toBe(branchB);
+    expect(getAuthPayload()?.homeBranchId).toBe(branchA);
   });
 });
 
@@ -240,6 +285,7 @@ describe('requireBranchAdmin', () => {
     const ctx = makeCtx(
       makeAuth({
         branchId: branchA,
+        homeBranchId: branchA,
         grants: [
           {
             role: FunctionalRole.BranchDataAdmin,

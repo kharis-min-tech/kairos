@@ -28,6 +28,7 @@ describe('Souls Service', () => {
       systemRole: 'admin',
       activeRole: 'admin',
       branchId: TEST_IDS.branchId,
+      homeBranchId: TEST_IDS.branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [], grants: [],
     };
@@ -37,6 +38,7 @@ describe('Souls Service', () => {
       systemRole: 'admin',
       activeRole: 'member',
       branchId: TEST_IDS.branchId,
+      homeBranchId: TEST_IDS.branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [], grants: [],
     };
@@ -46,6 +48,7 @@ describe('Souls Service', () => {
       systemRole: 'member',
       activeRole: 'pastor' as any,
       branchId: TEST_IDS.branchId,
+      homeBranchId: TEST_IDS.branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [], grants: [],
     };
@@ -55,6 +58,7 @@ describe('Souls Service', () => {
       systemRole: 'member',
       activeRole: 'member',
       branchId: TEST_IDS.branchId,
+      homeBranchId: TEST_IDS.branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [], grants: [],
     };

@@ -77,21 +77,34 @@ export function useBranchOptions({ includeAll = false }: { includeAll?: boolean 
   });
 
   const options: PickerOption[] = useMemo(() => {
+    /**
+     * Where you are, then where you belong, then everywhere a grant reaches.
+     *
+     * The branch you are AT leads because it is what the filter defaults to,
+     * so the list opens on the row that is already in effect. For the great
+     * majority these first two ranks are the same branch and the ordering
+     * question does not arise.
+     *
+     * A rank rather than a comparator full of early returns: two special
+     * elements cannot be expressed by "-1 if it is the special one" without
+     * the comparator contradicting itself on the pair of them.
+     */
+    const rank = (id: string) => (id === activeBranchId ? 0 : id === homeBranchId ? 1 : 2);
     const rows = [...(branches.data ?? [])];
-    rows.sort((a, b) => {
-      // Your own branch first: it is the default and the one you want most.
-      if (a.id === homeBranchId) return -1;
-      if (b.id === homeBranchId) return 1;
-      return a.branchName.localeCompare(b.branchName, 'en-GB');
-    });
+    rows.sort(
+      (a, b) =>
+        rank(a.id) - rank(b.id) || a.branchName.localeCompare(b.branchName, 'en-GB'),
+    );
     const named: PickerOption[] = rows.map((b) => ({
       id: b.id,
       label: b.branchName,
       meta:
         b.id === homeBranchId
-          ? 'Your branch'
+          ? b.id === activeBranchId
+            ? 'Your branch'
+            : 'Your branch, while you are away'
           : b.id === secondaryBranchId
-            ? 'Your second branch'
+            ? 'Where you are now'
             : 'Granted to you',
     }));
     if (!includeAll) return named;
@@ -99,7 +112,7 @@ export function useBranchOptions({ includeAll = false }: { includeAll?: boolean 
       { id: ALL_BRANCHES, label: 'All branches', meta: 'Every branch in the church' },
       ...named,
     ];
-  }, [branches.data, homeBranchId, secondaryBranchId, includeAll]);
+  }, [branches.data, homeBranchId, secondaryBranchId, activeBranchId, includeAll]);
 
   return {
     options,

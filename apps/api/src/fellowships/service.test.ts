@@ -76,9 +76,9 @@ const fellowshipId = '440e8400-0000-0000-0000-000000000004';
 const memberId = '330e8400-0000-0000-0000-000000000003';
 const meetingId = '550e8400-0000-0000-0000-000000000005';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', homeBranchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 
 const sampleFellowship = {
   id: fellowshipId,
@@ -156,7 +156,7 @@ describe('listFellowships', () => {
   });
 
   it('scopes leaders to fellowships they lead or co-lead', async () => {
-    const leaderAuth = { memberId: 'leader-1', email: 'leader@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+    const leaderAuth = { memberId: 'leader-1', email: 'leader@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
     const ledFellowship = { ...sampleFellowship, leaderId: 'leader-1' };
     setupSelectSequence([ledFellowship], [{ value: 1 }]);
     const result = await listFellowships(mockDb, leaderAuth, { page: 1, limit: 20 });
@@ -164,7 +164,7 @@ describe('listFellowships', () => {
   });
 
   it('returns empty list for a leader who does not lead any fellowship (e.g. department-only leader)', async () => {
-    const leaderAuth = { memberId: 'leader-1', email: 'leader@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+    const leaderAuth = { memberId: 'leader-1', email: 'leader@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
     setupSelectSequence([], [{ value: 0 }]);
     const result = await listFellowships(mockDb, leaderAuth, { page: 1, limit: 20 });
     expect(result.data).toEqual([]);
@@ -600,6 +600,7 @@ const leaderAuth = {
   email: 'leader@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -772,6 +773,7 @@ describe('scope-aware leader writes', () => {
       email: 'lead@test.com',
       systemRole: 'member' as const,
       branchId,
+      homeBranchId: branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [],
       grants: [
@@ -799,6 +801,7 @@ describe('scope-aware leader writes', () => {
       email: 'lead@test.com',
       systemRole: 'member' as const,
       branchId,
+      homeBranchId: branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [],
       grants: [
@@ -842,6 +845,7 @@ describe('getFellowshipStats', () => {
     email: 'leader@test.com',
     systemRole: 'member' as const,
     branchId,
+    homeBranchId: branchId,
     branchSystemAdminBranchIds: [],
     branchDataAdminBranchIds: [], grants: [],
   };
@@ -1177,7 +1181,11 @@ describe('listFellowships: one branch at a time, chosen by the caller', () => {
     // asked for a branch the token had never reached and 403'd the directory
     // for every visiting member. The clients now send the active branch, and
     // `activeBranchIdOf` in `@kairos/types` is the one rule all three share.
-    const visiting = testAuth({ branchId: GRANTED_BRANCH });
+    //
+    // Both ids spelled out, because that is what makes this a visitor. A
+    // fixture that sets only `branchId` is a member who LIVES there, and the
+    // assertion below passes for them without exercising the visit at all.
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
     setupSelectSequence([], [{ value: 0 }]);
     await listFellowships(mockDb, visiting, {
       page: 1,
@@ -1188,6 +1196,48 @@ describe('listFellowships: one branch at a time, chosen by the caller', () => {
     const bound = boundValues(whereArgOfSelect(0));
     expect(bound).toContain(GRANTED_BRANCH);
     expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('builds a fixture who lives where they stand, unless the test says otherwise', () => {
+    // Guarding the fixture, not the product. Every bug in this block has
+    // been a green suite proving nothing because the caller it described was
+    // not the caller it claimed to be. If `homeBranchId` stopped tracking
+    // `branchId` here, `testAuth({ branchId: X })` would quietly carry a
+    // THIRD branch in its visible set, and a test asserting that a member at
+    // X cannot reach Y would pass for the wrong reason.
+    expect(testAuth({ branchId: GRANTED_BRANCH }).homeBranchId).toBe(GRANTED_BRANCH);
+    expect(
+      testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH }).homeBranchId,
+    ).toBe(HOME_BRANCH);
+  });
+
+  it('lets a visiting member read their own branch while they are away', async () => {
+    // Ruled 13/12/2026. A student whose home branch is Bristol and who is at
+    // Chatham through term time keeps Bristol's directory: a visit adds a
+    // branch rather than swapping one out. Before this, standing anywhere
+    // else cost an ungranted member their own branch entirely, while a
+    // grant-holder in the same spot kept theirs, because a grant names its
+    // branch and does not travel. That asymmetry was the bug.
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, visiting, {
+      page: 1,
+      limit: 20,
+      branchId: HOME_BRANCH,
+    });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+
+  it('still refuses a visiting member a third branch they hold nothing over', async () => {
+    // The widening is two branches, not "anywhere you ask from".
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listFellowships(mockDb, visiting, { page: 1, limit: 20, branchId: FOREIGN_BRANCH }),
+    ).rejects.toThrow(/own branch or one you administer/i);
   });
 
   it('refuses a branch the caller holds nothing over', async () => {
