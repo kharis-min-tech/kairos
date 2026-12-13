@@ -75,18 +75,22 @@ Somebody with a role over another branch already kept their own branch while
 standing elsewhere, so the old behaviour amounted to "having a role keeps your
 own branch, having none loses it", which was backwards.
 
-### An admin switches somebody between branches
+### Members switch themselves between their two branches
 
 > Decided 13/12/2026
 
-Marking a member as being at their second branch is an admin action, not
-something the member does for themselves.
+Somebody with a second branch set on their record moves between the two
+themselves, in the app. It is not an admin action and nobody needs to be asked.
 
-**Open, and worth settling before the pilot:** nothing yet says *when* the mark
-comes off. For a student it goes on in September; somebody has to take it off in
-June. If nobody does, a graduate stays marked as being at Chatham indefinitely.
-This is now an inconvenience rather than a lockout, because of the decision
-above, but it is still unanswered.
+The student turns it on when term starts and off when they go home, and
+nothing about the switch needs anybody's permission, because it changes which
+branch their screens open on and nothing else.
+
+**Worth saying during onboarding:** nothing prompts anybody to turn it off. If
+somebody forgets, their screens keep opening on the branch they were last at.
+That is a minor annoyance rather than a problem, because of the decision above:
+they still reach their own branch, it just is not the one in front of them.
+Setting the second branch on a record in the first place is still an admin job.
 
 ### Checking yourself in works at any branch
 
@@ -366,14 +370,12 @@ as completed. No session-by-session history is reconstructed.
 
 ## What is still open
 
-Three things in this document are decisions we have not finished taking. They
-are repeated here so they are easy to find.
+Two things in this document are decisions we have not finished taking. They are
+repeated here so they are easy to find.
 
-1. **When the "at another branch" mark comes off**, and who is responsible for
-   taking it off. The switching itself is an admin action, decided 13/12/2026.
-2. **Who owns the breach decision** in the incident response procedure, and who
+1. **Who owns the breach decision** in the incident response procedure, and who
    deputises for them.
-3. **Whether a fellowship leader browsing the fellowships directory should see
+2. **Whether a fellowship leader browsing the fellowships directory should see
    the rest of their branch's fellowships**, or only the ones they lead. It
    currently shows only the ones they lead, which looks wrong for a directory.
    This has always behaved this way, so it is a question rather than a
