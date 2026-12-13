@@ -1359,29 +1359,40 @@ function whereArgOfSelect(index = 0): unknown {
 }
 
 /**
- * The twin of the fellowships block, inverted for the same ruling: a grant
- * held elsewhere no longer adds that branch to the directory.
+ * The twin of the fellowships block, and wrong in the same two directions
+ * before this: first pooling a grant-holder's branches into one list, then
+ * taking the granted branch away from them altogether.
  */
-describe('listBranchDepartments: binds the caller\'s own branch, never a set', () => {
-  it('binds only the caller\'s own branch, not the one they hold a grant over', async () => {
+describe('listBranchDepartments: one branch at a time, chosen by the caller', () => {
+  it('gives a grant-holder their own branch when they name none', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     await listBranchDepartments(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
     const bound = boundValues(whereArgOfSelect(0));
     expect(bound).toContain(HOME_BRANCH);
     expect(bound).not.toContain(GRANTED_BRANCH);
-    expect(bound).not.toContain(FOREIGN_BRANCH);
   });
 
-  it('narrows an explicit branchId rather than refusing it', async () => {
+  it('gives a grant-holder the granted branch when they name it', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     await listBranchDepartments(mockDb, grantElsewhereAuth, {
       page: 1,
       limit: 20,
-      branchId: FOREIGN_BRANCH,
+      branchId: GRANTED_BRANCH,
     });
     const bound = boundValues(whereArgOfSelect(0));
-    expect(bound).toContain(HOME_BRANCH);
-    expect(bound).not.toContain(FOREIGN_BRANCH);
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('refuses a branch the caller holds nothing over', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listBranchDepartments(mockDb, grantElsewhereAuth, {
+        page: 1,
+        limit: 20,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).rejects.toThrow('You can only browse departments in your own branch or one you administer');
   });
 
   it('still binds no branch at all for a platform admin', async () => {

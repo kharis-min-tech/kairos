@@ -5,6 +5,32 @@ import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 
 /**
+ * The sentinel for the whole church, offered to global admins only.
+ *
+ * A uuid is never this, so it cannot collide with a real branch id, and
+ * `resolveBranchParam` is the only place that turns it into a request.
+ */
+export const ALL_BRANCHES = 'all-branches';
+
+/**
+ * The branch id to send as `?branchId=`, or `undefined` for every branch.
+ *
+ * The capability check lives in here rather than at each call site, so a
+ * stored `ALL_BRANCHES` cannot widen a request for someone who may not make
+ * one. `undefined` is returned only for a caller who may actually have it.
+ */
+export function resolveBranchParam(
+  choice: string | null,
+  homeBranchId: string | undefined,
+  canSeeAllBranches: boolean,
+): string | undefined {
+  if (choice === ALL_BRANCHES) {
+    return canSeeAllBranches ? undefined : homeBranchId;
+  }
+  return choice ?? homeBranchId;
+}
+
+/**
  * The branches this person may filter a list by: their own, and any a grant
  * reaches.
  *
@@ -14,11 +40,12 @@ import { useAuthStore } from '@/store/auth';
  * church, which was cosmetic over-offer before the RBAC sweep and is a dead
  * end after it.
  *
- * There is no "All branches" entry, deliberately. A grant is effective only
- * where it was granted, so "all" would either be a lie or would mean "the two
- * I hold", which is better said by naming them.
+ * There is no "All branches" entry unless `includeAll` asks for one, and only
+ * a global admin should ask. For a grant-holder "all" would either be a lie or
+ * would mean "the two I hold", which is better said by naming them. Pooling
+ * those two into one unlabelled list is what this picker replaced.
  */
-export function useBranchOptions() {
+export function useBranchOptions({ includeAll = false }: { includeAll?: boolean } = {}) {
   const user = useAuthStore((s) => s.user);
   const homeBranchId = user?.homeBranchId ?? null;
   const secondaryBranchId = user?.secondaryBranchId ?? null;
@@ -38,7 +65,7 @@ export function useBranchOptions() {
       if (b.id === homeBranchId) return 1;
       return a.branchName.localeCompare(b.branchName, 'en-GB');
     });
-    return rows.map((b) => ({
+    const named: PickerOption[] = rows.map((b) => ({
       id: b.id,
       label: b.branchName,
       meta:
@@ -48,7 +75,12 @@ export function useBranchOptions() {
             ? 'Your second branch'
             : 'Granted to you',
     }));
-  }, [branches.data, homeBranchId, secondaryBranchId]);
+    if (!includeAll) return named;
+    return [
+      { id: ALL_BRANCHES, label: 'All branches', meta: 'Every branch in the church' },
+      ...named,
+    ];
+  }, [branches.data, homeBranchId, secondaryBranchId, includeAll]);
 
   return {
     options,
@@ -65,14 +97,19 @@ export function useBranchOptions() {
 }
 
 interface BranchFilterRowProps {
-  /** Selected branch id. `null` means the caller's own branch. */
+  /**
+   * Selected branch id. `null` means the caller's own branch, and
+   * `ALL_BRANCHES` the whole church.
+   */
   value: string | null;
   onPress: () => void;
+  /** Offer "All branches". Pass `caps.systemRole === 'admin'` and nothing else. */
+  includeAll?: boolean;
 }
 
 /** The Branch row inside a filter sheet. Renders nothing for a one-branch member. */
-export function BranchFilterRow({ value, onPress }: BranchFilterRowProps) {
-  const { visible, nameOf, homeBranchId } = useBranchOptions();
+export function BranchFilterRow({ value, onPress, includeAll = false }: BranchFilterRowProps) {
+  const { visible, nameOf, homeBranchId } = useBranchOptions({ includeAll });
   if (!visible) return null;
 
   const effective = value ?? homeBranchId;
@@ -100,11 +137,19 @@ interface BranchPickerSheetProps {
    */
   onChange: (branchId: string | null) => void;
   onClose: () => void;
+  /** Offer "All branches". Pass `caps.systemRole === 'admin'` and nothing else. */
+  includeAll?: boolean;
 }
 
 /** The picker the row opens. Renders nothing for a one-branch member. */
-export function BranchPickerSheet({ open, value, onChange, onClose }: BranchPickerSheetProps) {
-  const { options, loading, visible, homeBranchId } = useBranchOptions();
+export function BranchPickerSheet({
+  open,
+  value,
+  onChange,
+  onClose,
+  includeAll = false,
+}: BranchPickerSheetProps) {
+  const { options, loading, visible, homeBranchId } = useBranchOptions({ includeAll });
   if (!visible) return null;
 
   const effective = value ?? homeBranchId;
@@ -113,7 +158,11 @@ export function BranchPickerSheet({ open, value, onChange, onClose }: BranchPick
       open={open}
       onClose={onClose}
       title="Branch"
-      subtitle="Your branch, and any a grant reaches."
+      subtitle={
+        includeAll
+          ? 'Every branch, or one at a time.'
+          : 'Your branch, and any a grant reaches.'
+      }
       options={options}
       selectedIds={effective ? [effective] : []}
       onChange={(ids) => {

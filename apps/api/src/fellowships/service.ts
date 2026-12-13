@@ -26,7 +26,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncFellowshipLeaderGrants } from '../lib/role-sync';
-import { authHasAnyCapability, branchIdsWithCapability, ANY_SCOPE } from '../lib/grants';
+import { authHasAnyCapability, directoryBranch, holdsBranchGrant, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -108,38 +108,32 @@ export async function listFellowships(
 ) {
   const conditions = [eq(fellowships.isActive, true)];
 
-  // Browsing past your own branch is a global-admin scope, and nothing else
-  // widens it (user's ruling, 13/12/2026). A branch grant buys authority over
-  // the branch it names, not a church-wide directory, so `?branchId=` from a
-  // grant-holder gets their own branch rather than the one they asked for.
-  //
-  // It does not 403 on the mismatch on purpose. Both clients already send
-  // their own branch, so the only caller who can hit it is one bypassing
-  // them, and a 403 here would break a legitimate client whose token carries
-  // a stale `branchId` after an admin moved them. They get no extra data
-  // either way, so the quiet narrowing is the safer of the two.
-  const branchReader = branchIdsWithCapability(auth, 'branch:read');
-  if (branchReader === 'all') {
-    if (query.branchId) {
-      conditions.push(eq(fellowships.branchId, query.branchId));
-    }
-  } else if (
-    branchReader.length === 0 &&
+  // One branch at a time, and the caller chooses which. See
+  // `directoryBranch` for the table; the short version is that a Branch Data
+  // Admin for Chatham whose home is Bristol gets Bristol by default and
+  // Chatham when they ask for it, and never the two pooled together.
+  const target = directoryBranch(auth, 'branch:read', query.branchId);
+  if (target === null) {
+    throw new ForbiddenError('You can only browse fellowships in your own branch or one you administer');
+  }
+  if (target !== 'all') {
+    conditions.push(eq(fellowships.branchId, target));
+  }
+
+  // Leaders see only fellowships they lead or co-lead. Gated on holding no
+  // branch grant at all, because a grant-holder who also leads a fellowship
+  // holds the wider read of the two and narrowing them to their own group
+  // would be a downgrade.
+  if (
+    !holdsBranchGrant(auth, 'branch:read') &&
     authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')
   ) {
-    // Leaders see only fellowships they lead or co-lead, scoped to their
-    // branch. The `length === 0` guard keeps a branch grant-holder who also
-    // leads a fellowship out of here: they hold the wider read of the two,
-    // so narrowing them to their own fellowship would be a downgrade.
-    conditions.push(eq(fellowships.branchId, auth.branchId));
     conditions.push(
       or(
         eq(fellowships.leaderId, auth.memberId),
         eq(fellowships.coLeaderId, auth.memberId),
       )!,
     );
-  } else {
-    conditions.push(eq(fellowships.branchId, auth.branchId));
   }
 
   if (query.fellowshipType) {

@@ -27,7 +27,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncDepartmentLeadGrants, syncDepartmentDeputyGrants } from '../lib/role-sync';
-import { authHasAnyCapability, branchIdsWithCapability, ANY_SCOPE } from '../lib/grants';
+import { authHasAnyCapability, directoryBranch, holdsBranchGrant, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -262,30 +262,29 @@ export async function listBranchDepartments(
 ) {
   const conditions = [eq(branchDepartments.isActive, true)];
 
-  // Own branch unless you are a global admin — see the matching block in
-  // fellowships/service.ts for the ruling and for why a mismatched
-  // `?branchId=` narrows rather than 403s.
-  const branchReader = branchIdsWithCapability(auth, 'branch:read');
-  if (branchReader === 'all') {
-    if (query.branchId) {
-      conditions.push(eq(branchDepartments.branchId, query.branchId));
-    }
-  } else if (
-    branchReader.length === 0 &&
+  // One branch at a time — the twin of the block in fellowships/service.ts.
+  const target = directoryBranch(auth, 'branch:read', query.branchId);
+  if (target === null) {
+    throw new ForbiddenError(
+      'You can only browse departments in your own branch or one you administer',
+    );
+  }
+  if (target !== 'all') {
+    conditions.push(eq(branchDepartments.branchId, target));
+  }
+
+  // Leaders see only departments they lead or deputise. A department-only
+  // leader who leads nothing gets an empty list, which is pre-existing.
+  if (
+    !holdsBranchGrant(auth, 'branch:read') &&
     authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')
   ) {
-    // Leaders see only departments they lead or co-lead, scoped to their branch.
-    // A department-only leader who doesn't lead anything (e.g. a fellowship leader)
-    // gets an empty list.
-    conditions.push(eq(branchDepartments.branchId, auth.branchId));
     conditions.push(
       or(
         eq(branchDepartments.leadMemberId, auth.memberId),
         eq(branchDepartments.deputyMemberId, auth.memberId),
       )!,
     );
-  } else {
-    conditions.push(eq(branchDepartments.branchId, auth.branchId));
   }
 
   if (query.departmentId) {

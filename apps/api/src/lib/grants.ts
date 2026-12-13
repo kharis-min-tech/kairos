@@ -350,6 +350,54 @@ export function branchIdsVisibleFor(
   return granted.includes(auth.branchId) ? granted : [...granted, auth.branchId];
 }
 
+/**
+ * The ONE branch a directory read may target, for a caller who may not browse
+ * every branch.
+ *
+ * `branchIdsVisibleFor` answers "which branches may I see?" and a directory
+ * used to bind that whole set at once, which pooled a Branch Data Admin's
+ * home branch and granted branch into a single unlabelled list. That was the
+ * leak: ask for no branch and get two, with nothing on screen saying so.
+ *
+ * Browsing every branch at once is a global-admin scope (ruled 13/12/2026).
+ * Everyone else reads one branch at a time, and they choose which:
+ *
+ * | Caller | `requested` | Result |
+ * |---|---|---|
+ * | global admin | a branch | that branch |
+ * | global admin | none | `'all'`, every branch |
+ * | holds the cap over Chatham, home Bristol | none | Bristol, their own |
+ * | the same | Chatham | Chatham, the grant doing its job |
+ * | the same | Freetown | `null`, so the caller 403s |
+ * | no grants, home Bristol | none | Bristol |
+ *
+ * `null` rather than a throw, so each module keeps its own message.
+ *
+ * The absent case can never be `null`, because `branchIdsVisibleFor` always
+ * includes `auth.branchId`. Only a named branch can be refused, which is why
+ * refusing is safe here: both clients build their branch picker from
+ * `GET /api/branches`, the same set, so nothing they offer is refused.
+ */
+export function directoryBranch(
+  auth: AuthContext & { grants?: readonly Grant[] },
+  cap: Capability,
+  requested?: string,
+): string | 'all' | null {
+  const selectable = branchIdsVisibleFor(auth, cap);
+  if (selectable === 'all') return requested ?? 'all';
+  const target = requested ?? auth.branchId;
+  return selectable.includes(target) ? target : null;
+}
+
+/** Whether a branch grant reaches anywhere at all, for `cap`. */
+export function holdsBranchGrant(
+  auth: AuthContext & { grants?: readonly Grant[] },
+  cap: Capability,
+): boolean {
+  const granted = branchIdsWithCapability(auth, cap);
+  return granted === 'all' || granted.length > 0;
+}
+
 export function branchIdsWithCapability(
   auth: AuthContext & { grants?: readonly Grant[] },
   cap: Capability,

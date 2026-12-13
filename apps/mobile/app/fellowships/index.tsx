@@ -33,17 +33,27 @@ import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
 import { useCapabilities } from '@/lib/capabilities';
 import { summarise, useFilterSheets, useListFilters } from '@/lib/list-filters';
+import {
+  ALL_BRANCHES,
+  BranchFilterRow,
+  BranchPickerSheet,
+  resolveBranchParam,
+  useBranchOptions,
+} from '@/components/branch-filter';
 
 const PAGE_SIZE = 25;
 
-type BranchScope = 'home' | 'all';
 
-// "All branches" is a global-admin scope only. Browsing fellowships outside
+// Browsing the whole church at once is a global-admin scope (ruled
+// 13/12/2026). Everyone else reads one branch at a time and chooses which,
+// so a Branch Data Admin for Chatham still gets Chatham when she asks for
+// it: a grant widens what you can reach, it never relocates you. Browsing fellowships outside
 // your own branch is not something a branch grant buys: a grant is effective
 // where it was granted, and widening a directory is not what it was for.
 // Everyone else, grant-holders included, sees their home branch.
 const DEFAULT_FILTERS = {
-  branchScope: 'home' as BranchScope,
+  /** `null` is the caller's own branch; `ALL_BRANCHES` is admin-only. */
+  branchId: null as string | null,
   type: null as FellowshipType | null,
 };
 
@@ -65,20 +75,25 @@ export default function FellowshipsDirectory() {
 
   const { search, setSearch, debouncedSearch, filters, setFilter, clear, activeCount } =
     useListFilters('fellowships', DEFAULT_FILTERS, { debounceMs: 250 });
-  const sheets = useFilterSheets();
+  const sheets = useFilterSheets<'branch'>();
 
-  // Read the scope through the capability, not straight off the store, so a
-  // stored 'all' can never widen a request for someone who may not make one.
-  const allBranches = canSeeAllBranches && filters.branchScope === 'all';
-  const branchIdParam = allBranches ? undefined : homeBranchId;
+  // `resolveBranchParam` holds the capability check, so a stored
+  // ALL_BRANCHES cannot widen a request for someone who may not make one.
+  const branchIdParam = resolveBranchParam(filters.branchId, homeBranchId, canSeeAllBranches);
+
+  // Name the branch rather than saying a filter is on. A bar reading
+  // "1 filter" over someone else's branch is the thing the summary exists
+  // to prevent.
+  const { nameOf: branchNameOf } = useBranchOptions({ includeAll: canSeeAllBranches });
+  const branchSummary = filters.branchId ? branchNameOf(filters.branchId) : null;
 
   // And put the store back in step, so the Filters badge cannot count a
   // scope that is not in force and offers nothing to clear.
   useEffect(() => {
-    if (!canSeeAllBranches && filters.branchScope !== 'home') {
-      setFilter('branchScope', 'home');
+    if (!canSeeAllBranches && filters.branchId === ALL_BRANCHES) {
+      setFilter('branchId', null);
     }
-  }, [canSeeAllBranches, filters.branchScope, setFilter]);
+  }, [canSeeAllBranches, filters.branchId, setFilter]);
 
   // The list endpoint has no server-side search — filter client-side after fetch.
   const list = useInfiniteQuery({
@@ -158,7 +173,7 @@ export default function FellowshipsDirectory() {
           searchPlaceholder="Search fellowships"
           activeCount={activeCount}
           activeSummary={summarise(
-            allBranches && 'All branches',
+            branchSummary,
             filters.type,
           )}
           onOpenFilters={sheets.openFilters}
@@ -173,22 +188,11 @@ export default function FellowshipsDirectory() {
         resultCount={list.isLoading ? null : filtered.length}
         resultNoun={{ one: 'fellowship', many: 'fellowships' }}
       >
-        {canSeeAllBranches ? (
-          <FilterGroup label="Branch">
-            <ChipRow>
-              <Chip
-                label="My branch"
-                selected={!allBranches}
-                onPress={() => setFilter('branchScope', 'home')}
-              />
-              <Chip
-                label="All branches"
-                selected={allBranches}
-                onPress={() => setFilter('branchScope', 'all')}
-              />
-            </ChipRow>
-          </FilterGroup>
-        ) : null}
+        <BranchFilterRow
+          value={filters.branchId}
+          onPress={() => sheets.drillTo('branch')}
+          includeAll={canSeeAllBranches}
+        />
 
         <FilterGroup label="Type">
           <ChipRow scroll>
@@ -208,6 +212,14 @@ export default function FellowshipsDirectory() {
           </ChipRow>
         </FilterGroup>
       </FilterSheet>
+
+      <BranchPickerSheet
+        open={sheets.isOpen('branch')}
+        value={filters.branchId}
+        onChange={(id) => setFilter('branchId', id)}
+        onClose={sheets.back}
+        includeAll={canSeeAllBranches}
+      />
 
       <FlatList
         data={filtered}
