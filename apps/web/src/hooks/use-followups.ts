@@ -1,7 +1,12 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import type { FollowupQueueRow, DueFollowupRow } from '@kairos/types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  CreateBranchFollowupRequest,
+  DueFollowupRow,
+  FollowupQueueRow,
+  UpdateBranchFollowupRequest,
+} from '@kairos/types';
 import { api } from '@/lib/api';
 
 export interface FollowupQueueParams {
@@ -34,5 +39,53 @@ export function useDueFollowups(params?: FollowupQueueParams) {
   return useQuery<DueFollowupRow[]>({
     queryKey: ['followups', 'due', params],
     queryFn: async () => (await api.followups.due(params)).data ?? [],
+  });
+}
+
+/**
+ * Log a pastoral follow-up: the branch context, the one everybody has.
+ *
+ * The route existed and was validated and nothing called it, so the three
+ * queues listed people needing contact and nothing could record that contact
+ * had happened. The control lives on the member's page (09/12/2026) rather
+ * than only inside a queue, so you can log on anybody.
+ *
+ * Invalidating the member's history is the point of the mutation: that
+ * timeline already unions all three contexts, so a pastoral row appears in it
+ * the moment this lands.
+ */
+export function useCreateBranchFollowup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: CreateBranchFollowupRequest) =>
+      (await api.followups.createBranchFollowup(data)).data!,
+    onSuccess: (_row, vars) => {
+      qc.invalidateQueries({ queryKey: ['members', vars.memberId, 'followups'] });
+      qc.invalidateQueries({ queryKey: ['followups'] });
+    },
+  });
+}
+
+/**
+ * Correct one. There is no delete counterpart and there will not be one:
+ * follow-ups are corrected, never destroyed (12/12/2026).
+ */
+export function useUpdateBranchFollowup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      followupId,
+      memberId: _memberId,
+      data,
+    }: {
+      followupId: string;
+      /** Only so the right member's timeline can be invalidated. */
+      memberId: string;
+      data: UpdateBranchFollowupRequest;
+    }) => (await api.followups.updateBranchFollowup(followupId, data)).data!,
+    onSuccess: (_row, vars) => {
+      qc.invalidateQueries({ queryKey: ['members', vars.memberId, 'followups'] });
+      qc.invalidateQueries({ queryKey: ['followups'] });
+    },
   });
 }

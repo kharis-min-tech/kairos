@@ -54,9 +54,33 @@ vi.mock('@/hooks/use-members', () => ({
   useMembers: () => ({ data: { data: [] }, isLoading: false, isError: false, error: null }),
 }));
 
+// The groups the member is in, which is what the follow-up context picker
+// offers. Empty by default: most members are in neither.
+let memberFellowships: Array<{ id: string; fellowshipName: string }> = [];
+let memberDepartments: Array<{ id: string; departmentName: string }> = [];
+const createFellowshipFollowupMutate = vi.fn();
+const createDepartmentFollowupMutate = vi.fn();
+const createBranchFollowupMutate = vi.fn();
+
 vi.mock('@/hooks/use-fellowships', () => ({
-  useFellowships: () => ({ data: { data: [] }, isLoading: false }),
+  useFellowships: () => ({ data: { data: memberFellowships }, isLoading: false }),
   useAddFellowshipMember: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false, error: null }),
+  useCreateFellowshipFollowup: () => ({
+    mutate: createFellowshipFollowupMutate,
+    isPending: false,
+  }),
+}));
+
+vi.mock('@/hooks/use-departments', () => ({
+  useDepartments: () => ({ data: { data: memberDepartments }, isLoading: false }),
+  useCreateDepartmentFollowup: () => ({
+    mutate: createDepartmentFollowupMutate,
+    isPending: false,
+  }),
+}));
+
+vi.mock('@/hooks/use-followups', () => ({
+  useCreateBranchFollowup: () => ({ mutate: createBranchFollowupMutate, isPending: false }),
 }));
 
 vi.mock('@/hooks/use-branches', () => ({
@@ -139,6 +163,8 @@ beforeEach(() => {
   grantedCaps = null;
   memberRolesData = [];
   allRolesData = [];
+  memberFellowships = [];
+  memberDepartments = [];
   auth = { user: { id: 'admin-1', systemRole: 'admin' }, activeRole: 'admin' };
 });
 
@@ -645,5 +671,104 @@ describe('MemberDetailPage - who may hand out a role', () => {
     // filter is wired rather than which branches came back.
     await userEvent.click(screen.getByText('Select branch…'));
     expect(screen.getByRole('button', { name: 'London Central' })).toBeInTheDocument();
+  });
+});
+
+// ── Logging a follow-up ────────────────────────────────────
+//
+// `POST /api/followups` existed, was validated, and had no caller in either
+// app, so the three follow-up queues named people needing contact and nothing
+// could record that the contact had happened. The control goes on the
+// member's page rather than only inside a queue (09/12/2026), so you can log
+// on anybody.
+
+describe('MemberDetailPage — logging a follow-up', () => {
+  beforeEach(() => {
+    memberData = { ...baseMember, dateOfBirth: '1990-01-01', isMinor: false, redacted: false };
+  });
+
+  it('offers the control to a caller who may write to the member\'s branch', () => {
+    render(<MemberDetailPage />, { wrapper });
+    expect(screen.getByTestId('log-followup-open')).toBeInTheDocument();
+  });
+
+  it('offers a member no way to log a follow-up on themselves', async () => {
+    // They can READ their own history, and `createBranchFollowup` wants
+    // branch:write on the subject's branch, so a control here would only ever
+    // produce a 403.
+    auth = { user: { id: 'member-1', systemRole: 'member' }, activeRole: 'member' };
+    grantedCaps = [];
+    render(<MemberDetailPage />, { wrapper });
+    expect(screen.queryByTestId('log-followup-open')).not.toBeInTheDocument();
+  });
+
+  it('offers no control to a caller with no write over the branch', () => {
+    auth = { user: { id: 'other-1', systemRole: 'member' }, activeRole: 'member' };
+    grantedCaps = [];
+    render(<MemberDetailPage />, { wrapper });
+    expect(screen.queryByTestId('log-followup-open')).not.toBeInTheDocument();
+  });
+
+  it('asks which context the contact was in, pastoral first', async () => {
+    // The logger declares it every time, rather than it being inferred from
+    // the groups the member happens to be in: a pastor ringing somebody who
+    // is also in a K-Group has made pastoral contact, and the two records are
+    // visible to different people.
+    memberFellowships = [{ id: 'f-1', fellowshipName: 'Mandeville K-Group' }];
+    memberDepartments = [{ id: 'd-1', departmentName: 'Ushers' }];
+    const user = userEvent.setup();
+    render(<MemberDetailPage />, { wrapper });
+    await user.click(screen.getByTestId('log-followup-open'));
+
+    const picker = screen.getByLabelText(/log this as/i);
+    expect(picker).toBeInTheDocument();
+    expect(screen.getByText(/pastoral \(no group\)/i)).toBeInTheDocument();
+  });
+
+  it('records a pastoral follow-up against the member on the page', async () => {
+    const user = userEvent.setup();
+    render(<MemberDetailPage />, { wrapper });
+    await user.click(screen.getByTestId('log-followup-open'));
+
+    await user.click(screen.getByRole('button', { name: /phone call/i }));
+    const reached = screen.getByText(/reached them\?/i).closest('div')!;
+    await user.click(within(reached).getByRole('button', { name: /^yes$/i }));
+    await user.click(screen.getByRole('button', { name: /save follow-up/i }));
+
+    expect(createBranchFollowupMutate).toHaveBeenCalledTimes(1);
+    expect(createBranchFollowupMutate.mock.calls[0]![0]).toMatchObject({
+      memberId: 'member-1',
+      type: 'contact',
+      methods: ['phone_call'],
+      contactReached: true,
+    });
+    // Pastoral is the branch route, never a group one.
+    expect(createFellowshipFollowupMutate).not.toHaveBeenCalled();
+    expect(createDepartmentFollowupMutate).not.toHaveBeenCalled();
+  });
+
+  it('sends a fellowship-context follow-up to the fellowship, not the branch', async () => {
+    // The context is not decoration: it decides which record is written and
+    // therefore who can read it.
+    memberFellowships = [{ id: 'f-1', fellowshipName: 'Mandeville K-Group' }];
+    const user = userEvent.setup();
+    render(<MemberDetailPage />, { wrapper });
+    await user.click(screen.getByTestId('log-followup-open'));
+
+    // CustomSelect is a button plus a popover, not a native select, so this
+    // has to be driven the way a person drives it.
+    await user.click(screen.getByLabelText(/log this as/i));
+    await user.click(screen.getByText('Fellowship: Mandeville K-Group'));
+    await user.click(screen.getByRole('button', { name: /phone call/i }));
+    const reached = screen.getByText(/reached them\?/i).closest('div')!;
+    await user.click(within(reached).getByRole('button', { name: /^yes$/i }));
+    await user.click(screen.getByRole('button', { name: /save follow-up/i }));
+
+    expect(createFellowshipFollowupMutate).toHaveBeenCalledTimes(1);
+    expect(createFellowshipFollowupMutate.mock.calls[0]![0]).toMatchObject({
+      fellowshipId: 'f-1',
+      memberId: 'member-1',
+    });
+    expect(createBranchFollowupMutate).not.toHaveBeenCalled();
   });
 });
