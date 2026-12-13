@@ -24,6 +24,7 @@ import {
 import { MyOffersBanner } from './_components/my-offers-banner';
 import { MyApplicationsList } from './_components/my-applications-list';
 import { useConfirm } from '@/components/confirm-dialog';
+import { activeBranchIdOrNull } from '@kairos/types';
 
 interface ListParams {
   page?: number;
@@ -76,7 +77,11 @@ function DepartmentsContent() {
   });
 
   const fetchParams: ListParams =
-    activeRole === 'admin' ? params : { ...params, branchId: profile?.homeBranchId };
+    activeRole === 'admin'
+      ? params
+      : // The ACTIVE branch, not the home branch: see the same line on the
+        // fellowships page. Sending a visiting member's home branch 403'd them.
+        { ...params, branchId: activeBranchIdOrNull(profile) ?? undefined };
 
   const { data: result, isLoading, error } = useDepartments(fetchParams);
   const { data: myDepts } = useMyDepartments();

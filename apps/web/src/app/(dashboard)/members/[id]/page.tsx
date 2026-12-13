@@ -22,6 +22,7 @@ import { SafeguardingSection } from './_components/safeguarding-section';
 import { GuardianLinks } from '@/components/guardian-links';
 import { useConfirm } from '@/components/confirm-dialog';
 import type { MemberFollowupHistoryItem } from '@kairos/types';
+import { activeBranchIdOrNull } from '@kairos/types';
 
 export default function MemberDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -77,11 +78,18 @@ export default function MemberDetailPage() {
   const assignableRoles = (allRoles ?? []).filter((r) => isAdmin || r.scopeKind !== 'church');
   const selectedRole = assignableRoles.find((r) => r.id === selectedRoleId);
   const selectedRoleIsChurchWide = selectedRole?.scopeKind === 'church';
+  // The member's ACTIVE branch, not the one they are registered at. Both are
+  // the same for most people, and for someone visiting another branch the
+  // active one is both where they actually are and the only one the caller
+  // can be sure of reaching: `listFellowships` accepts the branches the
+  // caller's token reaches, so asking for a visiting member's home branch
+  // 403'd this page, including for that member viewing their own profile.
+  const memberBranchId = activeBranchIdOrNull(member) ?? undefined;
   const { data: currentFellowshipsData, isLoading: currentFellowshipsLoading } = useFellowships(
-    member ? { branchId: member.homeBranchId, memberId: member.id, limit: 20 } : undefined
+    member ? { branchId: memberBranchId, memberId: member.id, limit: 20 } : undefined
   );
   const { data: fellowshipsData } = useFellowships(
-    member ? { branchId: member.homeBranchId, limit: 100 } : undefined
+    member ? { branchId: memberBranchId, limit: 100 } : undefined
   );
   const addToFellowship = useAddFellowshipMember();
   const currentFellowships = currentFellowshipsData?.data ?? [];

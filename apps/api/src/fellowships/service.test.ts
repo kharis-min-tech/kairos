@@ -1169,6 +1169,27 @@ describe('listFellowships: one branch at a time, chosen by the caller', () => {
     expect(bound).not.toContain(HOME_BRANCH);
   });
 
+  it('binds the branch a visiting member is AT, not the one they belong to', async () => {
+    // The regression this block exists to stop coming back. `auth.branchId`
+    // is the SECONDARY branch while a member is visiting it, because that is
+    // what `getActiveBranchId` puts in the token. Both clients used to
+    // default this filter to the profile's `homeBranchId` instead, which
+    // asked for a branch the token had never reached and 403'd the directory
+    // for every visiting member. The clients now send the active branch, and
+    // `activeBranchIdOf` in `@kairos/types` is the one rule all three share.
+    const visiting = testAuth({ branchId: GRANTED_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, visiting, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
   it('refuses a branch the caller holds nothing over', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     await expect(

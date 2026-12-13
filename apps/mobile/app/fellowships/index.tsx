@@ -79,12 +79,19 @@ export default function FellowshipsDirectory() {
 
   // `resolveBranchParam` holds the capability check, so a stored
   // ALL_BRANCHES cannot widen a request for someone who may not make one.
-  const branchIdParam = resolveBranchParam(filters.branchId, homeBranchId, canSeeAllBranches);
-
-  // Name the branch rather than saying a filter is on. A bar reading
-  // "1 filter" over someone else's branch is the thing the summary exists
-  // to prevent.
-  const { nameOf: branchNameOf } = useBranchOptions({ includeAll: canSeeAllBranches });
+  //
+  // `activeBranchId` and not `homeBranchId`: the server accepts the branches
+  // the caller's TOKEN reaches, and a member visiting their secondary branch
+  // has a token naming that branch. Defaulting to their home branch asked for
+  // one the server had not granted them from there, and 403'd the directory.
+  //
+  // `nameOf` comes from the same hook, because the bar must name the branch
+  // rather than say a filter is on: a bar reading "1 filter" over someone
+  // else's branch is the thing the summary exists to prevent.
+  const { nameOf: branchNameOf, activeBranchId } = useBranchOptions({
+    includeAll: canSeeAllBranches,
+  });
+  const branchIdParam = resolveBranchParam(filters.branchId, activeBranchId, canSeeAllBranches);
   const branchSummary = filters.branchId ? branchNameOf(filters.branchId) : null;
 
   // And put the store back in step, so the Filters badge cannot count a

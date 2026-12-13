@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FilterRow, PickerSheet, type PickerOption } from '@kairos/ui-native';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth';
+import { activeBranchIdOrNull } from '@kairos/types';
 
 /**
  * The sentinel for the whole church, offered to global admins only.
@@ -18,16 +19,21 @@ export const ALL_BRANCHES = 'all-branches';
  * The capability check lives in here rather than at each call site, so a
  * stored `ALL_BRANCHES` cannot widen a request for someone who may not make
  * one. `undefined` is returned only for a caller who may actually have it.
+ *
+ * `activeBranchId`, never `homeBranchId`. See `useBranchOptions`: passing the
+ * home branch here 403'd every member who was visiting their secondary
+ * branch, because the server builds the branches it will accept from the
+ * token, which names the branch they are AT.
  */
 export function resolveBranchParam(
   choice: string | null,
-  homeBranchId: string | undefined,
+  activeBranchId: string | null | undefined,
   canSeeAllBranches: boolean,
 ): string | undefined {
   if (choice === ALL_BRANCHES) {
-    return canSeeAllBranches ? undefined : homeBranchId;
+    return canSeeAllBranches ? undefined : (activeBranchId ?? undefined);
   }
-  return choice ?? homeBranchId;
+  return choice ?? activeBranchId ?? undefined;
 }
 
 /**
@@ -49,6 +55,19 @@ export function useBranchOptions({ includeAll = false }: { includeAll?: boolean 
   const user = useAuthStore((s) => s.user);
   const homeBranchId = user?.homeBranchId ?? null;
   const secondaryBranchId = user?.secondaryBranchId ?? null;
+
+  /**
+   * The branch the server binds when we send none, and so the one this
+   * filter defaults to.
+   *
+   * The same rule the API derives the token from, imported rather than
+   * restated: a member visiting their secondary branch is AT that branch.
+   * Defaulting to the profile's home branch instead is what made both
+   * directories 403 for anyone on a visit. They asked for Bristol while
+   * standing in Chatham, and the server, correctly, had never granted them
+   * Bristol from there.
+   */
+  const activeBranchId = activeBranchIdOrNull(user);
 
   // Same key and same fetch as the branch directory, so this costs nothing
   // on a screen the user has already visited.
@@ -85,7 +104,9 @@ export function useBranchOptions({ includeAll = false }: { includeAll?: boolean 
   return {
     options,
     loading: branches.isLoading,
+    /** Order the list by. For what to SEND or default to, use `activeBranchId`. */
     homeBranchId,
+    activeBranchId,
     /**
      * False for the great majority of members, who hold one branch and have
      * nothing to choose. A picker offering one option is noise.
@@ -109,16 +130,16 @@ interface BranchFilterRowProps {
 
 /** The Branch row inside a filter sheet. Renders nothing for a one-branch member. */
 export function BranchFilterRow({ value, onPress, includeAll = false }: BranchFilterRowProps) {
-  const { visible, nameOf, homeBranchId } = useBranchOptions({ includeAll });
+  const { visible, nameOf, activeBranchId } = useBranchOptions({ includeAll });
   if (!visible) return null;
 
-  const effective = value ?? homeBranchId;
+  const effective = value ?? activeBranchId;
   return (
     <FilterRow
       label="Branch"
       value={nameOf(effective) ?? 'Your branch'}
       onPress={onPress}
-      active={value !== null && value !== homeBranchId}
+      active={value !== null && value !== activeBranchId}
       testID="branch-filter-row"
     />
   );
@@ -149,10 +170,10 @@ export function BranchPickerSheet({
   onClose,
   includeAll = false,
 }: BranchPickerSheetProps) {
-  const { options, loading, visible, homeBranchId } = useBranchOptions({ includeAll });
+  const { options, loading, visible, activeBranchId } = useBranchOptions({ includeAll });
   if (!visible) return null;
 
-  const effective = value ?? homeBranchId;
+  const effective = value ?? activeBranchId;
   return (
     <PickerSheet
       open={open}
@@ -167,7 +188,7 @@ export function BranchPickerSheet({
       selectedIds={effective ? [effective] : []}
       onChange={(ids) => {
         const next = ids[0];
-        if (next) onChange(next === homeBranchId ? null : next);
+        if (next) onChange(next === activeBranchId ? null : next);
       }}
       loading={loading}
       testID="branch-picker"

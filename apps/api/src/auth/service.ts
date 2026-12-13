@@ -20,7 +20,7 @@ import type {
   MfaChallenge,
 } from '@kairos/types';
 import type { SystemRole } from '@kairos/types';
-import { isMinorMember } from '@kairos/types';
+import { isMinorMember, activeBranchIdOf } from '@kairos/types';
 import { resolveGrants } from '../lib/grants';
 import { readSetting } from '../lib/secret-env';
 import { MFA_TOKEN_KIND } from '../lib/token-kinds';
@@ -83,12 +83,18 @@ function toMemberProfile(row: typeof members.$inferSelect): MemberProfile {
   };
 }
 
-/** Returns the branch the member is currently active at (secondary if toggled, else home). */
+/**
+ * Returns the branch the member is currently active at (secondary if toggled,
+ * else home). This is what the access token carries, and so what every
+ * authorisation answer downstream is derived from.
+ *
+ * The rule itself lives in `@kairos/types` because both clients need to agree
+ * with it. They did not: each defaulted its branch filter to the profile's
+ * `homeBranchId`, which asks a different question and 403'd the fellowships
+ * and departments directories for every visiting member.
+ */
 export function getActiveBranchId(member: { homeBranchId: string; secondaryBranchId: string | null; isAtSecondaryBranch: boolean }): string {
-  if (member.isAtSecondaryBranch && member.secondaryBranchId !== null) {
-    return member.secondaryBranchId;
-  }
-  return member.homeBranchId;
+  return activeBranchIdOf(member);
 }
 
 async function signAccessToken(payload: AuthContext, secrets: AuthSecrets): Promise<string> {

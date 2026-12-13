@@ -24,6 +24,16 @@ const mockBranchesList = jest.fn();
 const mockSubmissionsList = jest.fn();
 let mockSystemRole: 'admin' | 'member' = 'admin';
 
+/**
+ * The signed-in member. Registered at Bristol and not visiting, unless a test
+ * says otherwise.
+ */
+let mockUser: {
+  homeBranchId: string;
+  secondaryBranchId: string | null;
+  isAtSecondaryBranch: boolean;
+} = { homeBranchId: 'b-bristol', secondaryBranchId: null, isAtSecondaryBranch: false };
+
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   useLocalSearchParams: () => ({}),
@@ -52,8 +62,7 @@ jest.mock('@/lib/capabilities', () => ({
 }));
 
 jest.mock('@/store/auth', () => ({
-  useAuthStore: (select: (s: unknown) => unknown) =>
-    select({ user: { homeBranchId: 'b-bristol', secondaryBranchId: null } }),
+  useAuthStore: (select: (s: unknown) => unknown) => select({ user: mockUser }),
 }));
 
 jest.mock('@/lib/api-client', () => ({
@@ -83,6 +92,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   clearAllListFilters();
   mockSystemRole = 'admin';
+  mockUser = { homeBranchId: 'b-bristol', secondaryBranchId: null, isAtSecondaryBranch: false };
 
   mockFellowshipsList.mockResolvedValue({
     data: {
@@ -178,6 +188,23 @@ describe('the fellowships directory', () => {
     // And the collapsed bar names Chatham, so she can never be looking at
     // another branch without the screen saying so.
     expect(screen.getByTestId('filter-bar-summary').props.children).toContain('Chatham');
+  });
+
+  it('asks for the branch a visiting member is AT, not the one they belong to', async () => {
+    // The regression. A member registered at Bristol who is visiting Chatham
+    // holds a token naming Chatham, and the API accepts only the branches
+    // that token reaches. Defaulting this filter to the profile's home branch
+    // asked for Bristol while standing in Chatham, and the directory 403'd.
+    mockSystemRole = 'member';
+    mockUser = {
+      homeBranchId: 'b-bristol',
+      secondaryBranchId: 'b-chatham',
+      isAtSecondaryBranch: true,
+    };
+    renderScreen(FellowshipsDirectory);
+    await waitFor(() => expect(screen.getByText('Mandeville K-Group')).toBeTruthy());
+
+    expect(lastCall(mockFellowshipsList)).toMatchObject({ branchId: 'b-chatham' });
   });
 
   it('offers a grant-holder no way to read every branch at once', async () => {
