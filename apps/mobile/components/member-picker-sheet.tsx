@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { UserPlus, Check, PenLine } from 'lucide-react-native';
 import {
   Avatar,
+  EmptyState,
   SearchInput,
   useDebounced,
   radii,
@@ -180,11 +181,13 @@ export function MemberPickerSheet({
             {results.isLoading ? (
               <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.md }} />
             ) : filtered.length === 0 ? (
-              <Text style={styles.empty}>
-                {debounced
-                  ? `No matches for "${debounced}" in this branch.`
-                  : 'Start typing to search members.'}
-              </Text>
+              <EmptyState
+                message={
+                  debounced
+                    ? `No matches for "${debounced}" in this branch.`
+                    : 'Start typing to search members.'
+                }
+              />
             ) : (
               filtered.map((m) => {
                 const isSelected = selectedMemberId === m.id;
@@ -299,12 +302,6 @@ function makeStyles(c: ThemeColors) {
   },
   name: { ...typography.body, color: c.ink, fontWeight: '500' },
   meta: { ...typography.meta, color: c.inkMuted },
-  empty: {
-    ...typography.body,
-    color: c.inkMuted,
-    textAlign: 'center',
-    paddingVertical: spacing.lg,
-  },
   cancel: {
     alignItems: 'center',
     paddingVertical: spacing.md,

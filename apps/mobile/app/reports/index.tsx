@@ -30,6 +30,7 @@ import Svg, { Rect, Circle, Line as SvgLine, Text as SvgText, G } from 'react-na
 import {
   Card,
   colors,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -589,7 +590,7 @@ function TrendsCard({
             {error instanceof Error ? error.message : 'Could not load trends.'}
           </Text>
         ) : data.length === 0 ? (
-          <Text style={styles.emptyLine}>No attendance recorded yet.</Text>
+          <EmptyState message="No attendance recorded yet." />
         ) : (
           <>
             {latest ? (
@@ -820,7 +821,7 @@ function FrequencyBucketsCard({
   if (!data) {
     return (
       <Card padding="md">
-        <Text style={styles.emptyLine}>No attendance recorded yet.</Text>
+        <EmptyState message="No attendance recorded yet." />
       </Card>
     );
   }
@@ -898,7 +899,7 @@ function FirstTimeReturningCard({
             {error instanceof Error ? error.message : 'Could not load this report.'}
           </Text>
         ) : data.length === 0 ? (
-          <Text style={styles.emptyLine}>No attendance recorded yet.</Text>
+          <EmptyState message="No attendance recorded yet." />
         ) : (
           <>
             <View style={styles.summaryRow}>
@@ -1055,9 +1056,7 @@ function HeatmapCard({
       </View>
       <Card padding="md" style={{ gap: spacing.sm }}>
         {!hasBranch ? (
-          <Text style={styles.emptyLine}>
-            Set a home branch on your profile to see the heatmap.
-          </Text>
+          <EmptyState message="Set a home branch on your profile to see the heatmap." />
         ) : loading ? (
           <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.md }} />
         ) : error ? (
@@ -1065,9 +1064,7 @@ function HeatmapCard({
             {error instanceof Error ? error.message : 'Could not load this report.'}
           </Text>
         ) : !data || data.services.length === 0 || data.members.length === 0 ? (
-          <Text style={styles.emptyLine}>
-            Not enough attendance data to draw the heatmap yet.
-          </Text>
+          <EmptyState message="Not enough attendance data to draw the heatmap yet." />
         ) : (
           <HeatmapGrid data={data} />
         )}
@@ -1244,7 +1241,7 @@ function MissingMembersCard({
             {error instanceof Error ? error.message : 'Could not load this report.'}
           </Text>
         ) : data.length === 0 ? (
-          <Text style={styles.emptyLine}>Everyone attended the most recent service.</Text>
+          <EmptyState message="Everyone attended the most recent service." />
         ) : (
           data.slice(0, 5).map((m, idx) => (
             <Pressable
@@ -1488,12 +1485,6 @@ function makeStyles(c: ThemeColors) {
   errorLine: {
     ...typography.body,
     color: c.danger,
-  },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    textAlign: 'center',
-    paddingVertical: spacing.sm,
   },
   footnote: {
     ...typography.meta,

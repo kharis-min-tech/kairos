@@ -15,6 +15,7 @@ import { ChevronLeft, ShieldAlert, HeartHandshake, Home, Phone, MessageCircle } 
 import {
   Badge,
   Card,
+  EmptyState,
   spacing,
   typography,
   radii,
@@ -144,11 +145,13 @@ export default function ConcernsInbox() {
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
         ) : items.length === 0 ? (
           <Card padding="md">
-            <Text style={styles.emptyLine}>
-              {tab === 'welfare'
-                ? 'No welfare concerns flagged. All quiet.'
-                : 'No safeguarding matters flagged.'}
-            </Text>
+            <EmptyState
+              message={
+                tab === 'welfare'
+                  ? 'No welfare concerns flagged. All quiet.'
+                  : 'No safeguarding matters flagged.'
+              }
+            />
           </Card>
         ) : (
           items.map((row) => <ConcernRow key={row.id} row={row} />)
@@ -270,10 +273,6 @@ function makeStyles(c: ThemeColors) {
       ...typography.body,
       color: c.inkMuted,
       lineHeight: 20,
-    },
-    emptyLine: {
-      ...typography.body,
-      color: c.inkMuted,
     },
     rowPressable: {},
     rowTop: {

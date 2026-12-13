@@ -31,6 +31,7 @@ import {
   Chip,
   ChipRow,
   DatePicker,
+  EmptyState,
   TimePicker,
   radii,
   spacing,
@@ -178,7 +179,7 @@ export default function FellowshipFollowups() {
             <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
           ) : (overdue.data ?? []).length === 0 ? (
             <Card padding="md">
-              <Text style={styles.emptyLine}>Nothing overdue. Nicely kept up.</Text>
+              <EmptyState message="Nothing overdue. Nicely kept up." />
             </Card>
           ) : (
             (overdue.data ?? []).map((row) => (
@@ -198,9 +199,7 @@ export default function FellowshipFollowups() {
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
         ) : allRows.length === 0 ? (
           <Card padding="md">
-            <Text style={styles.emptyLine}>
-              No follow-ups recorded yet. Tap + to record one.
-            </Text>
+            <EmptyState message="No follow-ups recorded yet. Tap + to record one." />
           </Card>
         ) : (
           allRows.map((row) => <FollowupCard key={row.id} row={row} />)
@@ -873,7 +872,7 @@ function MemberPickSheet({
   return (
     <SheetShell open={open} title="Which member?" onClose={onClose}>
       {members.length === 0 ? (
-        <Text style={styles.emptyLine}>No members in this fellowship yet.</Text>
+        <EmptyState message="No members in this fellowship yet." />
       ) : (
         members.map((m) => (
           <Pressable key={m.id} style={styles.pickRow} onPress={() => onPick(m)}>
@@ -963,7 +962,6 @@ function makeStyles(c: ThemeColors) {
       gap: spacing.md,
     },
     contextLine: { ...typography.meta, color: c.inkMuted },
-    emptyLine: { ...typography.body, color: c.inkMuted },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
     name: { ...typography.body, color: c.ink, fontWeight: '700' },
     metaFaded: { ...typography.meta, color: c.inkMuted },

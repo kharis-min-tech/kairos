@@ -48,6 +48,7 @@ import {
   Badge,
   Button,
   Card,
+  EmptyState,
   Input,
   gradients,
   radii,
@@ -570,7 +571,7 @@ export default function MemberProfile() {
 
         <Section title="Fellowships" icon={UsersRound} loading={fellowships.isLoading}>
           {(fellowships.data ?? []).length === 0 ? (
-            <Text style={styles.emptyLine}>Not in any fellowships yet.</Text>
+            <EmptyState message="Not in any fellowships yet." />
           ) : (
             (fellowships.data ?? []).map((f) => (
               <Pressable
@@ -589,7 +590,7 @@ export default function MemberProfile() {
 
         <Section title="Departments" icon={Building2} loading={departments.isLoading}>
           {(departments.data ?? []).length === 0 ? (
-            <Text style={styles.emptyLine}>Not in any departments yet.</Text>
+            <EmptyState message="Not in any departments yet." />
           ) : (
             (departments.data ?? []).map((d) => (
               <Pressable
@@ -613,11 +614,13 @@ export default function MemberProfile() {
             loading={followupHistory.isLoading}
           >
             {(followupHistory.data ?? []).length === 0 ? (
-              <Text style={styles.emptyLine}>
-                {isSelf
-                  ? 'No follow-ups recorded on you yet.'
-                  : 'No follow-ups recorded for this member yet.'}
-              </Text>
+              <EmptyState
+                message={
+                  isSelf
+                    ? 'No follow-ups recorded on you yet.'
+                    : 'No follow-ups recorded for this member yet.'
+                }
+              />
             ) : (
               (followupHistory.data ?? []).map((h) => (
                 <FollowupHistoryRow key={h.id} row={h} />
@@ -647,9 +650,7 @@ export default function MemberProfile() {
             {roles.isLoading ? (
               <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.sm }} />
             ) : (roles.data ?? []).length === 0 ? (
-              <Text style={styles.emptyLine}>
-                {canManageRoles ? 'No roles assigned. Tap + to add one.' : 'No roles assigned.'}
-              </Text>
+              <EmptyState message={canManageRoles ? 'No roles assigned. Tap + to add one.' : 'No roles assigned.'} />
             ) : (
               <>
                 {(roles.data ?? []).map((r) => (
@@ -717,11 +718,13 @@ export default function MemberProfile() {
               {guardians.isLoading ? (
                 <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.sm }} />
               ) : (guardians.data ?? []).length === 0 ? (
-                <Text style={styles.emptyLine}>
-                  {canManageGuardians
-                    ? 'Nobody holds this record. Tap + to attach a guardian, or put a name and number on the emergency contact if they are not a member here.'
-                    : 'Nobody is recorded as a guardian.'}
-                </Text>
+                <EmptyState
+                  message={
+                    canManageGuardians
+                      ? 'Nobody holds this record. Tap + to attach a guardian, or put a name and number on the emergency contact if they are not a member here.'
+                      : 'Nobody is recorded as a guardian.'
+                  }
+                />
               ) : (
                 <>
                   {(guardians.data ?? []).map((g) => (
@@ -1323,7 +1326,7 @@ function FollowupHistoryRow({
           : null
     : row.contactReached === true
       ? row.interestLevel === 'interested'
-        ? 'Interested'
+      ? 'Interested'
         : row.interestLevel === 'not_interested'
           ? 'Not interested'
           : 'Reached'
@@ -1574,11 +1577,6 @@ function makeStyles(c: ThemeColors) {
   // The gold warning tone, not the red one. A deactivated guardian is a gap to
   // close, not a breach: somebody held this child and has left.
   guardianStoodDown: { ...typography.meta, color: c.goldDark, fontWeight: '500' },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    padding: spacing.sm,
-  },
   historyRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

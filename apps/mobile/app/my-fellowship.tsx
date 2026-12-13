@@ -223,7 +223,7 @@ export default function MyFellowship() {
               {members.isLoading ? (
                 <ActivityIndicator color={c.primary} style={{ marginTop: spacing.md }} />
               ) : (members.data ?? []).length === 0 ? (
-                <Text style={styles.emptyLine}>No members recorded yet.</Text>
+                <EmptyState message="No members recorded yet." />
               ) : (
                 <View style={styles.memberList}>
                   {(members.data ?? []).map((m) => (
@@ -457,11 +457,6 @@ function makeStyles(c: ThemeColors) {
     ...typography.body,
     color: c.ink,
     flex: 1,
-  },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    padding: spacing.md,
   },
 });
 }

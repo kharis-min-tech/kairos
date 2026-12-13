@@ -16,6 +16,7 @@ import {
   Avatar,
   Badge,
   Card,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -120,7 +121,7 @@ export default function FellowshipAttendance() {
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
         ) : !report.data ? (
           <Card padding="md">
-            <Text style={styles.emptyLine}>No attendance data yet.</Text>
+            <EmptyState message="No attendance data yet." />
           </Card>
         ) : (
           <>
@@ -195,7 +196,7 @@ export default function FellowshipAttendance() {
               </View>
               {membersSorted.length === 0 ? (
                 <Card padding="md">
-                  <Text style={styles.emptyLine}>No active members.</Text>
+                  <EmptyState message="No active members." />
                 </Card>
               ) : (
                 membersSorted.map((m) => (
@@ -280,7 +281,6 @@ function makeStyles(c: ThemeColors) {
       gap: spacing.md,
     },
     contextLine: { ...typography.meta, color: c.inkMuted },
-    emptyLine: { ...typography.body, color: c.inkMuted },
     tileRow: { flexDirection: 'row', gap: spacing.xs },
     statTile: {
       flex: 1,

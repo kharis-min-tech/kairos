@@ -18,6 +18,7 @@ import {
   Avatar,
   Card,
   colors,
+  EmptyState,
   spacing,
   typography,
   radii,
@@ -176,7 +177,7 @@ export default function AttendanceComparison() {
             <ActivityIndicator color={c.primary} style={{ marginTop: spacing.md }} />
           ) : (missing.data ?? []).length === 0 ? (
             <Card padding="md">
-              <Text style={styles.emptyText}>Everyone accounted for.</Text>
+              <EmptyState message="Everyone accounted for." />
             </Card>
           ) : (
             <Card padding="none" style={styles.missingCard}>
@@ -364,12 +365,6 @@ function makeStyles(c: ThemeColors) {
   missingText: { flex: 1, gap: 2 },
   missingName: { ...typography.cardTitle, color: c.ink, fontSize: 13 },
   missingMeta: { ...typography.meta, color: c.inkMuted },
-
-  emptyText: {
-    ...typography.body,
-    color: c.inkMuted,
-    textAlign: 'center',
-  },
 });
 }
 

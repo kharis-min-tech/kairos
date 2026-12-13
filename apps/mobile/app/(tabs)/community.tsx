@@ -15,6 +15,7 @@ import { Search, ChevronRight } from 'lucide-react-native';
 import {
   Avatar,
   Badge,
+  EmptyState,
   spacing,
   typography,
   radii,
@@ -139,7 +140,7 @@ function PeopleList({ search }: { search: string }) {
         query.isLoading ? (
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xl }} />
         ) : (
-          <Text style={styles.emptyText}>No members found.</Text>
+          <EmptyState message="No members found." />
         )
       }
       ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
@@ -211,7 +212,7 @@ function FellowshipsList({ search }: { search: string }) {
         query.isLoading ? (
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xl }} />
         ) : (
-          <Text style={styles.emptyText}>No fellowships found.</Text>
+          <EmptyState message="No fellowships found." />
         )
       }
       ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
@@ -272,7 +273,7 @@ function DepartmentsList({ search }: { search: string }) {
         query.isLoading ? (
           <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xl }} />
         ) : (
-          <Text style={styles.emptyText}>No departments found.</Text>
+          <EmptyState message="No departments found." />
         )
       }
       ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
@@ -359,13 +360,6 @@ function makeStyles(c: ThemeColors) {
     paddingTop: spacing.md,
     gap: spacing.sm,
   },
-  emptyText: {
-    ...typography.body,
-    color: c.inkFaded,
-    textAlign: 'center',
-    marginTop: spacing.xl,
-  },
-
   row: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -16,6 +16,7 @@ import {
   Avatar,
   Badge,
   Card,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -180,7 +181,7 @@ export default function MembersAdmin() {
         {tab === 'approval' ? (
           pending.rows.length === 0 ? (
             <Card padding="md">
-              <Text style={styles.emptyLine}>No sign-ups waiting on approval.</Text>
+              <EmptyState message="No sign-ups waiting on approval." />
             </Card>
           ) : (
             pending.rows.map((m) => (
@@ -232,9 +233,7 @@ export default function MembersAdmin() {
         {tab === 'unguarded' ? (
           unguarded.rows.length === 0 ? (
             <Card padding="md">
-              <Text style={styles.emptyLine}>
-                All minors have an active guardian record.
-              </Text>
+              <EmptyState message="All minors have an active guardian record." />
             </Card>
           ) : (
             <>
@@ -280,9 +279,7 @@ export default function MembersAdmin() {
         {tab === 'dormant' ? (
           dormant.rows.length === 0 ? (
             <Card padding="md">
-              <Text style={styles.emptyLine}>
-                Nothing needs a safeguarding-lead review.
-              </Text>
+              <EmptyState message="Nothing needs a safeguarding-lead review." />
             </Card>
           ) : (
             dormant.rows.map((m) => (
@@ -375,7 +372,6 @@ function makeStyles(c: ThemeColors) {
       paddingBottom: spacing.xxl,
       gap: spacing.sm,
     },
-    emptyLine: { ...typography.body, color: c.inkMuted },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
     rowStack: { gap: spacing.sm },
     name: { ...typography.body, color: c.ink, fontWeight: '700' },

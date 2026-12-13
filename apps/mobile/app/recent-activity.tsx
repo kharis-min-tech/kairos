@@ -24,6 +24,7 @@ import type { LucideIcon } from 'lucide-react-native';
 import {
   Badge,
   Card,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -127,7 +128,7 @@ export default function RecentActivity() {
 
         {activity.data && activity.data.entries.length === 0 ? (
           <Card padding="md">
-            <Text style={styles.emptyLine}>No activity recorded yet.</Text>
+            <EmptyState message="No activity recorded yet." />
           </Card>
         ) : null}
 
@@ -192,12 +193,6 @@ function makeStyles(c: ThemeColors) {
   errorLine: {
     ...typography.body,
     color: c.danger,
-  },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    textAlign: 'center',
-    paddingVertical: spacing.md,
   },
   entryRow: {
     flexDirection: 'row',

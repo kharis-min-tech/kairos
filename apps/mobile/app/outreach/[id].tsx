@@ -25,6 +25,7 @@ import {
 import {
   Badge,
   Card,
+  EmptyState,
   gradients,
   radii,
   spacing,
@@ -236,10 +237,7 @@ export default function OutreachDetail() {
                 <ActivityIndicator color={c.primary} style={{ marginTop: spacing.sm }} />
               ) : (souls.data ?? []).length === 0 ? (
                 <Card padding="md">
-                  <Text style={styles.emptyLine}>
-                    No souls captured on this program yet. Capture happens on the web,
-                    or via the Souls pipeline in Follow-ups.
-                  </Text>
+                  <EmptyState message="No souls captured on this program yet. Capture happens on the web, or via the Souls pipeline in Follow-ups." />
                 </Card>
               ) : (
                 <View style={{ gap: spacing.xs }}>
@@ -464,12 +462,6 @@ function makeStyles(c: ThemeColors) {
   },
   soulName: { ...typography.body, color: c.ink, fontWeight: '500' },
   soulMeta: { ...typography.meta, color: c.inkMuted },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
   viewAllLink: {
     ...typography.body,
     color: c.primary,

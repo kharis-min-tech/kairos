@@ -37,6 +37,7 @@ import {
   Button,
   Card,
   DatePicker,
+  EmptyState,
   gradients,
   radii,
   spacing,
@@ -530,7 +531,7 @@ export default function FellowshipDetail() {
               ) : members.isLoading ? (
                 <ActivityIndicator color={c.primary} style={{ marginTop: spacing.sm }} />
               ) : (members.data ?? []).length === 0 ? (
-                <Text style={styles.emptyLine}>No members recorded yet.</Text>
+                <EmptyState message="No members recorded yet." />
               ) : (
                 <View style={styles.memberList}>
                   {(members.data ?? []).map((m) => (
@@ -597,9 +598,7 @@ export default function FellowshipDetail() {
                 ) : null}
               </View>
               {recentPast.length === 0 ? (
-                <Text style={styles.emptyLine}>
-                  No meetings logged yet. Tap + to record one.
-                </Text>
+                <EmptyState message="No meetings logged yet. Tap + to record one." />
               ) : (
                 <View style={styles.meetingList}>
                   {recentPast.map((m) => (

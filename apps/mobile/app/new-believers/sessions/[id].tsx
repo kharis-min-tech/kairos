@@ -16,6 +16,7 @@ import {
   Avatar,
   Button,
   Card,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -227,9 +228,7 @@ export default function NewBelieverSessionDetail() {
 
               {roster.length === 0 ? (
                 <Card padding="md">
-                  <Text style={styles.emptyText}>
-                    No active enrollments at {session.data.sessionStage} in this branch.
-                  </Text>
+                  <EmptyState message="No active enrollments at {session.data.sessionStage} in this branch." />
                 </Card>
               ) : (
                 roster.map((row) => (

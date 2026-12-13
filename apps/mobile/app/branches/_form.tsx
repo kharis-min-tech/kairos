@@ -16,6 +16,7 @@ import {
   Button,
   Card,
   DatePicker,
+  EmptyState,
   Input,
   TimePicker,
   radii,
@@ -277,9 +278,7 @@ export function BranchForm({
             </Pressable>
           </View>
           {serviceSchedule.length === 0 ? (
-            <Text style={styles.emptyLine}>
-              No services scheduled. Tap + to add a weekly service.
-            </Text>
+            <EmptyState message="No services scheduled. Tap + to add a weekly service." />
           ) : (
             serviceSchedule.map((row, idx) => (
               <View key={idx} style={styles.scheduleRow}>
@@ -574,12 +573,6 @@ function makeStyles(c: ThemeColors) {
     ...typography.meta,
     color: c.danger,
     fontWeight: '600',
-  },
-  emptyLine: {
-    ...typography.body,
-    color: c.inkMuted,
-    textAlign: 'center',
-    paddingVertical: spacing.md,
   },
   errorLine: {
     ...typography.meta,

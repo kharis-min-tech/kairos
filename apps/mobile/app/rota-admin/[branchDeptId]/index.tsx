@@ -29,6 +29,7 @@ import {
   Button,
   Card,
   DatePicker,
+  EmptyState,
   radii,
   spacing,
   typography,
@@ -205,10 +206,7 @@ export default function RotaAdmin() {
             <ActivityIndicator color={c.primary} style={{ marginTop: spacing.md }} />
           ) : rows.length === 0 ? (
             <Card padding="md">
-              <Text style={styles.emptyText}>
-                No templates yet. Tap New to set up your first one. Pick a
-                weekday, add roles, and add pool members.
-              </Text>
+              <EmptyState message="No templates yet. Tap New to set up your first one. Pick a weekday, add roles, and add pool members." />
             </Card>
           ) : (
             rows.map((t) => (
@@ -252,9 +250,7 @@ export default function RotaAdmin() {
             <ActivityIndicator color={c.primary} style={{ marginTop: spacing.md }} />
           ) : instRows.length === 0 ? (
             <Card padding="md">
-              <Text style={styles.emptyText}>
-                No upcoming instances. Tap Generate on a template above.
-              </Text>
+              <EmptyState message="No upcoming instances. Tap Generate on a template above." />
             </Card>
           ) : (
             <>
@@ -569,12 +565,6 @@ function makeStyles(c: ThemeColors) {
   },
   linkTitle: { ...typography.body, color: c.ink, fontWeight: '700' },
   linkMeta: { ...typography.meta, color: c.inkMuted },
-  emptyText: {
-    ...typography.body,
-    color: c.inkMuted,
-    lineHeight: 20,
-  },
-
   templateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   templateIconTile: {
     width: 36,
