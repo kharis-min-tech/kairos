@@ -1358,25 +1358,38 @@ function whereArgOfSelect(index = 0): unknown {
   return chain?.where.mock.calls[0]?.[0];
 }
 
-describe('listBranchDepartments: binds a branch set, not every branch', () => {
-  it('binds the granted branch AND the caller\'s own, and nothing else', async () => {
+/**
+ * The twin of the fellowships block, inverted for the same ruling: a grant
+ * held elsewhere no longer adds that branch to the directory.
+ */
+describe('listBranchDepartments: binds the caller\'s own branch, never a set', () => {
+  it('binds only the caller\'s own branch, not the one they hold a grant over', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     await listBranchDepartments(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
     const bound = boundValues(whereArgOfSelect(0));
-    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(FOREIGN_BRANCH);
+  });
+
+  it('narrows an explicit branchId rather than refusing it', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, grantElsewhereAuth, {
+      page: 1,
+      limit: 20,
+      branchId: FOREIGN_BRANCH,
+    });
+    const bound = boundValues(whereArgOfSelect(0));
     expect(bound).toContain(HOME_BRANCH);
     expect(bound).not.toContain(FOREIGN_BRANCH);
   });
 
-  it('refuses an explicit branchId the caller holds no grant over', async () => {
+  it('still binds no branch at all for a platform admin', async () => {
     setupSelectSequence([], [{ value: 0 }]);
-    await expect(
-      listBranchDepartments(mockDb, grantElsewhereAuth, {
-        page: 1,
-        limit: 20,
-        branchId: FOREIGN_BRANCH,
-      }),
-    ).rejects.toThrow('This department belongs to a different branch');
+    await listBranchDepartments(mockDb, adminAuth, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).not.toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
   });
 });
 

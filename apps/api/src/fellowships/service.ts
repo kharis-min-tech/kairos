@@ -1,4 +1,4 @@
-import { eq, and, or, count, sql, exists, gte, desc, inArray } from 'drizzle-orm';
+import { eq, and, or, count, sql, exists, gte, desc } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
 import {
@@ -26,7 +26,7 @@ import {
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
 import { syncFellowshipLeaderGrants } from '../lib/role-sync';
-import { authHasAnyCapability, branchIdsVisibleFor, ANY_SCOPE } from '../lib/grants';
+import { authHasAnyCapability, branchIdsWithCapability, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -108,26 +108,29 @@ export async function listFellowships(
 ) {
   const conditions = [eq(fellowships.isActive, true)];
 
-  // Which branches may I see, not may I see this one — so the answer is a
-  // set. Scope-less, `authHasCapability(auth, 'branch:read')` showed every
-  // fellowship in the church to anyone who administered one branch, and
-  // honoured `?branchId=` for a branch they held nothing over.
+  // Browsing past your own branch is a global-admin scope, and nothing else
+  // widens it (user's ruling, 13/12/2026). A branch grant buys authority over
+  // the branch it names, not a church-wide directory, so `?branchId=` from a
+  // grant-holder gets their own branch rather than the one they asked for.
   //
-  // `branchIdsVisibleFor` rather than `branchIdsWithCapability`: this is a
-  // directory members browse to find a fellowship to join, so a grant has to
-  // add branches without taking the caller's own away.
-  const visible = branchIdsVisibleFor(auth, 'branch:read');
-  if (visible === 'all' || visible.length > 1) {
+  // It does not 403 on the mismatch on purpose. Both clients already send
+  // their own branch, so the only caller who can hit it is one bypassing
+  // them, and a 403 here would break a legitimate client whose token carries
+  // a stale `branchId` after an admin moved them. They get no extra data
+  // either way, so the quiet narrowing is the safer of the two.
+  const branchReader = branchIdsWithCapability(auth, 'branch:read');
+  if (branchReader === 'all') {
     if (query.branchId) {
-      if (visible !== 'all' && !visible.includes(query.branchId)) {
-        throw new ForbiddenError('You can only access fellowships in your branch');
-      }
       conditions.push(eq(fellowships.branchId, query.branchId));
-    } else if (visible !== 'all') {
-      conditions.push(inArray(fellowships.branchId, visible));
     }
-  } else if (authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')) {
-    // Leaders see only fellowships they lead or co-lead, scoped to their branch.
+  } else if (
+    branchReader.length === 0 &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')
+  ) {
+    // Leaders see only fellowships they lead or co-lead, scoped to their
+    // branch. The `length === 0` guard keeps a branch grant-holder who also
+    // leads a fellowship out of here: they hold the wider read of the two,
+    // so narrowing them to their own fellowship would be a downgrade.
     conditions.push(eq(fellowships.branchId, auth.branchId));
     conditions.push(
       or(
