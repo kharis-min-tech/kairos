@@ -225,6 +225,19 @@ department, the assignment ends automatically, they come off the queue, the
 person who had them is told, and everything already recorded stays on the
 profile, visible to exactly who could see it before.
 
+### Leaving a group ends that group's assignments
+
+> Follows from 09/12/2026, not a separate ruling
+
+The other direction of the same handoff. When somebody leaves a fellowship or a
+department, any assignment made inside it ends, with the same notification and
+the same kept history.
+
+**Why it is not a choice:** the follow-up services already refuse to log on
+somebody who is not a member of the group, so an assignment that outlived
+membership would grant the contact details and nothing else. That is a dangling
+grant rather than a policy.
+
 ### Follow-ups are corrected, never deleted
 
 > Decided 12/12/2026
@@ -414,10 +427,16 @@ as completed. No session-by-session history is reconstructed.
 
 ## What is still open
 
-Both of the questions this section used to hold were answered on 14 December
-2026 and have moved into the record above. One practical arrangement is left.
+One practical arrangement, and one question the assignment work raised.
 
-1. **How a weekend breach report reaches the Data Protection Team.** Who decides
+1. **Can a lead assign somebody from outside the group?** A fellowship leader
+   dividing their list up can currently hand a member to anyone in the branch,
+   not only to another member of that fellowship. Nothing was decided about
+   this either way, so the software is permissive: it checks that the person
+   exists and is active, and nothing else. Say if an assignee should have to
+   belong to the group, and it becomes a one-line check.
+
+2. **How a weekend breach report reaches the Data Protection Team.** Who decides
    is settled: the team owns the Article 33 notification call. But the 72-hour
    clock starts when the church becomes aware of a breach and does not pause
    over a weekend, and a team as such cannot be telephoned. One rota entry, or

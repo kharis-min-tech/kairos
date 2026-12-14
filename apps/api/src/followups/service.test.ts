@@ -6,7 +6,7 @@ vi.mock('../audit/service', () => ({ recordAuditEvent: vi.fn() }));
 import { dispatchConcernsRaised } from '../notifications/concerns';
 import { createBranchFollowup, updateBranchFollowup, listDueFollowups } from './service';
 import { recordAuditEvent } from '../audit/service';
-import { bdaOver, grantedElsewhere, testAuth } from '../test-helpers';
+import { bdaOver, boundValues, grantedElsewhere, testAuth } from '../test-helpers';
 
 /**
  * Branch-context follow-ups had no service test file at all, which is how the
@@ -47,16 +47,27 @@ const mockDb = {
  */
 let lastChain: Record<string, unknown> | null = null;
 
+/** Every chain handed out, in order, so a test can say WHICH query it means. */
+let chains: Array<Record<string, unknown>> = [];
+
 function setupSelectSequence(...results: unknown[]) {
   selectResults = results;
   selectIdx = 0;
   lastChain = null;
+  chains = [];
   (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
     const r = selectResults[selectIdx] ?? selectResults[selectResults.length - 1];
     selectIdx++;
     lastChain = createChain(r);
+    chains.push(lastChain);
     return lastChain;
   });
+}
+
+/** What the i-th select bound in its WHERE. */
+function whereOf(i: number) {
+  const where = chains[i]!['where'] as ReturnType<typeof vi.fn>;
+  return where.mock.calls[0]![0];
 }
 
 /**
@@ -133,12 +144,16 @@ describe('createBranchFollowup — scope', () => {
   });
 
   it('refuses a caller whose grant is for a different branch', async () => {
-    setupSelectSequence([{ id: memberId, homeBranchId: HOME }]);
+    // The subject row, then an EMPTY assignment lookup. The second result is
+    // spelled out because the sequence helper repeats its last forever: a bare
+    // one-result sequence would hand the assignment query the member row back
+    // and the caller would read as an assignee.
+    setupSelectSequence([{ id: memberId, homeBranchId: HOME }], []);
     // Granted over GRANTED, standing in HOME. A grant is effective only where
     // it was granted, so this must not reach the caller's own branch either.
     const auth = grantedElsewhere({ home: HOME, granted: GRANTED });
     await expect(createBranchFollowup(mockDb, auth, baseInput)).rejects.toThrow(
-      'You cannot record branch follow-ups in this branch',
+      /Only branch leadership, or someone assigned this member/,
     );
     expect(mockDb.insert).not.toHaveBeenCalled();
   });
@@ -319,13 +334,13 @@ describe('updateBranchFollowup', () => {
   });
 
   it('refuses a caller granted over a different branch', async () => {
-    setupSelectSequence([{ ...branchRow, branchId: HOME }]);
+    setupSelectSequence([{ ...branchRow, branchId: HOME }], []);
     const auth = grantedElsewhere({ home: HOME, granted: GRANTED });
     // A grant is effective only where it was granted, and the branch checked
     // is the record's, not the caller's.
     await expect(
       updateBranchFollowup(mockDb, auth, followupId, { notes: 'x' }),
-    ).rejects.toThrow('You cannot record branch follow-ups in this branch');
+    ).rejects.toThrow(/Only branch leadership, or someone assigned this member/);
     expect(mockDb.update).not.toHaveBeenCalled();
   });
 
@@ -460,5 +475,107 @@ describe('a branch follow-up cannot be deleted', () => {
     // Decided 12/12/2026. The two group deletes that did exist were removed
     // in the same change; this one was never built and will not be.
     expect(Object.keys(mod).some((k) => k.toLowerCase().includes('delete'))).toBe(false);
+  });
+});
+
+// ── The assignment tier, in the branch context ─────────────────────────────
+//
+// The branch context is where the Follow-Up Team works, so it carries exactly
+// the people the ruling was about: those in no fellowship and no department,
+// who before this could be followed up only by branch leadership.
+describe('the assignment tier', () => {
+  /** A Follow-Up Team member: no grants, no branch authority of any kind. */
+  const estherAuth = testAuth({ memberId: 'esther-1', branchId: HOME });
+  const otherMemberId = '222-mem-b';
+
+  it('lets an assignee log on the member they hold', async () => {
+    setupSelectSequence([{ id: memberId, homeBranchId: HOME }], [{ id: 'assignment-1' }]);
+    setupInsert([{ id: followupId, memberId, welfareConcern: false, safeguardingConcern: false }]);
+
+    await expect(createBranchFollowup(mockDb, estherAuth, baseInput)).resolves.toBeTruthy();
+  });
+
+  it('refuses an assignee on a member they do not hold', async () => {
+    setupSelectSequence([{ id: otherMemberId, homeBranchId: HOME }], []);
+
+    await expect(
+      createBranchFollowup(mockDb, estherAuth, { ...baseInput, memberId: otherMemberId }),
+    ).rejects.toThrow(/Only branch leadership, or someone assigned this member/);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('asks about the SUBJECT, not merely whether the caller holds anybody', async () => {
+    setupSelectSequence([{ id: otherMemberId, homeBranchId: HOME }], [{ id: 'assignment-1' }]);
+    setupInsert([{ id: followupId, memberId: otherMemberId, welfareConcern: false, safeguardingConcern: false }]);
+
+    await createBranchFollowup(mockDb, estherAuth, { ...baseInput, memberId: otherMemberId });
+
+    // The mock never evaluates a WHERE, so "holds Grace but not Michael"
+    // cannot be expressed as a result. What CAN be checked is that the
+    // question named Michael.
+    expect(boundValues(whereOf(1))).toContain(otherMemberId);
+  });
+
+  it('lets an assignee raise a concern from the same form', async () => {
+    setupSelectSequence([{ id: memberId, homeBranchId: HOME }], [{ id: 'assignment-1' }]);
+    setupInsert([{ id: followupId, memberId, welfareConcern: false, safeguardingConcern: true }]);
+
+    await createBranchFollowup(mockDb, estherAuth, { ...baseInput, safeguardingConcern: true });
+
+    // Anyone who can log can flag (ruled 09/12/2026). They put something into
+    // the inbox; they still cannot read it.
+    expect(vi.mocked(dispatchConcernsRaised).mock.calls[0]![1]).toMatchObject({
+      safeguarding: true,
+    });
+  });
+
+  it('refuses an assignee editing a follow-up somebody else recorded', async () => {
+    setupSelectSequence(
+      [{ ...branchRow, memberId, recordedById: 'the-pastor' }],
+      [{ id: 'assignment-1' }],
+    );
+
+    // A follow-up is never deletable and editing is the only fix, so letting
+    // an assignee edit the pastor's notes would hand them the only mutation
+    // path there is over somebody else's account of a conversation.
+    await expect(
+      updateBranchFollowup(mockDb, estherAuth, followupId, { notes: 'x' }),
+    ).rejects.toThrow(/only edit follow-ups you recorded/i);
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('lets an assignee correct their own follow-up', async () => {
+    setupSelectSequence(
+      [{ ...branchRow, memberId, recordedById: estherAuth.memberId }],
+      [{ id: 'assignment-1' }],
+    );
+    setupUpdate([{ id: followupId, welfareConcern: false, safeguardingConcern: false }]);
+
+    await expect(
+      updateBranchFollowup(mockDb, estherAuth, followupId, { notes: 'x' }),
+    ).resolves.toBeTruthy();
+  });
+
+  it('does not narrow branch leadership to their own rows', async () => {
+    setupSelectSequence([{ ...branchRow, memberId, recordedById: 'somebody-else' }]);
+    setupUpdate([{ id: followupId, welfareConcern: false, safeguardingConcern: false }]);
+
+    // The pastor corrects anybody's record, as before. Resolving the tier
+    // costs them no assignment lookup at all.
+    await expect(
+      updateBranchFollowup(mockDb, adminAuth, followupId, { notes: 'x' }),
+    ).resolves.toBeTruthy();
+  });
+
+  it('keeps the queues to branch leadership', async () => {
+    setupSelectSequence([{ id: 'assignment-1' }]);
+
+    // The queues are the assigner's view: who has arrived, who is in no group,
+    // who is overdue across the whole branch. An assignee's own people reach
+    // them through /api/me/followups instead. An assignment must not open the
+    // branch-wide list.
+    await expect(listDueFollowups(mockDb, estherAuth, { limit: 50 })).rejects.toThrow(
+      'You cannot record branch follow-ups in this branch',
+    );
   });
 });

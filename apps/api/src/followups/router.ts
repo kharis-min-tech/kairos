@@ -7,6 +7,9 @@ import {
   createBranchFollowupSchema,
   updateBranchFollowupSchema,
   followupQueueQuerySchema,
+  assignFollowupSchema,
+  endAssignmentSchema,
+  assignmentQueueQuerySchema,
 } from './schemas';
 import {
   createBranchFollowup,
@@ -15,6 +18,11 @@ import {
   listMembersWithoutGroup,
   listDueFollowups,
 } from './service';
+import {
+  assignFollowup,
+  endAssignment,
+  listContextAssignments,
+} from './assignments-service';
 
 /**
  * Cross-cutting follow-up surface. Fellowship- and department-context writes
@@ -62,6 +70,53 @@ followupsRouter.post('/', zValidator('json', createBranchFollowupSchema), async 
   const created = await createBranchFollowup(db, auth, c.req.valid('json'));
   return c.json(successResponse(created), 201);
 });
+
+// ── Assignments ────────────────────────────────────────────────────────────
+//
+// Being assigned a person is what confers the right to follow them up, so
+// these three routes are the only way that right is granted or withdrawn.
+//
+// No `requireCapability` gate on any of them, and that is not an oversight.
+// Assignment authority is the group's lead, deputy or the branch Main Pastor
+// and explicitly NOT a branch admin, which no capability describes: every
+// role carrying `branch:write` would pass a gate here, including the Data
+// Admin the ruling excludes. The check runs in the service against the
+// container the assignment names. See assignments-service.ts.
+
+followupsRouter.get(
+  '/assignments',
+  zValidator('query', assignmentQueueQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const rows = await listContextAssignments(db, auth, c.req.valid('query'));
+    return c.json(successResponse(rows));
+  },
+);
+
+followupsRouter.post(
+  '/assignments',
+  zValidator('json', assignFollowupSchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const created = await assignFollowup(db, auth, c.req.valid('json'));
+    return c.json(successResponse(created), 201);
+  },
+);
+
+/**
+ * End an assignment. `POST .../end` rather than `DELETE`, because nothing is
+ * destroyed: the row stays with `endedReason` so a handoff can be told from a
+ * deliberate unassignment afterwards.
+ */
+followupsRouter.post(
+  '/assignments/:id/end',
+  zValidator('json', endAssignmentSchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const ended = await endAssignment(db, auth, c.req.param('id')!, c.req.valid('json'));
+    return c.json(successResponse(ended));
+  },
+);
 
 /**
  * Correct a branch follow-up. There is no DELETE counterpart on this router

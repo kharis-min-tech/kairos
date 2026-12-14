@@ -23,6 +23,10 @@ export { fellowshipMeetings, fellowshipMeetingsRelations } from './fellowship-me
 export { fellowshipMeetingAttendance, fellowshipMeetingAttendanceRelations } from './fellowship-meeting-attendance';
 export { fellowshipJoinRequests, fellowshipJoinRequestsRelations } from './fellowship-join-requests';
 export { memberFollowups, memberFollowupsRelations } from './member-followups';
+export {
+  memberFollowupAssignments,
+  memberFollowupAssignmentsRelations,
+} from './member-followup-assignments';
 export { outreachPrograms, outreachProgramsRelations } from './outreach-programs';
 export { souls, soulsRelations } from './souls';
 export { followUps, followUpsRelations } from './follow-ups';

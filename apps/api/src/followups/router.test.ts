@@ -199,7 +199,13 @@ describe('POST /api/followups', () => {
   });
 
   it('refuses a caller without branch:write on the subject branch', async () => {
-    mockDb.select.mockReturnValue(chainTo([{ id: subjectId, homeBranchId: branchA }]));
+    // The subject row, then an EMPTY assignment lookup: without a grant AND
+    // without an assignment there is nothing left to act on. `mockReturnValue`
+    // alone would hand the assignment query the member row back and the caller
+    // would read as an assignee.
+    mockDb.select
+      .mockReturnValueOnce(chainTo([{ id: subjectId, homeBranchId: branchA }]))
+      .mockReturnValue(chainTo([]));
     const token = await signTestToken({
       systemRole: 'member',
       memberId: TEST_IDS.memberId,

@@ -4,9 +4,12 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
-import type { FollowupQueueRow } from '@kairos/types';
+import type { FollowupQueueRow, MeFollowupItem } from '@kairos/types';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useFirstTimerQueue, useNoGroupQueue, useDueFollowups } from '@/hooks/use-followups';
+import { useMyAssignedPeople } from '@/hooks/use-followup-assignments';
+import { FollowupAssignmentsPanel } from '@/components/followup-assignments';
+import { MemberAvatar } from '@/components/member-avatar';
 import { formatShortDate } from '@kairos/core';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@kairos/ui';
 import {
@@ -33,12 +36,25 @@ const CONTEXT_LABEL: Record<string, string> = {
   department: 'Department',
 };
 
-type Queue = 'first-timers' | 'no-group' | 'due';
+type Queue = 'mine' | 'first-timers' | 'no-group' | 'due' | 'assignments';
 
-const QUEUES: Array<{ value: Queue; label: string }> = [
+/**
+ * `mine` needs no capability and the other four need `branch:write`.
+ *
+ * That split is the assignment model arriving on this page. Until now the
+ * whole page was branch-level work and a member with no grant was redirected
+ * away; now an ordinary member can be handed people to follow up, and their
+ * own list has to live somewhere. It lives here, first, because this is the
+ * page called Follow-ups.
+ */
+const PERSONAL_QUEUE: Queue = 'mine';
+
+const QUEUES: Array<{ value: Queue; label: string; personal?: boolean }> = [
+  { value: 'mine', label: 'My people', personal: true },
   { value: 'first-timers', label: 'First-timers' },
   { value: 'no-group', label: 'No group' },
   { value: 'due', label: 'Due' },
+  { value: 'assignments', label: 'Assignments' },
 ];
 
 export default function FollowUpsPage() {
@@ -51,16 +67,22 @@ export default function FollowUpsPage() {
   const requested = searchParams.get('queue');
   const initial: Queue = QUEUES.some((q) => q.value === requested)
     ? (requested as Queue)
-    : 'first-timers';
+    : canSeeQueues
+      ? 'first-timers'
+      : PERSONAL_QUEUE;
   const [queue, setQueue] = useState<Queue>(initial);
 
+  // A member with no branch grant is no longer redirected away: they may have
+  // been assigned people, and "My people" is theirs. What they must not land
+  // on is a branch queue the server will refuse.
   useEffect(() => {
-    if (!canSeeQueues) router.replace('/dashboard');
-  }, [canSeeQueues, router]);
+    if (!canSeeQueues && queue !== PERSONAL_QUEUE) setQueue(PERSONAL_QUEUE);
+  }, [canSeeQueues, queue]);
 
-  const firstTimers = useFirstTimerQueue();
-  const noGroup = useNoGroupQueue();
-  const due = useDueFollowups();
+  const mine = useMyAssignedPeople();
+  const firstTimers = useFirstTimerQueue(undefined, canSeeQueues);
+  const noGroup = useNoGroupQueue(undefined, canSeeQueues);
+  const due = useDueFollowups(undefined, canSeeQueues);
 
   /**
    * One filter over all three queues, not one calendar each.
@@ -82,7 +104,6 @@ export default function FollowUpsPage() {
         ? { state: noGroupFilter, noun: 'people' }
         : { state: dueFilter, noun: 'follow-ups' };
 
-  if (!canSeeQueues) return null;
 
   return (
     <div className="space-y-6">
@@ -94,12 +115,19 @@ export default function FollowUpsPage() {
         </p>
       </div>
 
-      <DateFilterCalendar
-        key={queue}
-        state={active.state as never}
-        label="Filter follow-ups by date"
-        noun={active.noun}
-      />
+      {/*
+        The calendar filters the three dated queues. "My people" is a list of
+        people rather than of dated events and "Assignments" is a roster, so
+        neither has days to dot.
+      */}
+      {queue !== 'mine' && queue !== 'assignments' && (
+        <DateFilterCalendar
+          key={queue}
+          state={active.state as never}
+          label="Filter follow-ups by date"
+          noun={active.noun}
+        />
+      )}
 
       <Tabs
         value={queue}
@@ -109,12 +137,19 @@ export default function FollowUpsPage() {
         }}
       >
         <TabsList aria-label="Follow-up queues">
-          {QUEUES.map((q) => (
+          {QUEUES.filter((q) => q.personal || canSeeQueues).map((q) => (
             <TabsTrigger key={q.value} value={q.value}>
               {q.label}
             </TabsTrigger>
           ))}
         </TabsList>
+
+        <TabsContent value="mine">
+          <MyPeople
+            rows={mine.data ?? []}
+            isLoading={mine.isLoading}
+          />
+        </TabsContent>
 
         <TabsContent value="first-timers">
           <QueueList
@@ -172,7 +207,89 @@ export default function FollowUpsPage() {
             </div>
           )}
         </TabsContent>
+        <TabsContent value="assignments">
+          {/*
+            The branch queue: people in no fellowship and no department, which
+            is exactly who the Follow-Up Team exists for. Assigning is gated on
+            the Follow-Up Team's own lead and the branch Main Pastor, so a
+            branch admin who can see this tab will be refused the write. That
+            is the ruling, not an oversight: handing one member's contact
+            details to another is a pastoral act, not an administrative one.
+          */}
+          <FollowupAssignmentsPanel
+            context={{ kind: 'branch' }}
+            rosterNoun="people outside a fellowship or department"
+            enabled={queue === 'assignments'}
+          />
+        </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+/**
+ * The people assigned to the caller.
+ *
+ * Produced by the ASSIGNMENT rather than by a follow-up row, so somebody
+ * nobody has rung yet still appears. That is the whole point: the queue exists
+ * so people do not go missing.
+ *
+ * It shows the telephone number, because an active assignment widens the
+ * directory for that one person. Everybody else in the branch still shows
+ * name, photo and branch.
+ */
+function MyPeople({
+  rows,
+  isLoading,
+}: {
+  rows: Array<Extract<MeFollowupItem, { kind: 'assigned_member' }>>;
+  isLoading: boolean;
+}) {
+  if (isLoading) return <Skeleton />;
+  if (rows.length === 0) {
+    return (
+      <Empty text="Nobody is assigned to you. Your fellowship or department lead, or the branch pastor, can hand people to you." />
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-primary/20 bg-card shadow-ambient">
+      <ul className="divide-y divide-border">
+        {rows.map((row) => (
+          <li key={row.id} className="flex items-start gap-3 px-4 py-3">
+            <MemberAvatar
+              photoUrl={row.photoUrl}
+              firstName={row.subjectName.split(' ')[0] ?? ''}
+              lastName={row.subjectName.split(' ').slice(1).join(' ')}
+            />
+            <div className="min-w-0 flex-1">
+              <Link
+                href={`/members/${row.memberId}`}
+                className="truncate text-sm font-medium text-foreground hover:underline"
+              >
+                {row.subjectName}
+              </Link>
+              <p className="truncate text-xs text-muted-foreground">
+                {[
+                  row.phone ?? row.email,
+                  row.contextName ?? (row.contextKind === 'branch' ? 'Pastoral' : null),
+                  row.lastContactedAt
+                    ? `last contacted ${formatShortDate(row.lastContactedAt)}`
+                    : 'never contacted',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+            <Link
+              href={`/members/${row.memberId}`}
+              className="shrink-0 text-xs font-medium text-[#5D3FD3] hover:underline"
+            >
+              Log a follow-up
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

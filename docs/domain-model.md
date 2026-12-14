@@ -106,6 +106,26 @@ graph TD
   class DL,DD dept
 ```
 
+### The one authority that is not a grant
+
+`member_followup_assignments` sits outside the diagram above on purpose. Being
+assigned a person is what confers the right to follow them up (ruled
+09/12/2026), and it is the only authority in the system that comes from a row
+about **two people** rather than from a grant about one.
+
+It behaves like a grant in three ways and unlike one in a fourth:
+
+| | |
+|---|---|
+| Scoped | By context (`branch`, `fellowship`, `department`), mirroring `member_followups`. An assignment made in one relationship grants nothing in another. |
+| Tiered | `lib/followup-tier.ts` resolves `lead` or `assignee`. An assignee may log, and their reads narrow to the rows they recorded. |
+| Audited | Ended, never deleted, with an `ended_reason` that tells a handoff from a deliberate unassignment. |
+| **Not a capability** | No `Capability` names it and `matchesCapability` never sees it, so no role can be given it and no gate can be written against it. Assignment authority itself is the group's lead, deputy or the branch Main Pastor, and explicitly **not** a branch admin. |
+
+That last row is why `assignments-service.ts` carries its own `mayAssign`
+checks rather than reusing the tier guard it sits beside: every other guard in
+the follow-up code admits a `branch:write` holder, and this one must not.
+
 ---
 
 ## 3. The Member lifecycle (current state vs. proposed)

@@ -864,6 +864,10 @@ describe('GET /api/me/followups', () => {
           contactedAt: new Date('2026-09-25T09:00:00.000Z'),
           nextFollowUpDate: '2026-09-30',
           lastContactedAt: '2026-09-28 19:00:00+00',
+          // The assigned-member branch reads these two. `assignedAt` is a real
+          // column, so drizzle hands back a Date.
+          contextKind: 'branch',
+          assignedAt: new Date('2026-09-18T09:00:00.000Z'),
         },
       ]),
     );
@@ -884,6 +888,50 @@ describe('GET /api/me/followups', () => {
     for (const item of dated) {
       expect(item.lastContactedAt).toBe('2026-09-28T19:00:00.000Z');
     }
+  });
+
+  it('carries people assigned to the caller, with the number they need to ring', async () => {
+    mockDb.select.mockReturnValue(
+      chainTo([
+        {
+          id: 'a1a1a1a1-0000-0000-0000-000000000001',
+          memberId: TEST_IDS.memberId,
+          firstName: 'Grace',
+          lastName: 'Mensah',
+          photoUrl: null,
+          phone: '07700 900123',
+          email: 'grace@example.org',
+          contextKind: 'branch',
+          fellowshipName: null,
+          departmentName: null,
+          assignedAt: new Date('2026-09-18T09:00:00.000Z'),
+          createdAt: new Date('2026-09-18T09:00:00.000Z'),
+          contactedAt: new Date('2026-09-18T09:00:00.000Z'),
+        },
+      ]),
+    );
+    // A plain member with no grants. Before the assignment model there was
+    // nothing this caller could see here at all.
+    const token = await signTestToken({
+      systemRole: 'member',
+      memberId: TEST_IDS.memberId,
+      branchId: branchA,
+    });
+    const res = await app.request('/api/me/followups', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: Array<{ kind: string; phone?: string | null; subjectName?: string }>;
+    };
+    const assigned = body.data.filter((i) => i.kind === 'assigned_member');
+    expect(assigned.length).toBeGreaterThan(0);
+    // The contact details are the point: an active assignment widens the
+    // directory for that one person, because somebody who cannot see the
+    // number cannot make the call.
+    expect(assigned[0]!.phone).toBe('07700 900123');
+    expect(assigned[0]!.subjectName).toBe('Grace Mensah');
   });
 });
 

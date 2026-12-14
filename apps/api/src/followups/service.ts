@@ -12,6 +12,12 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { AuthContext } from '@kairos/types';
 import { NotFoundError, ForbiddenError } from '@kairos/utils';
 import { authHasCapability } from '../lib/grants';
+import {
+  hasActiveAssignment,
+  assignedSubjectIds,
+  type FollowupContext,
+  type FollowupTier,
+} from '../lib/followup-tier';
 import { dispatchConcernsRaised } from '../notifications/concerns';
 import { auditConcernAmendment } from './concern-audit';
 import type {
@@ -37,11 +43,57 @@ import type {
 /** How recently someone must have visited to still count as a new first-timer. */
 const FIRST_TIMER_WINDOW_DAYS = 60;
 
+/**
+ * Branch-tier authority, required to READ the three queues.
+ *
+ * Deliberately not the tier below. The queues are the assigner's view — who
+ * has arrived, who is in no group, who is overdue across the whole branch —
+ * and handing those to an assignee would undo the narrowing the tier exists
+ * for. An assignee's own people reach them through `/api/me/followups`
+ * instead, which is the inbox they already have.
+ */
 function enforceBranchWrite(auth: AuthContext, branchId: string) {
   if (auth.systemRole === 'admin') return;
   if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: branchId })) {
     throw new ForbiddenError('You cannot record branch follow-ups in this branch');
   }
+}
+
+/** Is the caller branch-tier authority here, as opposed to somebody assigned? */
+function isBranchLead(auth: AuthContext, branchId: string): boolean {
+  if (auth.systemRole === 'admin') return true;
+  return authHasCapability(auth, 'branch:write', { kind: 'branch', id: branchId });
+}
+
+/**
+ * What the caller is on this branch's follow-ups.
+ *
+ * The same tier the two group services resolve, and for the same reason: being
+ * assigned a person is what confers the right to follow them up (ruled
+ * 09/12/2026). The branch context is where the Follow-Up Team works, so this
+ * is the one that carries the people in no fellowship and no department —
+ * exactly the set the ruling was about.
+ *
+ * `subjectId` narrows the assignee test to one person. Pass it wherever the
+ * operation is ABOUT a member.
+ */
+async function resolveBranchTier(
+  db: Database,
+  auth: AuthContext,
+  branchId: string,
+  subjectId?: string,
+): Promise<FollowupTier> {
+  if (isBranchLead(auth, branchId)) return 'lead';
+
+  const ctx: FollowupContext = { kind: 'branch', branchId };
+  const assigned = subjectId
+    ? await hasActiveAssignment(db, auth, ctx, subjectId)
+    : (await assignedSubjectIds(db, auth, ctx)).length > 0;
+  if (assigned) return 'assignee';
+
+  throw new ForbiddenError(
+    'Only branch leadership, or someone assigned this member, can record branch follow-ups here',
+  );
 }
 
 /** Admins may name a branch; everyone else is pinned to their own. */
@@ -68,7 +120,13 @@ export async function createBranchFollowup(
 
   // The follow-up belongs to the subject's own branch, not the caller's — an
   // admin acting across branches must not file it under theirs.
-  enforceBranchWrite(auth, subject.homeBranchId);
+  //
+  // Narrowed to the subject: a Follow-Up Team member handed Grace must not be
+  // able to log on Michael. An assignee who may log may also raise a welfare
+  // or safeguarding concern from the same form — anyone who can log can flag
+  // (ruled 09/12/2026). They put something into the inbox; they still cannot
+  // read it.
+  await resolveBranchTier(db, auth, subject.homeBranchId, input.memberId);
 
   const [created] = await db
     .insert(memberFollowups)
@@ -149,6 +207,10 @@ export async function updateBranchFollowup(
       id: memberFollowups.id,
       branchId: memberFollowups.branchId,
       contextKind: memberFollowups.contextKind,
+      memberId: memberFollowups.memberId,
+      // Selected for the assignee check below. Until the tier existed nobody
+      // but branch leadership could reach this function at all.
+      recordedById: memberFollowups.recordedById,
       welfareConcern: memberFollowups.welfareConcern,
       safeguardingConcern: memberFollowups.safeguardingConcern,
     })
@@ -163,7 +225,15 @@ export async function updateBranchFollowup(
   }
 
   // The record's own branch, not the caller's. Same rule as creating one.
-  enforceBranchWrite(auth, existing.branchId);
+  const tier = await resolveBranchTier(db, auth, existing.branchId, existing.memberId);
+
+  // An assignee corrects their own record and nobody else's. A follow-up is
+  // never deletable and editing is the only fix, so letting an assignee edit
+  // the pastor's notes would hand them the only mutation path there is over
+  // somebody else's account of a conversation.
+  if (tier === 'assignee' && existing.recordedById !== auth.memberId) {
+    throw new ForbiddenError('You can only edit follow-ups you recorded');
+  }
 
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   if (input.assignedToId !== undefined) patch.assignedToId = input.assignedToId;

@@ -56,8 +56,16 @@ import {
   MemberPickSheet,
 } from '@/components/followup-create-sheet';
 import { formatShortDate } from '@kairos/core';
+import { FollowupAssignments } from '@/components/followup-assignments';
 
-type Tab = 'overdue' | 'all';
+/**
+ * `assignments` is who follows up whom, not a third list of follow-ups.
+ *
+ * It is a tab rather than a separate screen because dividing the list up and
+ * working through it are the same job on the same people, and a lead who has
+ * to go and find another screen will not do it.
+ */
+type Tab = 'overdue' | 'all' | 'assignments';
 
 export default function DepartmentFollowups() {
   const styles = useThemedStyles(makeStyles);
@@ -145,7 +153,7 @@ export default function DepartmentFollowups() {
       </View>
 
       <View style={styles.tabs}>
-        {(['overdue', 'all'] as Tab[]).map((t) => {
+        {(['overdue', 'all', 'assignments'] as Tab[]).map((t) => {
           const active = t === tab;
           return (
             <Pressable
@@ -154,7 +162,11 @@ export default function DepartmentFollowups() {
               style={[styles.tab, active && styles.tabActive]}
             >
               <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
-                {t === 'overdue' ? 'Overdue' : 'All follow-ups'}
+                {t === 'overdue'
+                  ? 'Overdue'
+                  : t === 'all'
+                    ? 'All follow-ups'
+                    : 'Assignments'}
               </Text>
             </Pressable>
           );
@@ -177,7 +189,13 @@ export default function DepartmentFollowups() {
           </Text>
         ) : null}
 
-        {tab === 'overdue' ? (
+        {tab === 'assignments' ? (
+          <FollowupAssignments
+            context={{ kind: 'department', departmentId: branchDeptId }}
+            pickerBranchId={dept.data?.branchId}
+            enabled={tab === 'assignments'}
+          />
+        ) : tab === 'overdue' ? (
           overdue.isLoading ? (
             <ActivityIndicator color={c.primary} style={{ marginTop: spacing.xxl }} />
           ) : (overdue.data ?? []).length === 0 ? (

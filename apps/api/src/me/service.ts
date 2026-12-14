@@ -19,6 +19,7 @@ import {
   fellowshipJoinRequests,
   departmentJoinRequests,
   memberFollowups,
+  memberFollowupAssignments,
   mentorFollowups,
   souls,
   memberGuardians,
@@ -928,6 +929,86 @@ export async function listMyFollowups(
         ? new Date(r.lastContactedAt).toISOString()
         : null,
     });
+  }
+
+  // 5) People assigned to me. Unlike every kind above, these are produced by
+  // the ASSIGNMENT rather than by a follow-up row, so somebody who has never
+  // been contacted still appears — which is the point, because the queue
+  // exists so that people in no group do not go missing.
+  //
+  // Personal scope, like the souls above: this is the caller's own workload,
+  // never the branch's. The contact details come with it because an active
+  // assignment widens the directory for that one person (ruled 09/12/2026);
+  // everybody else in the branch still shows name, photo and branch.
+  const assignmentRows = await db
+    .select({
+      id: memberFollowupAssignments.id,
+      memberId: memberFollowupAssignments.memberId,
+      firstName: members.firstName,
+      lastName: members.lastName,
+      photoUrl: members.photoUrl,
+      phone: members.phone,
+      email: members.email,
+      contextKind: memberFollowupAssignments.contextKind,
+      fellowshipName: fellowships.fellowshipName,
+      departmentName: departments.departmentName,
+      assignedAt: memberFollowupAssignments.assignedAt,
+    })
+    .from(memberFollowupAssignments)
+    .innerJoin(members, eq(memberFollowupAssignments.memberId, members.id))
+    .leftJoin(fellowships, eq(memberFollowupAssignments.fellowshipId, fellowships.id))
+    .leftJoin(
+      branchDepartments,
+      eq(memberFollowupAssignments.departmentId, branchDepartments.id),
+    )
+    .leftJoin(departments, eq(branchDepartments.departmentId, departments.id))
+    .where(
+      and(
+        eq(memberFollowupAssignments.assignedToId, auth.memberId),
+        eq(memberFollowupAssignments.isActive, true),
+        eq(members.isActive, true),
+      ),
+    )
+    .orderBy(desc(memberFollowupAssignments.assignedAt));
+
+  if (assignmentRows.length > 0) {
+    // One grouped query rather than a per-row lookup: an assignee with twenty
+    // people would otherwise cost twenty round trips on a Worker.
+    const lastContact = await db
+      .select({
+        memberId: memberFollowups.memberId,
+        // String at runtime, not a Date — see the mentor aggregate above.
+        lastContactedAt: sql<Date | string | null>`max(${memberFollowups.contactedAt})`,
+      })
+      .from(memberFollowups)
+      .where(
+        inArray(
+          memberFollowups.memberId,
+          assignmentRows.map((r) => r.memberId),
+        ),
+      )
+      .groupBy(memberFollowups.memberId);
+    const lastByMember = new Map(lastContact.map((r) => [r.memberId, r.lastContactedAt]));
+
+    for (const r of assignmentRows) {
+      const last = lastByMember.get(r.memberId) ?? null;
+      items.push({
+        kind: 'assigned_member',
+        id: r.id,
+        memberId: r.memberId,
+        subjectName: `${r.firstName} ${r.lastName}`,
+        photoUrl: r.photoUrl,
+        phone: r.phone,
+        email: r.email,
+        contextKind: r.contextKind as 'branch' | 'fellowship' | 'department',
+        contextName: r.fellowshipName ?? r.departmentName ?? null,
+        assignedAt: r.assignedAt.toISOString(),
+        // Coerced through `new Date` because the aggregate is a string at
+        // runtime. Calling .toISOString() on it directly is what 500'd this
+        // route once already.
+        lastContactedAt: last ? new Date(last).toISOString() : null,
+      });
+    }
   }
 
   return items;

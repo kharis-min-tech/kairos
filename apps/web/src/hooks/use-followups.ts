@@ -9,6 +9,12 @@ import type {
 } from '@kairos/types';
 import { api } from '@/lib/api';
 
+/**
+ * `enabled` on all three: the queues need `branch:write` and the Follow-ups
+ * page is now reachable by a member who has none, because an assignee's own
+ * list lives there. Firing them anyway would put three 403s in the console on
+ * every visit by an ordinary member.
+ */
 export interface FollowupQueueParams {
   branchId?: string;
   limit?: number;
@@ -19,26 +25,29 @@ export interface FollowupQueueParams {
  * Deliberately separate from the drift queue below: same record type, very
  * different urgency.
  */
-export function useFirstTimerQueue(params?: FollowupQueueParams) {
+export function useFirstTimerQueue(params?: FollowupQueueParams, enabled = true) {
   return useQuery<FollowupQueueRow[]>({
     queryKey: ['followups', 'queue', 'first-timers', params],
     queryFn: async () => (await api.followups.firstTimerQueue(params)).data ?? [],
+    enabled,
   });
 }
 
 /** Members in no fellowship and no department — a retention motion. */
-export function useNoGroupQueue(params?: FollowupQueueParams) {
+export function useNoGroupQueue(params?: FollowupQueueParams, enabled = true) {
   return useQuery<FollowupQueueRow[]>({
     queryKey: ['followups', 'queue', 'no-group', params],
     queryFn: async () => (await api.followups.noGroupQueue(params)).data ?? [],
+    enabled,
   });
 }
 
 /** Follow-ups whose next contact date has come due, across every context. */
-export function useDueFollowups(params?: FollowupQueueParams) {
+export function useDueFollowups(params?: FollowupQueueParams, enabled = true) {
   return useQuery<DueFollowupRow[]>({
     queryKey: ['followups', 'due', params],
     queryFn: async () => (await api.followups.due(params)).data ?? [],
+    enabled,
   });
 }
 

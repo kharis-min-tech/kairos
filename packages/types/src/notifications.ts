@@ -151,6 +151,14 @@ export const NotificationEventType = {
   WorkflowMembershipCohortAdmitted: 'workflow.membership_cohort_admitted',
   WorkflowMembershipCohortGraduated: 'workflow.membership_cohort_graduated',
   WorkflowMembershipInterestEnded: 'workflow.membership_interest_ended',
+  /**
+   * Somebody you were following up has moved on: they joined a group, or they
+   * left the one the assignment was made in. Workflow rather than Lifecycle
+   * because it is a change to the recipient's own list of work, which is what
+   * the workflow category is: the digest default is right, and the recipient
+   * may switch it off, because an ended assignment is not urgent.
+   */
+  WorkflowFollowupAssignmentEnded: 'workflow.followup_assignment_ended',
   // ── Lifecycle ──
   LifecycleVisitorPromoted: 'lifecycle.visitor_promoted',
   LifecycleChildAgedOut: 'lifecycle.child_aged_out',

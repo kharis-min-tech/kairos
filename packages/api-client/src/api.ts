@@ -120,6 +120,10 @@ import type {
   MeFollowupItem,
   FollowupQueueRow,
   DueFollowupRow,
+  AssignFollowupRequest,
+  FollowupAssignment,
+  FollowupAssignmentQueueParams,
+  FollowupAssignmentQueueRow,
   MeHomeResponse,
   MeLeadershipResponse,
   ListNotificationPreferencesResponse,
@@ -1191,6 +1195,42 @@ export function createApiClient(
         return client.get<ApiResponse<DueFollowupRow[]>>(
           `/api/followups/due${query ? `?${query}` : ''}`,
         );
+      },
+
+      /**
+       * Who follows up whom.
+       *
+       * The assigner's queue, and the two writes that grant and withdraw the
+       * right to follow somebody up. Shared by all three contexts: the context
+       * travels in the request rather than in the path, because an assignment
+       * made in one relationship must not grant reach in another.
+       */
+      assignments: {
+        /**
+         * Everybody the context is responsible for, each with who holds them.
+         * The rows nobody holds carry `isUnassigned` — that is what the screen
+         * is for.
+         */
+        queue: (params: FollowupAssignmentQueueParams) => {
+          const query = new URLSearchParams(
+            Object.entries(params).filter(([, v]) => v !== undefined) as [string, string][],
+          ).toString();
+          return client.get<ApiResponse<FollowupAssignmentQueueRow[]>>(
+            `/api/followups/assignments?${query}`,
+          );
+        },
+        assign: (data: AssignFollowupRequest) =>
+          client.post<ApiResponse<FollowupAssignment>>('/api/followups/assignments', data),
+        /**
+         * End an assignment. `end`, not `remove`: nothing is destroyed, the row
+         * stays with its `endedReason` so a handoff can be told from a
+         * deliberate unassignment afterwards.
+         */
+        end: (assignmentId: string) =>
+          client.post<ApiResponse<FollowupAssignment>>(
+            `/api/followups/assignments/${encodeURIComponent(assignmentId)}/end`,
+            {},
+          ),
       },
     },
 

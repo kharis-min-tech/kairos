@@ -51,3 +51,6 @@ promo-video/
 
 # Persona screenshot output (scripts/persona-shots.sh)
 scripts/.out/
+
+# Impeccable design-hook state, written into the repo root by the hook itself.
+.impeccable/

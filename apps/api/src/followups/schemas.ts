@@ -75,3 +75,63 @@ export const followupQueueQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type FollowupQueueQuery = z.infer<typeof followupQueueQuerySchema>;
+
+/**
+ * Who follows up whom.
+ *
+ * The context is explicit rather than inferred from the route, because an
+ * assignment made in one relationship must not grant reach in another: the
+ * fellowship leader checking on somebody pastorally and the department lead
+ * checking on their serving are two different jobs over the same person. The
+ * refinement below is the Zod half of the table's CHECK.
+ */
+const assignmentContextShape = {
+  contextKind: z.enum(['branch', 'fellowship', 'department']),
+  fellowshipId: z.string().uuid().optional().nullable(),
+  departmentId: z.string().uuid().optional().nullable(),
+  /** Branch context only. Absent means the caller's own branch. */
+  branchId: z.string().uuid().optional().nullable(),
+};
+
+function contextIsConsistent(v: {
+  contextKind: 'branch' | 'fellowship' | 'department';
+  fellowshipId?: string | null;
+  departmentId?: string | null;
+}) {
+  if (v.contextKind === 'fellowship') return !!v.fellowshipId && !v.departmentId;
+  if (v.contextKind === 'department') return !!v.departmentId && !v.fellowshipId;
+  return !v.fellowshipId && !v.departmentId;
+}
+const CONTEXT_MESSAGE =
+  'contextKind must match exactly one of fellowshipId or departmentId, and neither for a branch context';
+
+export const assignFollowupSchema = z
+  .object({
+    ...assignmentContextShape,
+    /** The subject: who is being followed up. */
+    memberId: z.string().uuid(),
+    /** The follower-upper. Their assignment is what lets them log and read. */
+    assignedToId: z.string().uuid(),
+    notes: z.string().max(1000).optional().nullable(),
+  })
+  .refine(contextIsConsistent, { message: CONTEXT_MESSAGE });
+export type AssignFollowupInput = z.infer<typeof assignFollowupSchema>;
+
+/**
+ * Ending an assignment, which is the only way one stops.
+ *
+ * There is no delete: who was responsible for whom is the same kind of record
+ * as a follow-up itself. `reason` defaults to `unassigned`, the deliberate
+ * act; the handoff reasons are written by the system when somebody joins or
+ * leaves a group, never sent by a client, which is why they are absent here.
+ */
+export const endAssignmentSchema = z.object({
+  reason: z.enum(['unassigned']).optional(),
+});
+export type EndAssignmentInput = z.infer<typeof endAssignmentSchema>;
+
+/** The assigner's queue for one context. */
+export const assignmentQueueQuerySchema = z
+  .object(assignmentContextShape)
+  .refine(contextIsConsistent, { message: CONTEXT_MESSAGE });
+export type AssignmentQueueQuery = z.infer<typeof assignmentQueueQuerySchema>;

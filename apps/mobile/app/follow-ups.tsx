@@ -24,6 +24,7 @@ import {
   UsersRound,
   Building2,
   Sparkles,
+  UserRoundCheck,
 } from 'lucide-react-native';
 import {
   EmptyState,
@@ -47,9 +48,11 @@ import type {
 } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
+import { FollowupAssignments } from '@/components/followup-assignments';
 
 type FilterKind =
   | 'all'
+  | 'assigned_member'
   | 'soul'
   | 'fellowship_followup'
   | 'department_followup'
@@ -63,10 +66,15 @@ const KIND_META: Record<
   fellowship_followup: { label: 'Fellowship', icon: UsersRound, variant: 'gold' },
   department_followup: { label: 'Department', icon: Building2, variant: 'info' },
   mentor_enrollment: { label: 'Mentee', icon: Sparkles, variant: 'success' },
+  // Produced by the ASSIGNMENT rather than by a follow-up row, so somebody
+  // nobody has rung yet still appears. That is the point: the queue exists so
+  // people do not go missing.
+  assigned_member: { label: 'Assigned', icon: UserRoundCheck, variant: 'primary' },
 };
 
 const FILTERS: { key: FilterKind; label: string }[] = [
   { key: 'all', label: 'All' },
+  { key: 'assigned_member', label: 'My people' },
   { key: 'soul', label: 'Souls' },
   { key: 'fellowship_followup', label: 'Fellowships' },
   { key: 'department_followup', label: 'Departments' },
@@ -90,7 +98,7 @@ function daysAgo(iso: string | null): number | null {
 // branch, which is a superset and needs a grant. Web has had the second one
 // since the queues shipped; mobile had the endpoint, the client method and no
 // caller.
-type Tab = 'todo' | 'activity' | 'first-timers' | 'no-group' | 'due';
+type Tab = 'todo' | 'activity' | 'first-timers' | 'no-group' | 'due' | 'assignments';
 
 /** Rows for the two branch queues. Same shape, different urgency. */
 function QueueList({
@@ -230,6 +238,7 @@ const CONTEXT_LABEL: Record<string, string> = {
 
 const TAB_LABEL: Record<Tab, string> = {
   todo: 'To do',
+  assignments: 'Assignments',
   'first-timers': 'First-timers',
   'no-group': 'No group',
   due: 'Branch due',
@@ -238,6 +247,7 @@ const TAB_LABEL: Record<Tab, string> = {
 
 const SUB_TITLE: Record<Tab, string> = {
   todo: 'Owe someone a call',
+  assignments: 'Who is following up whom',
   'first-timers': 'Needs a first visit',
   'no-group': 'In no fellowship or department',
   due: 'Owed across the branch',
@@ -246,6 +256,11 @@ const SUB_TITLE: Record<Tab, string> = {
 
 const SUB_META: Record<Tab, string> = {
   todo: 'Souls, meeting follow-ups, and new-believer mentees you look after.',
+  // The branch queue is the people in no group, which is exactly who the
+  // Follow-Up Team exists for. Assigning is the Follow-Up Team lead's and the
+  // branch Main Pastor's, so a branch admin who opens this tab is refused the
+  // write: handing one member's contact details to another is a pastoral act.
+  assignments: 'Share out the people who belong to no fellowship or department.',
   'first-timers': 'They came and nobody has been in touch yet. Short clock.',
   'no-group': 'Already part of the church, but drifting. Longer clock.',
   // Labelled "Branch due" rather than "Due" because "To do" sits beside it:
@@ -355,7 +370,12 @@ export default function FollowUps() {
         ? i.createdAt
         : i.kind === 'fellowship_followup' || i.kind === 'department_followup'
           ? i.nextFollowUpDate
-          : i.lastContactedAt,
+          : i.kind === 'assigned_member'
+            ? // Dated by when they were HANDED to you, not by the last contact.
+              // An assigned person often has no contact at all, which is
+              // exactly when you need to find them in the list.
+              i.assignedAt
+            : i.lastContactedAt,
     ),
   );
 
@@ -370,6 +390,10 @@ export default function FollowUps() {
       router.push(`/fellowships/${item.fellowshipId}/followups` as never);
     } else if (item.kind === 'department_followup') {
       router.push(`/departments/${item.branchDeptId}/followups` as never);
+    } else if (item.kind === 'assigned_member') {
+      // The member's own page: that is where the log-follow-up control lives
+      // (ruled 09/12/2026), and where an assignee can see the number to ring.
+      router.push(`/members/${item.memberId}` as never);
     } else {
       // NB mentor followup — land on the enrollment detail (mentee context +
       // journey progress) rather than the member profile. Recording a followup
@@ -395,7 +419,7 @@ export default function FollowUps() {
         contentContainerStyle={styles.tabsRow}
       >
         {((canSeeQueues
-          ? ['todo', 'first-timers', 'no-group', 'due', 'activity']
+          ? ['todo', 'first-timers', 'no-group', 'due', 'assignments', 'activity']
           : ['todo', 'activity']) as Tab[]).map((t) => {
           const active = t === tab;
           return (
@@ -417,7 +441,11 @@ export default function FollowUps() {
         <Text style={styles.subMeta}>{SUB_META[tab]}</Text>
       </View>
 
-      {tab === 'first-timers' || tab === 'no-group' ? (
+      {tab === 'assignments' ? (
+        <ScrollView contentContainerStyle={styles.listContent}>
+          <FollowupAssignments context={{ kind: 'branch' }} enabled={tab === 'assignments'} />
+        </ScrollView>
+      ) : tab === 'first-timers' || tab === 'no-group' ? (
         <>
         <View style={styles.filterWrap}>
           <DateFilterCalendar
@@ -636,15 +664,25 @@ function FollowupRow({
         ? item.fellowshipName
         : item.kind === 'department_followup'
           ? item.departmentName
-          : 'New Believer';
+          : item.kind === 'assigned_member'
+            ? // The telephone number first: an assignee's whole job is to ring
+              // them, and the assignment is what makes the number visible to
+              // them at all. Everybody else in the branch sees name, photo and
+              // branch.
+              (item.phone ?? item.email ?? item.contextName ?? 'Pastoral')
+            : 'New Believer';
   const tailLabel =
     item.kind === 'soul'
       ? `captured ${formatShortDate(item.createdAt)}`
       : item.kind === 'fellowship_followup' || item.kind === 'department_followup'
         ? `due ${formatShortDate(item.nextFollowUpDate)}`
-        : item.lastContactedAt
-          ? `last note ${daysAgo(item.lastContactedAt)}d ago`
-          : 'no notes yet';
+        : item.kind === 'assigned_member'
+          ? item.lastContactedAt
+            ? `last contacted ${formatShortDate(item.lastContactedAt)}`
+            : 'never contacted'
+          : item.lastContactedAt
+            ? `last note ${daysAgo(item.lastContactedAt)}d ago`
+            : 'no notes yet';
 
   return (
     <Pressable onPress={onPress} style={styles.row}>

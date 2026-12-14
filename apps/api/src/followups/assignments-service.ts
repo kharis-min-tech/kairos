@@ -1,0 +1,438 @@
+import { and, eq, inArray, isNull, desc, notExists, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import type { Database } from '@kairos/database';
+import {
+  memberFollowupAssignments,
+  fellowships,
+  fellowshipMembers,
+  branchDepartments,
+  departments,
+  departmentMembers,
+  members,
+} from '@kairos/database';
+import type { AuthContext } from '@kairos/types';
+import { FunctionalRole } from '@kairos/types';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@kairos/utils';
+import type { FollowupContext } from '../lib/followup-tier';
+import type {
+  AssignFollowupInput,
+  EndAssignmentInput,
+  AssignmentQueueQuery,
+} from './schemas';
+
+/**
+ * Who follows up whom, and who gets to decide.
+ *
+ * ## The two questions this file answers, which are not the same question
+ *
+ * `lib/followup-tier.ts` answers "may I act on this person", asked on every
+ * follow-up read and write. This file answers "may I hand this person to
+ * somebody", asked only here. They resolve differently on purpose:
+ *
+ * | | tier 'lead' | may assign |
+ * |---|---|---|
+ * | the group's lead or deputy | yes | yes |
+ * | the branch's Main Pastor | yes | yes |
+ * | a Branch Data Admin | **yes** | **no** |
+ *
+ * The ruling (09/12/2026) names the lead, the deputy and the Main Pastor as
+ * the assigners, and says explicitly: no branch admin. A Data Admin is an ops
+ * role, and handing one member's contact details to another member is a
+ * pastoral act, not an administrative one. So `mayAssign` below is NOT
+ * `isFellowshipLead`, and must not be refactored into it.
+ */
+
+/** The Follow-Up Team is seeded in every branch and is the branch queue's owner. */
+const FOLLOW_UP_TEAM = 'Follow-Up Team';
+
+/** Whoever currently holds the Main Pastor row for this branch. */
+function isBranchMainPastor(auth: AuthContext, branchId: string): boolean {
+  return (auth.grants ?? []).some(
+    (g) =>
+      g.role === FunctionalRole.BranchPastor &&
+      g.scope.kind === 'branch' &&
+      g.scope.id === branchId,
+  );
+}
+
+/**
+ * The context an assignment is being made in, resolved from the request and
+ * proved to exist.
+ *
+ * Returns the branch from the CONTAINER, never from the caller: a fellowship's
+ * branch is a property of the fellowship, and taking `auth.branchId` here would
+ * let an admin acting across branches file the assignment in the wrong one.
+ */
+async function resolveContext(
+  db: Database,
+  input: { contextKind: 'branch' | 'fellowship' | 'department'; fellowshipId?: string | null; departmentId?: string | null; branchId?: string | null },
+  auth: AuthContext,
+): Promise<{ ctx: FollowupContext; label: string }> {
+  if (input.contextKind === 'fellowship') {
+    const [row] = await db
+      .select({
+        id: fellowships.id,
+        branchId: fellowships.branchId,
+        leaderId: fellowships.leaderId,
+        coLeaderId: fellowships.coLeaderId,
+      })
+      .from(fellowships)
+      .where(and(eq(fellowships.id, input.fellowshipId!), eq(fellowships.isActive, true)))
+      .limit(1);
+    if (!row) throw new NotFoundError('Fellowship not found');
+    if (
+      !(row.leaderId === auth.memberId || row.coLeaderId === auth.memberId) &&
+      !isBranchMainPastor(auth, row.branchId) &&
+      auth.systemRole !== 'admin'
+    ) {
+      throw new ForbiddenError(
+        'Only the fellowship leader, the co-leader or the branch Main Pastor can assign follow-ups here',
+      );
+    }
+    return {
+      ctx: { kind: 'fellowship', branchId: row.branchId, fellowshipId: row.id },
+      label: 'fellowship',
+    };
+  }
+
+  if (input.contextKind === 'department') {
+    const [row] = await db
+      .select({
+        id: branchDepartments.id,
+        branchId: branchDepartments.branchId,
+        leadMemberId: branchDepartments.leadMemberId,
+        deputyMemberId: branchDepartments.deputyMemberId,
+      })
+      .from(branchDepartments)
+      .where(and(eq(branchDepartments.id, input.departmentId!), eq(branchDepartments.isActive, true)))
+      .limit(1);
+    if (!row) throw new NotFoundError('Department not found');
+    if (
+      !(row.leadMemberId === auth.memberId || row.deputyMemberId === auth.memberId) &&
+      !isBranchMainPastor(auth, row.branchId) &&
+      auth.systemRole !== 'admin'
+    ) {
+      throw new ForbiddenError(
+        'Only the department lead, the deputy or the branch Main Pastor can assign follow-ups here',
+      );
+    }
+    return {
+      ctx: { kind: 'department', branchId: row.branchId, departmentId: row.id },
+      label: 'department',
+    };
+  }
+
+  // Branch context: the queue of people in no fellowship and no department.
+  // Its owner is the branch's Follow-Up Team, whose whole purpose is that
+  // these people do not go missing, plus the Main Pastor, who carries
+  // pastoral responsibility for exactly that set (confirmed 10/12/2026).
+  const branchId = input.branchId ?? auth.branchId;
+  if (auth.systemRole === 'admin' || isBranchMainPastor(auth, branchId)) {
+    return { ctx: { kind: 'branch', branchId }, label: 'branch' };
+  }
+
+  const [team] = await db
+    .select({
+      leadMemberId: branchDepartments.leadMemberId,
+      deputyMemberId: branchDepartments.deputyMemberId,
+    })
+    .from(branchDepartments)
+    .innerJoin(departments, eq(branchDepartments.departmentId, departments.id))
+    .where(
+      and(
+        eq(branchDepartments.branchId, branchId),
+        eq(departments.departmentName, FOLLOW_UP_TEAM),
+        eq(branchDepartments.isActive, true),
+      ),
+    )
+    .limit(1);
+
+  if (!team || !(team.leadMemberId === auth.memberId || team.deputyMemberId === auth.memberId)) {
+    throw new ForbiddenError(
+      'Only the Follow-Up Team lead or the branch Main Pastor can assign follow-ups on the branch queue',
+    );
+  }
+  return { ctx: { kind: 'branch', branchId }, label: 'branch' };
+}
+
+/** The container conditions, as a list, for a stored-row lookup. */
+function contextMatch(ctx: FollowupContext) {
+  const conditions = [
+    eq(memberFollowupAssignments.branchId, ctx.branchId),
+    eq(memberFollowupAssignments.contextKind, ctx.kind),
+  ];
+  if (ctx.kind === 'fellowship') {
+    conditions.push(eq(memberFollowupAssignments.fellowshipId, ctx.fellowshipId!));
+  } else if (ctx.kind === 'department') {
+    conditions.push(eq(memberFollowupAssignments.departmentId, ctx.departmentId!));
+  } else {
+    conditions.push(isNull(memberFollowupAssignments.fellowshipId));
+    conditions.push(isNull(memberFollowupAssignments.departmentId));
+  }
+  return conditions;
+}
+
+export async function assignFollowup(
+  db: Database,
+  auth: AuthContext,
+  input: AssignFollowupInput,
+) {
+  const { ctx } = await resolveContext(db, input, auth);
+
+  if (input.memberId === input.assignedToId) {
+    throw new ValidationError('A member cannot be assigned to follow themselves up');
+  }
+
+  // Both people must exist and be active. The subject because an assignment
+  // over a deactivated member grants reach to a record nobody should be
+  // working; the assignee because this row is what will let them read another
+  // member's contact details.
+  const rows = await db
+    .select({ id: members.id, homeBranchId: members.homeBranchId })
+    .from(members)
+    .where(and(inArray(members.id, [input.memberId, input.assignedToId]), eq(members.isActive, true)));
+  const subject = rows.find((r) => r.id === input.memberId);
+  const assignee = rows.find((r) => r.id === input.assignedToId);
+  if (!subject) throw new NotFoundError('Member not found');
+  if (!assignee) throw new NotFoundError('Assignee not found');
+
+  const [existing] = await db
+    .select({ id: memberFollowupAssignments.id })
+    .from(memberFollowupAssignments)
+    .where(
+      and(
+        ...contextMatch(ctx),
+        eq(memberFollowupAssignments.memberId, input.memberId),
+        eq(memberFollowupAssignments.assignedToId, input.assignedToId),
+        eq(memberFollowupAssignments.isActive, true),
+      ),
+    )
+    .limit(1);
+  // Caught here as well as by the partial unique index, so a double-tap in the
+  // UI reads as "already assigned" rather than a 500.
+  if (existing) throw new ConflictError('That member is already assigned to this person');
+
+  const [created] = await db
+    .insert(memberFollowupAssignments)
+    .values({
+      branchId: ctx.branchId,
+      contextKind: ctx.kind,
+      fellowshipId: ctx.fellowshipId ?? null,
+      departmentId: ctx.departmentId ?? null,
+      memberId: input.memberId,
+      assignedToId: input.assignedToId,
+      assignedById: auth.memberId,
+      notes: input.notes ?? null,
+    })
+    .returning();
+
+  return created!;
+}
+
+/**
+ * End an assignment. Never a delete: who was responsible for whom is the same
+ * kind of record as a follow-up itself, and `endedReason` is what tells an
+ * unassignment apart from a handoff afterwards.
+ */
+export async function endAssignment(
+  db: Database,
+  auth: AuthContext,
+  assignmentId: string,
+  input: EndAssignmentInput,
+) {
+  const [row] = await db
+    .select({
+      id: memberFollowupAssignments.id,
+      branchId: memberFollowupAssignments.branchId,
+      contextKind: memberFollowupAssignments.contextKind,
+      fellowshipId: memberFollowupAssignments.fellowshipId,
+      departmentId: memberFollowupAssignments.departmentId,
+      isActive: memberFollowupAssignments.isActive,
+    })
+    .from(memberFollowupAssignments)
+    .where(eq(memberFollowupAssignments.id, assignmentId))
+    .limit(1);
+  if (!row) throw new NotFoundError('Assignment not found');
+
+  // Authority comes from the STORED context, not from anything the caller
+  // sent: whoever may assign in a context may also end an assignment there.
+  await resolveContext(
+    db,
+    {
+      contextKind: row.contextKind as 'branch' | 'fellowship' | 'department',
+      fellowshipId: row.fellowshipId,
+      departmentId: row.departmentId,
+      branchId: row.branchId,
+    },
+    auth,
+  );
+
+  if (!row.isActive) throw new ConflictError('That assignment has already ended');
+
+  const [updated] = await db
+    .update(memberFollowupAssignments)
+    .set({
+      isActive: false,
+      endedAt: new Date(),
+      endedReason: input.reason ?? 'unassigned',
+      endedById: auth.memberId,
+      updatedAt: new Date(),
+    })
+    .where(eq(memberFollowupAssignments.id, assignmentId))
+    .returning();
+
+  return updated!;
+}
+
+/**
+ * The assigner's queue: everybody in the context, each with who holds them.
+ *
+ * The unassigned rows are the point. A lead looking at 50 ushers needs to see
+ * the 20 nobody holds, which is why this lists the ROSTER and left-joins the
+ * assignments rather than listing the assignments.
+ */
+export async function listContextAssignments(
+  db: Database,
+  auth: AuthContext,
+  query: AssignmentQueueQuery,
+) {
+  const { ctx } = await resolveContext(db, query, auth);
+
+  const roster = await loadRoster(db, ctx);
+  if (roster.length === 0) return [];
+
+  const assignee = alias(members, 'assignee');
+  const assignments = await db
+    .select({
+      id: memberFollowupAssignments.id,
+      memberId: memberFollowupAssignments.memberId,
+      assignedToId: memberFollowupAssignments.assignedToId,
+      assignedToFirstName: assignee.firstName,
+      assignedToLastName: assignee.lastName,
+      assignedAt: memberFollowupAssignments.assignedAt,
+      notes: memberFollowupAssignments.notes,
+    })
+    .from(memberFollowupAssignments)
+    .leftJoin(assignee, eq(memberFollowupAssignments.assignedToId, assignee.id))
+    .where(
+      and(
+        ...contextMatch(ctx),
+        eq(memberFollowupAssignments.isActive, true),
+        inArray(memberFollowupAssignments.memberId, roster.map((r) => r.memberId)),
+      ),
+    )
+    .orderBy(desc(memberFollowupAssignments.assignedAt));
+
+  const byMember = new Map<string, typeof assignments>();
+  for (const a of assignments) {
+    const list = byMember.get(a.memberId) ?? [];
+    list.push(a);
+    byMember.set(a.memberId, list);
+  }
+
+  return roster.map((member) => {
+    const held = byMember.get(member.memberId) ?? [];
+    return {
+      ...member,
+      assignments: held,
+      // Named rather than left to the client to derive from an empty array,
+      // because "nobody holds this person" is the thing the screen exists to
+      // show and a filter on it must mean the same on web and on mobile.
+      isUnassigned: held.length === 0,
+    };
+  });
+}
+
+/** The people a context is responsible for. */
+async function loadRoster(db: Database, ctx: FollowupContext) {
+  if (ctx.kind === 'fellowship') {
+    return db
+      .select({
+        memberId: fellowshipMembers.memberId,
+        firstName: members.firstName,
+        lastName: members.lastName,
+        photoUrl: members.photoUrl,
+      })
+      .from(fellowshipMembers)
+      .innerJoin(members, eq(fellowshipMembers.memberId, members.id))
+      .where(
+        and(
+          eq(fellowshipMembers.fellowshipId, ctx.fellowshipId!),
+          eq(fellowshipMembers.isActive, true),
+          eq(members.isActive, true),
+        ),
+      );
+  }
+
+  if (ctx.kind === 'department') {
+    return db
+      .select({
+        memberId: departmentMembers.memberId,
+        firstName: members.firstName,
+        lastName: members.lastName,
+        photoUrl: members.photoUrl,
+      })
+      .from(departmentMembers)
+      .innerJoin(members, eq(departmentMembers.memberId, members.id))
+      .where(
+        and(
+          eq(departmentMembers.branchDepartmentId, ctx.departmentId!),
+          eq(departmentMembers.isActive, true),
+          eq(members.isActive, true),
+        ),
+      );
+  }
+
+  // The branch queue is the people in NO group, which is the set the Follow-Up
+  // Team exists for. `listMembersWithoutGroup` in service.ts answers the same
+  // question for the unassigned-contact queue; this one is deliberately the
+  // same shape so a row can carry both answers.
+  return listUngroupedMembers(db, ctx.branchId);
+}
+
+/**
+ * Active members of a branch in no fellowship and no department.
+ *
+ * Deliberately the same predicate as `listMembersWithoutGroup` in service.ts,
+ * children excluded for the same reason: a child is followed up through their
+ * guardian, never directly.
+ */
+async function listUngroupedMembers(db: Database, branchId: string) {
+  return db
+    .select({
+      memberId: members.id,
+      firstName: members.firstName,
+      lastName: members.lastName,
+      photoUrl: members.photoUrl,
+    })
+    .from(members)
+    .where(
+      and(
+        eq(members.homeBranchId, branchId),
+        eq(members.isActive, true),
+        sql`${members.memberType} <> 'child'`,
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(fellowshipMembers)
+            .where(
+              and(
+                eq(fellowshipMembers.memberId, members.id),
+                eq(fellowshipMembers.isActive, true),
+              ),
+            ),
+        ),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(departmentMembers)
+            .where(
+              and(
+                eq(departmentMembers.memberId, members.id),
+                eq(departmentMembers.isActive, true),
+              ),
+            ),
+        ),
+      ),
+    );
+}
