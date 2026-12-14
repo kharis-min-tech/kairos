@@ -126,8 +126,9 @@ Said plainly, because a document that implies otherwise is worse than useless:
 
 **"The npm audit gate is green" needs one qualification, because on its own the
 sentence is misleading.** The gate is green *against a baseline*, and that
-baseline — `.github/npm-audit-baseline.json`, generated 12 November 2026 — holds
-**98 accepted advisories, of which 6 are critical**. It exists so CI can fire
+baseline — `.github/npm-audit-baseline.json`, regenerated 14 December 2026 —
+holds **125 accepted advisories, of which 6 are critical**. It exists so CI can
+fire
 on a *new* advisory rather than on the standing backlog of a monorepo this size,
 which is the right design. But a register that records "Next.js: Unauthenticated
 Remote Code Execution, accepted" with no rationale beside it is a finding in its
@@ -145,6 +146,77 @@ advisory being wrong.** (Six advisories across five rows below: the two
 | `GHSA-p293-qw3h-jr36` | `next` | **Windows-hosted servers only.** The API runs on Cloudflare Workers and the web app on Cloudflare Pages; there is no Windows host anywhere in the stack. |
 | `GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr` | `tinypool` | Reached only via `vitest` — the test runner. It is a dev dependency and appears in no deployed bundle. Exploiting it requires already being able to run the test suite, which means already having the repository. |
 | `GHSA-pqg4-j6r4-53mv` | `shell-quote` | Reached via `drizzle-kit → gel` (a local CLI) and `react-native → react-devtools-core` (dev only). Neither ships. |
+
+### The tar batch, and why it is recorded rather than fixed — 14 December 2026
+
+Three high advisories entered against `tar` and turned the gate red:
+`GHSA-9239-v992-p74f` (denial of service via unbounded memory allocation
+bypassing `maxDecompressionRatio`), `GHSA-5qxq-cgm8-6j7r` (deep symlink
+linkpath reaching a quadratic `getDirs` in the async extract path) and
+`GHSA-343g-5v7x-x325` (uncapped linkpath driving the same quadratic path
+reservation). All three are uncatchable heap-exhaustion DoS, and all three are
+patched in **`tar@8.0.0`**.
+
+Like the node-forge batch below, they entered against a lockfile nobody had
+touched, which is the weekly schedule doing its job.
+
+**Unlike node-forge, there is no upstream fix to take.** The route that worked
+there was bumping `eas-cli`, because a newer `eas-cli` pinned a patched
+`node-forge`. That does not work here, and the check is worth recording so the
+next person does not repeat it:
+
+| Package | Declares | Accepts `tar@8`? |
+|---|---|---|
+| `eas-cli@27.7.2` (installed) | `tar` exactly `7.5.22` | No |
+| `eas-cli@28.3.1` (latest) | `tar` exactly `7.5.22` | No |
+| `@expo/cli@54.0.26` | `tar` `^7.5.2` | No |
+
+So the newest published `eas-cli` is still on the vulnerable line. The only
+route to `tar@8` is an `overrides` entry, and two things argue against one:
+
+1. **`tar@8` raises the engine floor from Node 18 to Node 22** and vendors its
+   five dependencies. It is a real major, and it would be forced on two build
+   tools that pin `tar@7` and have not tested against it. The failure mode is a
+   broken `eas build` or `expo start`, neither of which CI can see — the same
+   blind spot recorded under the node-forge bump below.
+2. **An override on an `eas-cli`-pinned transitive does not take effect without
+   a full lockfile regeneration**, which is already written down below and was
+   confirmed again here: adding `"tar": "^8.1.8"` to `overrides` and running
+   `npm install --package-lock-only` left `tar@7.5.22` resolved and did not even
+   record the override in the lockfile.
+
+**Why accepting it is defensible, and the reasoning does not need the advisory
+to be wrong.** `tar` is reached only through `eas-cli` and `@expo/cli`. Neither
+appears in any deployed artifact: not the Worker, not the Pages app, not the
+shipped React Native binary. The archives either tool extracts are ones a
+developer asked Expo's own servers for, on a developer machine or a CI runner.
+There is no path in this deployment where an attacker chooses the tarball we
+extract, which is what all three advisories require.
+
+**What would change that:** any use of `tar` to extract something a user
+uploaded. Nothing does today, and if anything ever does, this entry stops being
+accepted debt and becomes a blocker. Re-check `eas-cli` for a `tar@8` pin at the
+next dependency sweep.
+
+### `npm audit fix` cannot run in this repo — 14 December 2026
+
+Worth knowing before anyone reaches for it. `npm audit fix` aborts on a
+pre-existing peer conflict rather than fixing anything:
+
+```
+peer react@"^16.5.1 || ^17.0.0 || ^18.0.0" from lucide-react-native@0.469.0
+```
+
+`lucide-react-native@0.469.0` predates React 19 and declares a peer range that
+excludes it, while `apps/mobile` is on `react@19.1.0`. `npm ci` installs from
+the lockfile and never re-resolves peers, so CI and local installs are both
+fine; it is only the commands that re-resolve — `npm audit fix`, and
+`npm install <pkg>` — that hit it.
+
+`lucide-react-native@1.91.0` declares `react ^19.0.0` and would close both this
+and the moderate advisory against the installed version, but 0.x to 1.x on an
+icon library touches every mobile screen that renders an icon. **Not folded into
+an audit change**; it wants its own PR and a look at the screens.
 
 ### The node-forge batch, and what fixed it — 12 November 2026
 

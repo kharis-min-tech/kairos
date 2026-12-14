@@ -3,14 +3,14 @@
 //
 // Why this is not just `npm audit --audit-level=high`:
 //
-// A plain threshold gate cannot pass in this repo today. `npm audit` returns 93
-// advisories (5 critical), and the criticals are structural rather than
+// A plain threshold gate cannot pass in this repo today. `npm audit` returns 102
+// advisories (5 critical, 14/12/2026), and the criticals are structural rather than
 // negligent — `next` is on the newest 15.x while the advisory range runs through
 // 16.3, and `@cloudflare/next-on-pages` (which pins us to Next 15) is itself
 // flagged with no fix available. `--omit=dev` does not help either: in this
 // monorepo the Expo/EAS toolchain (sharp, node-forge, xcode, expo-router) sits
-// in `dependencies` of apps/mobile, so omitting dev drops the count to 47
-// without actually isolating code we deploy.
+// in `dependencies` of apps/mobile, so omitting dev drops the count to 65
+// (14/12/2026) without actually isolating code we deploy.
 //
 // A gate that is red on day one gets switched off in a week. So instead of
 // weakening the threshold until it passes, this gate holds the line at
