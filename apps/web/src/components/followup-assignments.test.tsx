@@ -25,10 +25,21 @@ vi.mock('@/hooks/use-followup-assignments', () => ({
 }));
 
 vi.mock('@/hooks/use-members', () => ({
-  useMembers: () => ({
-    data: { data: [] },
-    isLoading: false,
-  }),
+  useMembers: (...a: unknown[]) => mockMembers(...(a as [unknown, unknown])),
+}));
+
+/**
+ * The branch directory, reached only from the branch queue and only once
+ * something is typed. Samuel is in no group at all, which is the campaign case:
+ * on the branch queue anyone in the branch may be given work.
+ */
+const mockMembers = vi.fn((_params?: unknown, _enabled?: unknown) => ({
+  data: {
+    data: [
+      { id: 'dorcas-1', firstName: 'Dorcas', lastName: 'Mensah', photoUrl: null },
+    ],
+  },
+  isLoading: false,
 }));
 
 vi.mock('@/hooks/use-debounced', () => ({ useDebounced: (v: string) => v }));
@@ -255,5 +266,68 @@ describe('the assign dialog offers only eligible people', () => {
 
     expect(screen.queryByRole('button', { name: /Esther Boateng/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Samuel Adeyemi/i })).toBeInTheDocument();
+  });
+});
+
+/**
+ * The branch queue runs mass follow-up campaigns in which anyone may be
+ * assigned anyone for a few days (corrected 14/12/2026). So the branch dialog
+ * shows the Follow-Up Team first, being the answer week to week, and searches
+ * the whole branch the moment somebody types. The shortlist is a shortcut and
+ * never a gate.
+ */
+describe('the branch queue dialog', () => {
+  function renderBranch() {
+    return render(
+      <FollowupAssignmentsPanel
+        context={{ kind: 'branch', branchId: 'branch-1' }}
+        rosterNoun="members in no group"
+      />,
+    );
+  }
+
+  it('shows the Follow-Up Team before anything is typed, and searches nobody', () => {
+    setQueue([grace]);
+    renderBranch();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+
+    expect(screen.getByRole('button', { name: /Michael Owusu/i })).toBeInTheDocument();
+    // The directory is not touched until the assigner asks for it.
+    expect(mockMembers.mock.calls[0]?.[1]).toBeFalsy();
+  });
+
+  it('reaches anyone in the branch once something is typed', () => {
+    setQueue([grace]);
+    renderBranch();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+    fireEvent.change(screen.getByLabelText(/Follow-Up Team, or search anyone/i), {
+      target: { value: 'Dorcas' },
+    });
+
+    // Dorcas is in no group and not on the Follow-Up Team: she exists only in
+    // the branch directory. Before the correction the branch dialog could not
+    // reach her at all, which would have made a campaign impossible from the UI.
+    expect(screen.getByRole('button', { name: /Dorcas Mensah/i })).toBeInTheDocument();
+    expect(mockMembers.mock.calls.at(-1)![0]).toMatchObject({
+      search: 'Dorcas',
+      branchId: 'branch-1',
+    });
+  });
+
+  it('never searches the directory from inside a group', () => {
+    setQueue([michael]);
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+    fireEvent.change(screen.getByLabelText(/Choose another member/i), {
+      target: { value: 'Dorcas' },
+    });
+
+    // A group's eligible set IS its roster, so reaching the directory here
+    // would offer the choir member the server refuses.
+    expect(mockMembers.mock.calls.every((c) => !c[1])).toBe(true);
+    expect(screen.queryByRole('button', { name: /Dorcas Mensah/i })).not.toBeInTheDocument();
   });
 });

@@ -16,7 +16,10 @@ import { Search, UserPlus, X } from 'lucide-react';
 import type {
   FollowupAssignmentContextKind,
   FollowupAssignmentQueueRow,
+  FollowupAssignmentCandidate,
 } from '@kairos/types';
+import { useDebounced } from '@/hooks/use-debounced';
+import { useMembers } from '@/hooks/use-members';
 import { MemberAvatar } from '@/components/member-avatar';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import {
@@ -47,12 +50,17 @@ import {
  * two different jobs over the same person.
  */
 
-/** What the eligible list is, named for the context the reader is in. */
+/** What the list is, named for the context the reader is in. */
 function candidateNoun(context: AssignmentContext): string {
   if (context.kind === 'fellowship') return 'Choose another member of this fellowship';
   if (context.kind === 'department') return 'Choose another member of this department';
-  return "Choose a member of this branch's Follow-Up Team";
+  // The branch queue is the Follow-Up Team week to week and anyone in the
+  // branch during a campaign, so the label has to say both.
+  return 'Follow-Up Team, or search anyone in the branch';
 }
+
+/** Minimum characters before the branch directory is searched. */
+const SEARCH_FLOOR = 2;
 
 export interface AssignmentContext {
   kind: FollowupAssignmentContextKind;
@@ -238,15 +246,19 @@ export function FollowupAssignmentsPanel({
 /**
  * Pick who will follow this person up.
  *
- * Offers only the people the server will accept, which since the ruling of
- * 14/12/2026 is the group's own roster, or the branch's Follow-Up Team on the
- * branch queue. It used to search the whole member directory, which was honest
- * about a permissive server and would now be a dead end: you would pick a choir
- * member and get a refusal with nothing to do about it.
+ * Two shapes, because the two contexts have genuinely different rules.
  *
- * The box filters a list already loaded rather than searching the server, so an
- * empty box shows the whole group. See `useAssignmentCandidates` for why that
- * list does not page.
+ * **In a group** the eligible set is the group's own roster and nothing wider,
+ * so the dialog offers exactly that and the box filters it. An empty box shows
+ * the whole group, which is what a lead dividing fifty ushers up wants. It used
+ * to search the whole directory, which since 14/12/2026 would be a dead end:
+ * you would pick a choir member and get a refusal you cannot act on.
+ *
+ * **On the branch queue** anyone in the branch may be assigned, because of the
+ * mass-campaign case. So the Follow-Up Team is shown first, being the answer
+ * week to week, and typing searches the whole branch behind it. The list here
+ * is a shortcut, never a gate: nothing in this dialog may refuse somebody the
+ * server would accept.
  */
 function AssignDialog({
   context,
@@ -269,17 +281,39 @@ function AssignDialog({
   const [notes, setNotes] = useState('');
   const assign = useAssignFollowup();
 
-  const results = useAssignmentCandidates(queueParams(context), !picked);
+  const needle = term.trim();
+  const isBranch = context.kind === 'branch';
+
+  const shortlist = useAssignmentCandidates(queueParams(context), !picked);
+  // Branch only, and only once something is typed: the eligible set there is
+  // the whole branch, which no list can stand in for.
+  const debounced = useDebounced(needle);
+  const searched = useMembers(
+    { search: debounced, branchId: context.branchId, limit: 20 },
+    !picked && isBranch && debounced.length >= SEARCH_FLOOR,
+  );
 
   const subjectName = `${subject.firstName} ${subject.lastName}`;
   const alreadyHeld = new Set(subject.assignments.map((a) => a.assignedToId));
-  const needle = term.trim().toLowerCase();
-  const rows = (results.data ?? [])
+  const searching = isBranch && debounced.length >= SEARCH_FLOOR;
+  const source: FollowupAssignmentCandidate[] = searching
+    ? (searched.data?.data ?? []).map((m) => ({
+        memberId: m.id,
+        firstName: m.firstName,
+        lastName: m.lastName,
+        photoUrl: m.photoUrl ?? null,
+      }))
+    : (shortlist.data ?? []);
+  const results = searching ? searched : shortlist;
+  const rows = source
     .filter((m) => m.memberId !== subject.memberId && !alreadyHeld.has(m.memberId))
+    // The shortlist filters locally; a search has already been filtered by the
+    // server, so filtering it again would drop a surname match on a first name.
     .filter(
       (m) =>
+        searching ||
         !needle ||
-        `${m.firstName} ${m.lastName}`.toLowerCase().includes(needle),
+        `${m.firstName} ${m.lastName}`.toLowerCase().includes(needle.toLowerCase()),
     );
 
   const close = () => {
@@ -371,8 +405,8 @@ function AssignDialog({
               )}
               {!results.isLoading && rows.length === 0 && (
                 <p className="px-1 py-2 text-xs text-muted-foreground">
-                  {term.trim()
-                    ? 'Nobody here by that name.'
+                  {needle
+                    ? `Nobody by that name${isBranch ? ' in this branch' : ' here'}.`
                     : `There is nobody else here to assign ${subject.firstName} to. Anyone already following them up is left out of this list.`}
                 </p>
               )}

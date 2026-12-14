@@ -188,20 +188,29 @@ function contextMatch(ctx: FollowupContext) {
  * other hat, so `assignments-service.test.ts` pins the direction with a test
  * that reads the bound value rather than the thrown message.
  *
- * ## Why the branch row names the Follow-Up Team
+ * ## The branch queue is deliberately NOT narrowed to the Follow-Up Team
  *
- * The ruling named groups. The branch queue is the Follow-Up Team's own work,
- * which makes the team its group, and the constraint sits on the assignee
- * rather than the assigner, so the Main Pastor assigning on the branch queue
- * is held to it too. That is consistency with the ruling and not a separate
- * ruling, and it is written down as such in docs/church-process-decisions.md,
- * so it is the one line here to revisit if the reading is wrong.
+ * It was for one commit, by reading the Follow-Up Team as the branch queue's
+ * group. That reading was wrong and the user corrected it on 14/12/2026: the
+ * branch runs mass follow-up campaigns in which anyone may be assigned anyone
+ * for a few days. Week to week the branch queue is still the Follow-Up Team's
+ * work, but that is who **assigns**, not who may receive, and narrowing the
+ * receiving end broke a real thing the church does.
+ *
+ * So the branch check is only that the assignee belongs to the branch. The
+ * breadth is held by `resolveContext` instead, which admits the Follow-Up Team
+ * lead and the Main Pastor and nobody else. A wide campaign therefore still
+ * passes through two trusted hands.
+ *
+ * **Do not re-narrow this to the Follow-Up Team.** It looks like the tidy
+ * parallel of the group rows and it is not.
  */
 async function ensureAssigneeInContext(
   db: Database,
   ctx: FollowupContext,
-  assignedToId: string,
+  assignee: { id: string; homeBranchId: string; secondaryBranchId: string | null },
 ) {
+  const assignedToId = assignee.id;
   if (ctx.kind === 'fellowship') {
     const [row] = await db
       .select({ memberId: fellowshipMembers.memberId })
@@ -242,27 +251,14 @@ async function ensureAssigneeInContext(
     return;
   }
 
-  const [row] = await db
-    .select({ memberId: departmentMembers.memberId })
-    .from(departmentMembers)
-    .innerJoin(
-      branchDepartments,
-      eq(departmentMembers.branchDepartmentId, branchDepartments.id),
-    )
-    .innerJoin(departments, eq(branchDepartments.departmentId, departments.id))
-    .where(
-      and(
-        eq(branchDepartments.branchId, ctx.branchId),
-        eq(departments.departmentName, FOLLOW_UP_TEAM),
-        eq(branchDepartments.isActive, true),
-        eq(departmentMembers.memberId, assignedToId),
-        eq(departmentMembers.isActive, true),
-      ),
-    )
-    .limit(1);
-  if (!row) {
+  // Branch context: membership of the branch, and nothing narrower. Both
+  // branches count, because a visit adds a branch and never takes one away, so
+  // somebody attending here is somebody who can knock on a door here.
+  const belongs =
+    assignee.homeBranchId === ctx.branchId || assignee.secondaryBranchId === ctx.branchId;
+  if (!belongs) {
     throw new ValidationError(
-      "Somebody on the branch queue can only be assigned to a member of that branch's Follow-Up Team",
+      'Somebody on the branch queue can only be assigned to a member of that branch',
     );
   }
 }
@@ -283,7 +279,11 @@ export async function assignFollowup(
   // working; the assignee because this row is what will let them read another
   // member's contact details.
   const rows = await db
-    .select({ id: members.id, homeBranchId: members.homeBranchId })
+    .select({
+      id: members.id,
+      homeBranchId: members.homeBranchId,
+      secondaryBranchId: members.secondaryBranchId,
+    })
     .from(members)
     .where(and(inArray(members.id, [input.memberId, input.assignedToId]), eq(members.isActive, true)));
   const subject = rows.find((r) => r.id === input.memberId);
@@ -291,7 +291,7 @@ export async function assignFollowup(
   if (!subject) throw new NotFoundError('Member not found');
   if (!assignee) throw new NotFoundError('Assignee not found');
 
-  await ensureAssigneeInContext(db, ctx, input.assignedToId);
+  await ensureAssigneeInContext(db, ctx, assignee);
 
   const [existing] = await db
     .select({ id: memberFollowupAssignments.id })
@@ -535,19 +535,22 @@ async function listUngroupedMembers(db: Database, branchId: string) {
 }
 
 /**
- * The people who may be given follow-up work in a context.
+ * Who the assign dialog should put in front of the assigner.
  *
- * This exists so the assign dialogs cannot offer somebody the server will then
- * refuse. Before the ruling of 14/12/2026 both clients searched the whole
- * member directory, which was honest about a permissive server; now it would
- * be a dead end, the same shape of bug as a branch picker offering branches a
- * grant does not cover.
+ * Read what this is and is not. For a **group** it is the eligible set exactly:
+ * the group's own active roster, which is all `assignFollowup` will accept, so
+ * the dialog can offer this list and nothing else.
  *
- * For a group it is the group's own active roster, which is the same set the
- * queue already shows. For the branch queue it is deliberately NOT the queue's
- * own rows: the queue is people in no group at all, and the people who follow
- * them up are the branch's Follow-Up Team. Those two sets barely overlap, so
- * the client cannot derive one from the other.
+ * For the **branch queue** it is a SHORTLIST, not the eligible set. Anyone in
+ * the branch may be assigned there, because of the mass-campaign case, so the
+ * eligible set is the branch directory and no list can stand in for it. What
+ * this returns instead is the branch's Follow-Up Team, who are the answer week
+ * to week, with the dialog falling back to a branch search the moment somebody
+ * types. Do not make the branch dialog refuse what is not in this list.
+ *
+ * It is NOT derivable from the queue either way: the branch queue's rows are
+ * people in no group at all, which is close to the opposite of who follows
+ * them up.
  */
 export async function listAssignableMembers(
   db: Database,

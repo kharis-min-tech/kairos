@@ -94,9 +94,20 @@ interface MemberPickerSheetProps {
    * cannot act on. The box then filters what is already here, so an empty box
    * shows the whole group rather than "start typing".
    *
-   * `source`, `branchId` and `onUseTypedName` are all ignored while it is set.
+   * `source` and `onUseTypedName` are ignored while it is set, and `branchId`
+   * is read only by `searchBeyond`.
    */
   candidates?: PickerRow[];
+  /**
+   * With `candidates`, lets a typed query reach the directory beyond the list.
+   *
+   * For a list that is the eligible set, leave this off: reaching past it would
+   * offer somebody the server refuses. Turn it on where the list is a shortlist
+   * and the real eligible set is wider than any list, which is the branch
+   * follow-up queue: the Follow-Up Team week to week, anybody in the branch
+   * during a mass campaign. `branchId` scopes that search.
+   */
+  searchBeyond?: boolean;
   /** Replaces the empty-list copy. Only read when `candidates` is set. */
   emptyMessage?: string;
 }
@@ -119,6 +130,7 @@ export function MemberPickerSheet({
   onUseTypedName,
   initialQuery,
   candidates,
+  searchBeyond,
   emptyMessage,
 }: MemberPickerSheetProps) {
   const styles = useThemedStyles(makeStyles);
@@ -134,7 +146,10 @@ export function MemberPickerSheet({
 
   const results = useQuery({
     queryKey: ['members', 'picker', { branchId, search: debounced, source }],
-    enabled: open && !candidates && (source === 'members' || debounced.length > 0),
+    enabled:
+      open &&
+      (!candidates || (!!searchBeyond && debounced.length > 0)) &&
+      (source === 'members' || debounced.length > 0),
     queryFn: async (): Promise<PickerRow[]> => {
       if (source === 'forms') {
         const found = (await api.forms.memberSearch({ q: debounced, branchId })).data ?? [];
@@ -171,11 +186,16 @@ export function MemberPickerSheet({
   // A fixed candidate list filters here; a directory search filters on the
   // server and only excludes here.
   const needle = debounced.toLowerCase();
-  const filtered = (candidates ?? results.data ?? [])
+  // Searching past a shortlist swaps the source outright, so a branch match is
+  // never hidden behind a shortlist that does not contain it.
+  const beyond = !!candidates && !!searchBeyond && debounced.length > 0;
+  const source_ = beyond ? (results.data ?? []) : (candidates ?? results.data ?? []);
+  const filtered = source_
     .filter((m) => (excludeMemberIds ? !excludeMemberIds.has(m.id) : true))
     .filter(
       (m) =>
         !candidates ||
+        beyond ||
         !needle ||
         `${m.firstName} ${m.lastName}`.toLowerCase().includes(needle),
     );
@@ -202,7 +222,7 @@ export function MemberPickerSheet({
           />
 
           <ScrollView style={{ maxHeight: 340 }} keyboardShouldPersistTaps="handled">
-            {!candidates && results.isLoading ? (
+            {(!candidates || beyond) && results.isLoading ? (
               <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.md }} />
             ) : filtered.length === 0 ? (
               <EmptyState

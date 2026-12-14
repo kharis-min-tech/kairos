@@ -59,12 +59,15 @@ function queueParams(ctx: MobileAssignmentContext): FollowupAssignmentQueueParam
 
 /** What the sheet is choosing from, named for the context the reader is in. */
 function candidateSubtitle(ctx: MobileAssignmentContext): string {
+  if (ctx.kind === 'branch') {
+    // Week to week the Follow-Up Team; during a campaign anybody. The subtitle
+    // has to say both or the search box looks broken.
+    return 'The Follow-Up Team, or search anyone in the branch. They will be able to log follow-ups and will see the telephone number.';
+  }
   const who =
     ctx.kind === 'fellowship'
       ? 'another member of this fellowship'
-      : ctx.kind === 'department'
-        ? 'another member of this department'
-        : "a member of this branch's Follow-Up Team";
+      : 'another member of this department';
   return `Choose ${who}. They will be able to log follow-ups and will see the telephone number.`;
 }
 
@@ -90,11 +93,11 @@ export function FollowupAssignments({
   });
 
   /**
-   * Who may be given work here. Since the ruling of 14/12/2026 this is the
-   * group's own roster, or the branch's Follow-Up Team on the branch queue, so
-   * the sheet filters this rather than searching the directory: offering a
-   * choir member to an ushers lead would produce a refusal with nothing to do
-   * about it. Loaded only while the sheet is open.
+   * In a group, the eligible set exactly: its own roster, which is all the
+   * server will accept, so the sheet offers this and nothing wider. On the
+   * branch queue a shortlist only, the Follow-Up Team, because anyone in the
+   * branch may be assigned there during a campaign and the sheet falls back to
+   * a branch search. Loaded only while the sheet is open.
    */
   const candidates = useQuery({
     queryKey: ['followups', 'assignments', 'candidates', params],
@@ -266,6 +269,9 @@ export function FollowupAssignments({
         open={!!assignTo}
         title={assignTo ? `Who will follow up ${assignTo.firstName}?` : 'Assign'}
         subtitle={candidateSubtitle(context)}
+        // In a group this list IS the gate. On the branch queue it is a
+        // shortcut: `searchBeyond` lets the sheet reach the whole branch, which
+        // is what a mass campaign needs.
         candidates={(candidates.data ?? []).map((m) => ({
           id: m.memberId,
           firstName: m.firstName,
@@ -274,6 +280,8 @@ export function FollowupAssignments({
           photoUrl: m.photoUrl,
           meta: null,
         }))}
+        searchBeyond={context.kind === 'branch'}
+        branchId={context.kind === 'branch' ? context.branchId : undefined}
         emptyMessage={
           assignTo
             ? `There is nobody else here to assign ${assignTo.firstName} to.`

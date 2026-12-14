@@ -92,8 +92,8 @@ const deptRow = {
 };
 /** Both people exist and are active: the lookup `assignFollowup` makes second. */
 const bothActive = [
-  { id: graceId, homeBranchId: branchId },
-  { id: estherId, homeBranchId: branchId },
+  { id: graceId, homeBranchId: branchId, secondaryBranchId: null },
+  { id: estherId, homeBranchId: branchId, secondaryBranchId: null },
 ];
 
 /**
@@ -241,7 +241,7 @@ describe('assignFollowup', () => {
   });
 
   it('refuses an assignee who is not an active member', async () => {
-    setupSelects([fellowshipRow], [{ id: graceId, homeBranchId: branchId }], []);
+    setupSelects([fellowshipRow], [{ id: graceId, homeBranchId: branchId, secondaryBranchId: null }], []);
 
     await expect(
       assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), FELLOWSHIP_ASSIGN),
@@ -271,7 +271,7 @@ describe('the branch queue', () => {
   };
 
   it("lets the branch's Follow-Up Team lead assign", async () => {
-    setupSelects([teamRow], bothActive, assigneeInGroup, []);
+    setupSelects([teamRow], bothActive, []);
     setupInsert([{ id: assignmentId }]);
 
     await expect(
@@ -280,7 +280,7 @@ describe('the branch queue', () => {
   });
 
   it("lets the branch's Main Pastor assign, without consulting the team at all", async () => {
-    setupSelects(bothActive, assigneeInGroup, []);
+    setupSelects(bothActive, []);
     setupInsert([{ id: assignmentId }]);
 
     // Confirmed 10/12/2026: the Main Pastor assigns on the branch queue too,
@@ -466,16 +466,68 @@ describe('an assignee has to be in the group', () => {
     ).rejects.toThrow(/only be assigned to a member of that department/);
   });
 
-  it("refuses somebody who is not in the branch's Follow-Up Team", async () => {
-    setupSelects([{ leadMemberId: LEADER, deputyMemberId: null }], bothActive, notInGroup);
+  /**
+   * The branch queue is the exception, and it is an exception the user named
+   * rather than one the code drifted into. Corrected 14/12/2026: the branch runs
+   * mass follow-up campaigns in which anyone may be assigned anyone for a few
+   * days. The Follow-Up Team is who ASSIGNS there week to week, which
+   * `resolveContext` already enforces, not who may receive.
+   */
+  it('lets ANYONE in the branch be assigned on the branch queue', async () => {
+    setupSelects([{ leadMemberId: LEADER, deputyMemberId: null }], bothActive, []);
+    setupInsert([{ id: assignmentId }]);
 
+    // Esther is in no group at all here: no fellowship row, no department row,
+    // and crucially not on the Follow-Up Team. A campaign must still reach her.
     await expect(
       assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
         contextKind: 'branch' as const,
         memberId: graceId,
         assignedToId: estherId,
       }),
-    ).rejects.toThrow(/only be assigned to a member of that branch's Follow-Up Team/);
+    ).resolves.toBeTruthy();
+  });
+
+  it('refuses somebody who belongs to a different branch', async () => {
+    setupSelects(
+      [{ leadMemberId: LEADER, deputyMemberId: null }],
+      [
+        { id: graceId, homeBranchId: branchId, secondaryBranchId: null },
+        { id: estherId, homeBranchId: otherBranchId, secondaryBranchId: null },
+      ],
+      [],
+    );
+
+    // Wide is not unbounded. Chatham's campaign does not reach into Bristol.
+    await expect(
+      assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
+        contextKind: 'branch' as const,
+        memberId: graceId,
+        assignedToId: estherId,
+      }),
+    ).rejects.toThrow(/only be assigned to a member of that branch/);
+  });
+
+  it('accepts somebody whose SECONDARY branch is this one', async () => {
+    setupSelects(
+      [{ leadMemberId: LEADER, deputyMemberId: null }],
+      [
+        { id: graceId, homeBranchId: branchId, secondaryBranchId: null },
+        { id: estherId, homeBranchId: otherBranchId, secondaryBranchId: branchId },
+      ],
+      [],
+    );
+    setupInsert([{ id: assignmentId }]);
+
+    // A visit adds a branch and never takes one away, so somebody who attends
+    // here is somebody who can knock on a door here.
+    await expect(
+      assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
+        contextKind: 'branch' as const,
+        memberId: graceId,
+        assignedToId: estherId,
+      }),
+    ).resolves.toBeTruthy();
   });
 
   it('holds the Main Pastor to it as well as the lead', async () => {
@@ -546,8 +598,8 @@ describe('an assignee has to be in the group', () => {
     expect(boundValues(where)).not.toContain(false);
   });
 
-  it('checks the Follow-Up Team specifically, not any department the person is in', async () => {
-    setupSelects([{ leadMemberId: LEADER, deputyMemberId: null }], bothActive, assigneeInGroup, []);
+  it('asks no membership question at all on the branch queue', async () => {
+    setupSelects([{ leadMemberId: LEADER, deputyMemberId: null }], bothActive, []);
     setupInsert([{ id: assignmentId }]);
 
     await assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
@@ -556,16 +608,14 @@ describe('an assignee has to be in the group', () => {
       assignedToId: estherId,
     });
 
-    const where = chains
+    // Three selects: the team lookup for authority, the two people, the
+    // duplicate check. A fourth would mean somebody re-narrowed the branch
+    // queue to a group, which is what the campaign case forbids.
+    expect(chains.length).toBe(3);
+    const named = chains
       .map((c) => c['where']?.mock.calls[0]?.[0])
-      // Both the authority lookup and this check name the team, so match on
-      // the column only this one reads: the assignee's own membership row.
-      .find((n) => n && referencedColumns(n).includes('department_name') &&
-        referencedColumns(n).includes('member_id'));
-    expect(where, "the assignee's Follow-Up Team membership was never checked").toBeTruthy();
-    // Without this the branch queue would accept anyone in any department,
-    // which is the ushers problem again one level up.
-    expect(boundValues(where)).toContain('Follow-Up Team');
+      .filter((n) => n && referencedColumns(n).includes('department_name'));
+    expect(named).toHaveLength(1);
   });
 });
 
@@ -590,7 +640,7 @@ describe('listAssignableMembers', () => {
     expect(boundValues(chains[1]!['where']!.mock.calls[0]![0])).toContain(fellowshipId);
   });
 
-  it("returns the branch's Follow-Up Team, not the branch queue", async () => {
+  it("returns the branch's Follow-Up Team as a shortlist, not the branch queue", async () => {
     setupSelects([{ leadMemberId: LEADER, deputyMemberId: null }], roster);
 
     await listAssignableMembers(mockDb, testAuth({ memberId: LEADER, branchId }), {
@@ -598,12 +648,37 @@ describe('listAssignableMembers', () => {
       branchId,
     });
 
-    // The branch queue's rows are people in NO group; its candidates are the
-    // Follow-Up Team. Returning the queue here would offer the lead the very
-    // people they are trying to get followed up.
+    // The branch queue's rows are people in NO group; this is the Follow-Up
+    // Team. Returning the queue here would offer the lead the very people they
+    // are trying to get followed up.
+    //
+    // A shortlist and not a gate: anyone in the branch may be assigned on the
+    // branch queue, so `assignFollowup` accepts people who are not in here and
+    // the dialog searches past it. See `assignments-service.ts`.
     const where = chains[1]!['where']!.mock.calls[0]![0];
     expect(boundValues(where)).toContain('Follow-Up Team');
     expect(referencedColumns(where)).toContain('department_name');
+  });
+
+  it('is a shortlist on the branch queue, not the eligible set', async () => {
+    // Stated as a test because the two differ only on the branch queue, and a
+    // future reader looking at `listAssignableMembers` alone would reasonably
+    // conclude otherwise.
+    setupSelects(
+      [{ leadMemberId: LEADER, deputyMemberId: null }],
+      [{ id: graceId, homeBranchId: branchId, secondaryBranchId: null },
+       { id: 'nobody-in-any-group', homeBranchId: branchId, secondaryBranchId: null }],
+      [],
+    );
+    setupInsert([{ id: assignmentId }]);
+
+    await expect(
+      assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
+        contextKind: 'branch',
+        memberId: graceId,
+        assignedToId: 'nobody-in-any-group',
+      }),
+    ).resolves.toBeTruthy();
   });
 
   it('refuses a caller who may not assign there', async () => {

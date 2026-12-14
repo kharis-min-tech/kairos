@@ -204,25 +204,46 @@ The person doing the following up has to belong to the group the assignment is
 made in. An ushers lead divides the ushers between ushers. They cannot hand one
 to somebody in the choir.
 
-| Context | Who can be assigned work in it |
+In the user's words: *how can an usher head assign choir follow up?*
+
+| Context | Who can be given work in it |
 |---|---|
 | A fellowship | An active member of that fellowship |
 | A department | An active member of that department |
-| Members in no group at all | An active member of that branch's Follow-Up Team |
-
-In the user's words: *how can an usher head assign choir follow up?*
-
-**Why the branch row reads that way.** The ruling named groups, and the branch
-queue is the Follow-Up Team's own work, so the Follow-Up Team is its group. The
-constraint sits on the person being given the work, not on the person handing
-it out, so the Main Pastor assigning on the branch queue is held to the same
-rule as the Follow-Up Team lead. That row is consistency with the ruling rather
-than a separate ruling, so say if the Main Pastor should be able to reach
-outside the team.
+| The branch queue | **Anyone active in that branch.** See below |
 
 **What it does not change.** Nothing about who the follow-up is *for*. The
-subject is already the group's own roster, because the follow-up services
-refuse to log on somebody who is not a member.
+subject is already the group's own roster, because the follow-up services refuse
+to log on somebody who is not a member. This constrains who *receives* the work.
+
+### The branch queue is wide on purpose, and mass campaigns are why
+
+> Decided 14/12/2026, correcting a reading made the same day
+
+The branch runs **mass follow-up campaigns**: for a few days, anyone can be
+assigned to anyone. The branch queue is therefore deliberately NOT narrowed to
+the Follow-Up Team.
+
+The rule above was first extended to the branch queue by reading the Follow-Up
+Team as its group. That reading was wrong, and it would have made a campaign
+impossible to set up. Week to week the branch queue is still the Follow-Up
+Team's work, but **that is who assigns, not who may receive.**
+
+| | The branch queue |
+|---|---|
+| Who assigns | The Follow-Up Team lead, and the branch's Main Pastor. Nobody else |
+| Who may be assigned | Anyone active in that branch, home branch or secondary |
+| Who may be assigned from another branch | Nobody. Wide is not unbounded |
+
+**Where the safety sits.** On the assigner, not on the assignee. A wide campaign
+still passes through two trusted hands, and the software says so: the branch
+check asks only whether the assignee belongs to the branch.
+
+**What this does not need.** Nothing. The Main Pastor and the branch's admins
+can already log a follow-up on anybody in the branch from that member's own
+profile page, with no assignment at all, because logging a branch follow-up is
+gated on branch authority. Assignment is what lets somebody *without* that
+authority act, which is exactly what a campaign hands out.
 
 ### What somebody who is assigned can see
 
