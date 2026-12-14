@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
@@ -30,8 +30,10 @@ const baseDept = {
   leadPhotoUrl: null,
   deputyMemberId: null,
   description: 'Singers + musicians',
-  startDate: null,
-  endDate: null,
+  // Annotated rather than left to inference: a bare `null` infers the type
+  // `null`, so a test that sets a real date on it will not compile.
+  startDate: null as string | null,
+  endDate: null as string | null,
   isActive: true,
   probationDays: 30,
   memberCount: 5,
@@ -43,8 +45,10 @@ const baseDept = {
 let members: { memberId: string; memberFirstName: string; memberLastName: string; memberPhotoUrl: string | null; isActive: boolean; joinDate: string; id: string }[] = [];
 let joinRequests: { id: string; memberId: string; status: string }[] = [];
 
+let dept: typeof baseDept = baseDept;
+
 vi.mock('@/hooks/use-departments', () => ({
-  useDepartment: () => ({ data: baseDept, isLoading: false, error: null }),
+  useDepartment: () => ({ data: dept, isLoading: false, error: null }),
   useDepartmentMembers: () => ({ data: members }),
   useDepartmentJoinRequests: () => ({ data: joinRequests }),
   useAddDepartmentMember: () => ({ mutate: vi.fn(), isPending: false }),
@@ -73,6 +77,7 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 beforeEach(() => {
+  dept = baseDept;
   members = [];
   joinRequests = [];
   auth = { user: { id: 'admin-1', systemRole: 'admin' }, activeRole: 'admin' };
@@ -100,6 +105,42 @@ describe('DepartmentDetailPage — persona CTAs', () => {
     render(<DepartmentDetailPage />, { wrapper });
     expect(screen.getByRole('tab', { name: 'My Rota' })).toBeDefined();
     expect(screen.queryByRole('button', { name: /Apply to Join/i })).toBeNull();
+  });
+
+  /**
+   * The overview's start date and each member's join date were rendered raw,
+   * so a department that began on 9 March 2024 read "2024-03-09". Both arrive
+   * as bare `YYYY-MM-DD`, which `formatShortDate` parses as LOCAL rather than
+   * UTC, so neither can slip a day.
+   */
+  it('shows the start date and join dates in UK order, not as ISO strings', () => {
+    auth = { user: { id: 'admin-1', systemRole: 'admin' }, activeRole: 'admin' };
+    dept = { ...baseDept, startDate: '2024-03-09' };
+    members = [
+      {
+        id: 'dm-1',
+        memberId: 'm-9',
+        memberFirstName: 'Joy',
+        memberLastName: 'Eze',
+        memberPhotoUrl: null,
+        isActive: true,
+        joinDate: '2025-07-04',
+      },
+    ];
+    render(<DepartmentDetailPage />, { wrapper });
+
+    // The start date is on the Overview tab, which opens by default.
+    expect(screen.getByText('09/03/2024')).toBeDefined();
+    // 09/03 and 03/09 are both real dates, so the ISO form has to be absent
+    // too or nothing about the ORDER is proved.
+    expect(screen.queryByText('2024-03-09')).toBeNull();
+
+    // The join date is on the Members tab, so it has to be opened. Asserting
+    // the ISO string is absent while the tab is shut would pass whatever the
+    // code does, which is no assertion at all.
+    fireEvent.click(screen.getByRole('tab', { name: /Members/i }));
+    expect(screen.getByText(/Joined 04\/07\/2025/)).toBeDefined();
+    expect(screen.queryByText(/2025-07-04/)).toBeNull();
   });
 
   it('overview tab is rendered as role=tab with aria-selected', () => {

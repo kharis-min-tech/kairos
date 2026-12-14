@@ -37,6 +37,7 @@ import { DepartmentAttendanceTab } from './_components/attendance-tab';
 import { useConfirm } from '@/components/confirm-dialog';
 import { NbStageChip } from '@/components/nb-stage-chip';
 import { ApplyDialog } from './_components/apply-dialog';
+import { formatShortDate } from '@kairos/core';
 
 type Tab = 'overview' | 'my-rota' | 'members' | 'attendance' | 'followups' | 'uniform' | 'rota' | 'recruitment';
 
@@ -413,7 +414,7 @@ export default function DepartmentDetailPage() {
               <div className="grid grid-cols-2 gap-2 pt-2 text-xs text-muted-foreground">
                 <div>
                   <p className="font-medium text-foreground">Started</p>
-                  <p>{dept.startDate}</p>
+                  <p>{formatShortDate(dept.startDate)}</p>
                 </div>
               </div>
             </CardContent>
@@ -496,7 +497,7 @@ export default function DepartmentDetailPage() {
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-2">
                             <p className="text-xs text-muted-foreground">
-                              Joined {m.joinDate}
+                              Joined {formatShortDate(m.joinDate)}
                             </p>
                             {m.nbStage && <NbStageChip stage={m.nbStage} />}
                           </div>
