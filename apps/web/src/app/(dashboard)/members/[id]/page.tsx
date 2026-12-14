@@ -11,7 +11,7 @@ import { useCapabilities } from '@/hooks/use-capabilities';
 import { useMyChildren } from '@/hooks/use-me';
 import { useFellowships, useAddFellowshipMember } from '@/hooks/use-fellowships';
 import { useWritableBranches } from '@/hooks/use-branches';
-import { CHURCH_SCOPE_LABEL, formatDate, roleScopeLabel } from '@kairos/core';
+import { CHURCH_SCOPE_LABEL, formatDate, formatShortDate, roleScopeLabel } from '@kairos/core';
 import { Button, CustomSelect, Badge } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
@@ -327,8 +327,17 @@ export default function MemberDetailPage() {
             <InfoRow label="Email" value={member.email} redacted={hidden} />
             <InfoRow label="Phone" value={member.phone} redacted={hidden} />
             <InfoRow label="Gender" value={member.gender} />
-            <InfoRow label="Date of Birth" value={member.dateOfBirth} redacted={hidden} />
-            <InfoRow label="Membership Date" value={member.membershipDate} />
+            {/* Both arrive as bare `YYYY-MM-DD` and were rendered raw, so a
+                date of birth read "2012-03-04". `formatShortDate` parses a bare
+                date as LOCAL, not UTC, so a DOB cannot slip a day either way.
+                It returns the same em dash InfoRow already uses for an absent
+                value, so nothing changes for a member with no date on file. */}
+            <InfoRow
+              label="Date of Birth"
+              value={formatShortDate(member.dateOfBirth)}
+              redacted={hidden}
+            />
+            <InfoRow label="Membership Date" value={formatShortDate(member.membershipDate)} />
           </CardContent>
         </Card>
 

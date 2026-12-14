@@ -257,7 +257,7 @@ export default function MembersAdmin() {
                       </Text>
                       <Text style={styles.meta}>
                         {m.branchName}
-                        {m.dateOfBirth ? ` · DOB ${m.dateOfBirth}` : ''}
+                        {m.dateOfBirth ? ` · DOB ${formatShortDate(m.dateOfBirth)}` : ''}
                       </Text>
                     </View>
                     <Badge
@@ -291,7 +291,7 @@ export default function MembersAdmin() {
                       {m.firstName} {m.lastName}
                     </Text>
                     <Text style={styles.meta}>
-                      {m.dateOfBirth ? `DOB ${m.dateOfBirth} · ` : ''}
+                      {m.dateOfBirth ? `DOB ${formatShortDate(m.dateOfBirth)} · ` : ''}
                       Added {formatShortDate(m.createdAt)}
                     </Text>
                     {m.lastReviewedAt ? (
