@@ -3,7 +3,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type {
-  CreateFellowshipFollowupRequest,
+  CreateDepartmentFollowupRequest,
+  UpdateDepartmentFollowupRequest,
   PageParams,
   RotaInstanceStatus,
 } from '@kairos/types';
@@ -413,22 +414,6 @@ export function useOverdueFollowups(branchDeptId: string, days?: number) {
   });
 }
 
-export function useMemberFollowups(branchDeptId: string, memberId: string) {
-  return useQuery({
-    queryKey: ['departments', branchDeptId, 'members', memberId, 'followups'],
-    queryFn: async () => {
-      const res = await api.departments.followups.listForMember(branchDeptId, memberId);
-      return res.data!;
-    },
-    enabled: !!branchDeptId && !!memberId,
-  });
-}
-
-// Reuses the fellowship followup request shape; both routes hit the same
-// api-client contract (see api.departments.followups.create) and the
-// visit-shape fields land on both tables via migration 0046.
-type CreateDepartmentFollowupInput = CreateFellowshipFollowupRequest;
-
 export function useCreateDepartmentFollowup() {
   const qc = useQueryClient();
   return useMutation({
@@ -439,7 +424,7 @@ export function useCreateDepartmentFollowup() {
     }: {
       branchDeptId: string;
       memberId: string;
-      data: CreateDepartmentFollowupInput;
+      data: CreateDepartmentFollowupRequest;
     }) => {
       const res = await api.departments.followups.create(branchDeptId, memberId, data);
       return res.data!;
@@ -463,7 +448,7 @@ export function useUpdateDepartmentFollowup() {
     }: {
       branchDeptId: string;
       followupId: string;
-      data: Partial<CreateDepartmentFollowupInput>;
+      data: UpdateDepartmentFollowupRequest;
     }) => {
       const res = await api.departments.followups.update(branchDeptId, followupId, data);
       return res.data!;

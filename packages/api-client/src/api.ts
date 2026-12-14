@@ -57,6 +57,8 @@ import type {
   ListFellowshipFollowupsParams,
   CreateFellowshipFollowupRequest,
   UpdateFellowshipFollowupRequest,
+  CreateDepartmentFollowupRequest,
+  UpdateDepartmentFollowupRequest,
   FellowshipListParams,
   AddFellowshipMemberRequest,
   CreateJoinRequestRequest,
@@ -920,21 +922,16 @@ export function createApiClient(
         create: (
           branchDeptId: string,
           memberId: string,
-          data: CreateFellowshipFollowupRequest,
+          data: CreateDepartmentFollowupRequest,
         ) =>
           client.post<ApiResponse<DepartmentFollowup>>(`/api/departments/${encodeURIComponent(branchDeptId)}/members/${encodeURIComponent(memberId)}/followups`, data),
         update: (
           branchDeptId: string,
           followupId: string,
-          data: Partial<{
-            contactedAt: string;
-            contactMethod: string;
-            contactStatus: string;
-            durationMinutes: number | null;
-            notes: string | null;
-            nextFollowUpDate: string | null;
-            assignedToId: string | null;
-          }>,
+          // Was a hand-rolled Partial of seven fields, which silently omitted
+          // every visit-shape field the route has accepted since 0046, so a
+          // typed caller could not correct a visit's methods or outcome.
+          data: UpdateDepartmentFollowupRequest,
         ) =>
           client.patch<ApiResponse<DepartmentFollowup>>(`/api/departments/${encodeURIComponent(branchDeptId)}/followups/${encodeURIComponent(followupId)}`, data),
         // No `delete` — see the fellowship twin above.

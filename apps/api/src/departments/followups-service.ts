@@ -90,10 +90,14 @@ export interface CreateFollowupInput {
   contactMethod: string;
   contactStatus: string;
   contactedAt?: string; // ISO timestamp
-  durationMinutes?: number;
-  notes?: string;
-  nextFollowUpDate?: string; // ISO date
-  assignedToId?: string;
+  // Nullable, matching `UpdateFollowupInput` below and the fellowship twin.
+  // These four were non-null here alone, so clearing a duration or a next
+  // date was a correction the department create path could not express while
+  // its own update path could.
+  durationMinutes?: number | null;
+  notes?: string | null;
+  nextFollowUpDate?: string | null; // ISO date
+  assignedToId?: string | null;
   // 0046 visit-shape fields
   type?: 'contact' | 'visit';
   methods?: string[];
@@ -119,7 +123,14 @@ export async function createFollowup(
   const bd = await loadBranchDepartment(db, branchDeptId);
   enforceLeaderOrAbove(auth, bd);
 
-  if (input.durationMinutes !== undefined && input.durationMinutes < 1) {
+  // `!== null` is load-bearing, not belt-and-braces. `null < 1` coerces to
+  // `0 < 1` and is true, so without it an explicit null — the payload that
+  // means "clear the duration" — would be rejected as under a minute.
+  if (
+    input.durationMinutes !== undefined &&
+    input.durationMinutes !== null &&
+    input.durationMinutes < 1
+  ) {
     throw new ValidationError('Duration must be at least 1 minute');
   }
 

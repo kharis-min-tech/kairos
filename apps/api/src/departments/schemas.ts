@@ -131,10 +131,16 @@ export const createDepartmentFollowupSchema = z.object({
   contactMethod: contactMethodEnum,
   contactStatus: contactStatusEnum,
   contactedAt: z.string().datetime().optional(),
-  durationMinutes: z.coerce.number().int().positive().optional(),
-  notes: z.string().max(4000).optional(),
-  nextFollowUpDate: z.string().optional(),
-  assignedToId: z.string().uuid().optional(),
+  // `.nullable()` on these four is not decoration. It was missing here while
+  // `updateDepartmentFollowupSchema` below and the whole fellowship pair
+  // accepted null, so the same payload a client could PATCH onto a department
+  // follow-up was rejected on POST. One form serves all three contexts
+  // (see apps/web/src/components/followup-form.tsx), so a divergence here is a
+  // 400 on one tab and a 201 on the other for identical input.
+  durationMinutes: z.coerce.number().int().positive().nullable().optional(),
+  notes: z.string().max(4000).nullable().optional(),
+  nextFollowUpDate: z.string().nullable().optional(),
+  assignedToId: z.string().uuid().nullable().optional(),
   type: followupTypeEnum.optional(),
   methods: z.array(followupMethodEnum).min(1).max(6).optional(),
   contactReached: z.boolean().optional(),
