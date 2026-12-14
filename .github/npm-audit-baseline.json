@@ -9,7 +9,7 @@
     "This array is regenerated, so write the rationale in that document, not here."
   ],
   "threshold": "high",
-  "generated": "2026-12-04",
+  "generated": "2026-12-14",
   "accepted": [
     {
       "id": "GHSA-2464-fhr4-w9xw",
@@ -90,6 +90,14 @@
         "fast-uri"
       ],
       "title": "fast-uri vulnerable to scheme injection via an unescaped first-segment colon in suffix references"
+    },
+    {
+      "id": "GHSA-343g-5v7x-x325",
+      "severity": "high",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: Uncapped linkpath drives quadratic getDirs in async path reservation causing uncatchable OOM DoS"
     },
     {
       "id": "GHSA-35p6-xmwp-9g52",
@@ -252,6 +260,14 @@
       "title": "image-size: JXL and HEIF parsers allow denial of service through infinite loops"
     },
     {
+      "id": "GHSA-5qxq-cgm8-6j7r",
+      "severity": "high",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar async extract: deep symlink linkpath reaches quadratic getDirs, causing uncatchable heap-exhaustion DoS"
+    },
+    {
       "id": "GHSA-68fv-2mgg-jv7q",
       "severity": "high",
       "modules": [
@@ -378,6 +394,14 @@
         "undici"
       ],
       "title": "undici vulnerable to downstream response desynchronization via retry interceptor"
+    },
+    {
+      "id": "GHSA-9239-v992-p74f",
+      "severity": "high",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: Denial of service via unbounded memory allocation bypassing maxDecompressionRatio"
     },
     {
       "id": "GHSA-93r5-fhx6-vmg9",

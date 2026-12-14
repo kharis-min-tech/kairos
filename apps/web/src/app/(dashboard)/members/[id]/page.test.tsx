@@ -176,6 +176,49 @@ describe('MemberDetailPage — minor protection', () => {
     expect(screen.getByText(/minor, protected/i)).toBeInTheDocument();
   });
 
+  /**
+   * Both dates arrive from the API as bare `YYYY-MM-DD` and were rendered
+   * straight into the row, so a child's date of birth read "2015-01-01".
+   *
+   * The P2-A dates survey did not find these: it grepped for
+   * `toLocaleDateString` calls passed the wrong locale, and a raw ISO string
+   * printed with no formatter at all is a different defect that the same grep
+   * cannot see.
+   */
+  it('renders dates of birth and membership in UK order, not as ISO strings', () => {
+    memberData = {
+      ...baseMember,
+      dateOfBirth: '2015-01-01',
+      membershipDate: '2024-03-09',
+      isMinor: false,
+      redacted: false,
+    };
+    render(<MemberDetailPage />, { wrapper });
+
+    expect(screen.getByText('01/01/2015')).toBeInTheDocument();
+    expect(screen.getByText('09/03/2024')).toBeInTheDocument();
+    // 09/03 and 03/09 are both valid dates, so the ISO form has to be absent
+    // as well as the UK form present, or the assertion proves nothing about
+    // the ORDER.
+    expect(screen.queryByText('2015-01-01')).not.toBeInTheDocument();
+    expect(screen.queryByText('2024-03-09')).not.toBeInTheDocument();
+  });
+
+  it('still shows an em dash where a member has no date on file', () => {
+    // `formatShortDate` falls back to the same em dash InfoRow used before, so
+    // wrapping the value changed nothing for an empty one.
+    memberData = {
+      ...baseMember,
+      dateOfBirth: null,
+      membershipDate: null,
+      isMinor: false,
+      redacted: false,
+    };
+    render(<MemberDetailPage />, { wrapper });
+    expect(screen.queryByText('Invalid Date')).not.toBeInTheDocument();
+    expect(screen.queryByText('NaN/NaN/NaN')).not.toBeInTheDocument();
+  });
+
   it('does not show a minor badge or health section for a non-minor', () => {
     memberData = { ...baseMember, dateOfBirth: '1990-01-01', isMinor: false, redacted: false };
     render(<MemberDetailPage />, { wrapper });

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, fireEvent } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MembersAdmin from '../app/members/admin';
 
@@ -135,5 +135,42 @@ describe('the members admin queues', () => {
 
     expect(mockListUnguarded).not.toHaveBeenCalled();
     expect(mockListDormant).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Both safeguarding tabs printed a child's date of birth as the raw
+   * `YYYY-MM-DD` the API sends, on the one screen in the app whose whole
+   * subject is children's records. The screen already imported
+   * `formatShortDate` and already used it two lines away for `createdAt`, so
+   * this was an omission rather than a decision.
+   *
+   * The P2-A dates survey could not have found it: that swept for
+   * `toLocaleDateString` calls given the wrong locale, and a raw ISO string
+   * printed with no formatter at all is invisible to the same grep.
+   */
+  it.each([
+    ['unguarded', 'Unguarded minors'],
+    ['dormant', 'Dormant minors'],
+  ])('shows a date of birth in UK order on the %s tab', async (which, tabLabel) => {
+    const child = {
+      id: 'c-1',
+      firstName: 'Zoe',
+      lastName: 'Bello',
+      branchName: 'Brixton',
+      dateOfBirth: '2015-01-02',
+      guardianStatus: 'none',
+      createdAt: '2026-11-01T10:00:00.000Z',
+      lastReviewedAt: null,
+    };
+    const target = which === 'unguarded' ? mockListUnguarded : mockListDormant;
+    target.mockResolvedValue(page([child], 1));
+
+    renderScreen();
+    fireEvent.press(await screen.findByText(tabLabel));
+
+    expect(await screen.findByText(/02\/01\/2015/)).toBeTruthy();
+    // 02/01 and 01/02 are both real dates, so the ISO form has to be gone as
+    // well as the UK form present, or nothing about the ORDER is proved.
+    expect(screen.queryByText(/2015-01-02/)).toBeNull();
   });
 });
