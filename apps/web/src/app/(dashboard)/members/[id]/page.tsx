@@ -352,7 +352,7 @@ export default function MemberDetailPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <BadgeCheck
-              className={`h-5 w-5 ${member.membershipClassCompletedAt ? 'text-emerald-600' : 'text-muted-foreground'}`}
+              className={`h-5 w-5 ${member.membershipClassCompleted ? 'text-emerald-600' : 'text-muted-foreground'}`}
               strokeWidth={2}
             />
             Membership Class
@@ -363,19 +363,23 @@ export default function MemberDetailPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {member.membershipClassCompletedAt ? (
+          {/* The FLAG, not the date. A Member the onboarding backfill recorded
+              has the certification and no date, and branching on the date
+              would offer to certify them a second time. */}
+          {member.membershipClassCompleted ? (
             <div className="flex items-start justify-between gap-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900/40 dark:bg-emerald-950/30">
               <div>
                 <p className="text-sm font-medium text-emerald-900 dark:text-emerald-100">
                   Confirmed Member
                 </p>
                 <p className="mt-1 text-sm text-emerald-700 dark:text-emerald-300">
-                  Completed the class on{' '}
-                  {formatDate(member.membershipClassCompletedAt, {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  })}
+                  {member.membershipClassCompletedAt
+                    ? `Completed the class on ${formatDate(member.membershipClassCompletedAt, {
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric',
+                      })}`
+                    : 'Completed the class. The date was not recorded.'}
                 </p>
               </div>
               {canManage && (
@@ -392,7 +396,7 @@ export default function MemberDetailPage() {
                     });
                     if (!ok) return;
                     setMembershipClass.mutate(
-                      { id, completedAt: null },
+                      { id, completed: false, completedAt: null },
                       {
                         onSuccess: () => toast.success('Membership cleared.'),
                         onError: () =>
@@ -412,26 +416,37 @@ export default function MemberDetailPage() {
             </div>
           )}
 
-          {canManage && !member.membershipClassCompletedAt && (
+          {canManage && !member.membershipClassCompleted && (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">
                   Date completed
                 </label>
                 <DateSelect value={classDateDraft} onChange={setClassDateDraft} />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Leave blank if nobody remembers the date. They are still recorded as a
+                  confirmed Member.
+                </p>
               </div>
               <Button
-                disabled={!classDateDraft || setMembershipClass.isPending}
+                disabled={setMembershipClass.isPending}
                 onClick={async () => {
-                  if (!classDateDraft) return;
                   const ok = await confirm({
                     title: 'Mark membership class as completed?',
-                    description: `${member.firstName} ${member.lastName} will be recorded as a confirmed Member as of ${classDateDraft}.`,
+                    description: classDateDraft
+                      ? `${member.firstName} ${member.lastName} will be recorded as a confirmed Member as of ${classDateDraft}.`
+                      : `${member.firstName} ${member.lastName} will be recorded as a confirmed Member with no completion date.`,
                     confirmLabel: 'Confirm',
                   });
                   if (!ok) return;
                   setMembershipClass.mutate(
-                    { id, completedAt: new Date(`${classDateDraft}T00:00:00.000Z`).toISOString() },
+                    {
+                      id,
+                      completed: true,
+                      completedAt: classDateDraft
+                        ? new Date(`${classDateDraft}T00:00:00.000Z`).toISOString()
+                        : null,
+                    },
                     {
                       onSuccess: () => {
                         toast.success('Membership certified.');

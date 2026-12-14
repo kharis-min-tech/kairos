@@ -2254,3 +2254,64 @@ export interface MfaCodeRequest {
 export interface MfaPasswordRequest {
   currentPassword: string;
 }
+
+// ── Onboarding backfill ────────────────────────────────────
+//
+// Recording membership-class and New Believers completions that happened
+// before the branch was on Kairos. Deliberately NOT the ongoing path: a cohort
+// that graduates in Kairos certifies its members through `graduateEnrollments`,
+// and a New Believer advanced to `completed` is stamped by `updateEnrollment`.
+// This exists for the one-time load, where there are no cohort rows to hang
+// the history on.
+
+export type BackfillClass = 'new-believers' | 'membership';
+
+export interface BackfillCandidate {
+  memberId: string;
+  firstName: string;
+  lastName: string;
+  email: string | null;
+  // Both classes on every row, so the admin can see what someone already has
+  // in the other column. The two records are independent and the UI must not
+  // imply that completing one implies the other.
+  membershipCompleted: boolean;
+  membershipCompletedAt: string | null;
+  newBelieversCompleted: boolean;
+  newBelieversCompletedAt: string | null;
+  /** Whether this row already has the record for the class being backfilled. */
+  alreadyRecorded: boolean;
+}
+
+export interface BackfillCandidatePage {
+  items: BackfillCandidate[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface BackfillMatchCandidate {
+  memberId: string;
+  name: string;
+  email: string | null;
+  alreadyRecorded: boolean;
+}
+
+export interface BackfillMatchResult {
+  matched: BackfillMatchCandidate[];
+  alreadyRecorded: BackfillMatchCandidate[];
+  notFound: string[];
+  /**
+   * Lines that resolved to more than one member of the branch. Never guessed
+   * between: attaching a church record to the wrong person of the same name is
+   * worse than asking.
+   */
+  ambiguous: Array<{ line: string; candidates: BackfillMatchCandidate[] }>;
+}
+
+export interface BackfillRecordResult {
+  recorded: number;
+  /** Already had the record; left exactly as it was, date included. */
+  skipped: string[];
+  /** Sent but not found in the target branch, or not active. */
+  unknown: string[];
+}

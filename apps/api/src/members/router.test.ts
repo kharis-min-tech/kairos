@@ -448,7 +448,7 @@ describe('POST /api/members/:id/membership-class', () => {
     const res = await app.request(`/api/members/${TEST_IDS.memberId}/membership-class`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ completedAt: '2026-06-01T00:00:00.000Z' }),
+      body: JSON.stringify({ completed: true, completedAt: '2026-06-01T00:00:00.000Z' }),
     });
 
     expect(res.status).toBe(200);
@@ -456,28 +456,58 @@ describe('POST /api/members/:id/membership-class', () => {
     expect(body.success).toBe(true);
   });
 
-  it('clears the timestamp when given null', async () => {
+  it('certifies with no date, for a branch that does not know it', async () => {
     mockDb.select.mockReturnValueOnce(
       chainTo([{ id: TEST_IDS.memberId, homeBranchId: TEST_IDS.branchId }]),
     );
     mockDb.update.mockReturnValueOnce(
-      chainTo([{ ...sampleMember, membershipClassCompletedAt: null }]),
+      chainTo([{ ...sampleMember, membershipClassCompleted: true, membershipClassCompletedAt: null }]),
     );
 
     const res = await app.request(`/api/members/${TEST_IDS.memberId}/membership-class`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ completedAt: null }),
+      body: JSON.stringify({ completed: true }),
     });
 
     expect(res.status).toBe(200);
+  });
+
+  it('clears the certification when completed is false', async () => {
+    mockDb.select.mockReturnValueOnce(
+      chainTo([{ id: TEST_IDS.memberId, homeBranchId: TEST_IDS.branchId }]),
+    );
+    mockDb.update.mockReturnValueOnce(
+      chainTo([{ ...sampleMember, membershipClassCompleted: false, membershipClassCompletedAt: null }]),
+    );
+
+    const res = await app.request(`/api/members/${TEST_IDS.memberId}/membership-class`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ completed: false, completedAt: null }),
+    });
+
+    expect(res.status).toBe(200);
+  });
+
+  it('rejects a body that omits `completed`', async () => {
+    // A date alone used to mean "certify" and its absence meant "clear", so a
+    // client that dropped the field silently un-certified somebody. The
+    // signal is now required and its absence is a 400.
+    const res = await app.request(`/api/members/${TEST_IDS.memberId}/membership-class`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ completedAt: '2026-06-01T00:00:00.000Z' }),
+    });
+
+    expect(res.status).toBe(400);
   });
 
   it('returns 403 for a regular member', async () => {
     const res = await app.request(`/api/members/${TEST_IDS.memberId}/membership-class`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${memberToken}` },
-      body: JSON.stringify({ completedAt: '2026-06-01T00:00:00.000Z' }),
+      body: JSON.stringify({ completed: true, completedAt: '2026-06-01T00:00:00.000Z' }),
     });
 
     expect(res.status).toBe(403);
@@ -487,7 +517,7 @@ describe('POST /api/members/:id/membership-class', () => {
     const res = await app.request(`/api/members/${TEST_IDS.memberId}/membership-class`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ completedAt: 'not-a-date' }),
+      body: JSON.stringify({ completed: true, completedAt: 'not-a-date' }),
     });
 
     expect(res.status).toBe(400);

@@ -117,9 +117,14 @@ export interface Member extends BaseEntity {
   // than inside that request's row, so it stays queryable church-wide.
   profession: string | null;
   memberType: MemberType;
-  // Task #33 P1: ISO-8601 timestamp the member completed the 4-week
-  // membership class. NULL = not yet a confirmed Member in the formal
-  // sense. See docs/domain-model.md §0.
+  // Task #33 P1: whether the member completed the 4-week membership class,
+  // and when. The flag is the signal and the timestamp is only the date:
+  // migration 0073 split them so the onboarding backfill could record a
+  // Member whose branch knows they did the class and not when. A client that
+  // asks "is this a Member?" reads `membershipClassCompleted`; one that
+  // prints the date reads `membershipClassCompletedAt` and must handle null
+  // on a confirmed Member. See docs/domain-model.md §0.
+  membershipClassCompleted: boolean;
   membershipClassCompletedAt: string | null;
   emailVerified: boolean;
   mustChangePassword: boolean;

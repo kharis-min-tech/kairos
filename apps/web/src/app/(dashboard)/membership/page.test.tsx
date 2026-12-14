@@ -20,6 +20,7 @@ let mine: unknown = {
   enrollment: null,
   readiness: null,
   interest: null,
+  confirmed: false,
   confirmedAt: null,
 };
 const expressMutate = vi.fn();
@@ -61,7 +62,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hasMembershipAdmin = false;
   cohorts = [cohort];
-  mine = { enrollment: null, endedEnrollment: null, readiness: null, interest: null, confirmedAt: null };
+  mine = { enrollment: null, endedEnrollment: null, readiness: null, interest: null, confirmed: false, confirmedAt: null };
 });
 
 describe('MembershipPage', () => {
@@ -108,6 +109,7 @@ describe('MembershipPage', () => {
         expressedAt: '2026-03-01',
         expiresAt: '2026-08-28',
       },
+      confirmed: false,
       confirmedAt: null,
     };
     render(<MembershipPage />);
@@ -124,6 +126,7 @@ describe('MembershipPage', () => {
       enrollment: null,
       readiness: null,
       interest: { status: 'lapsed', expressedAt: '2025-09-01', expiresAt: '2026-03-01' },
+      confirmed: false,
       confirmedAt: null,
     };
     render(<MembershipPage />);
@@ -137,6 +140,7 @@ describe('MembershipPage', () => {
       enrollment: { cohortName: 'Autumn 2026' },
       readiness: { eligible: false, outstanding: ['Final test not passed'] },
       interest: { status: 'admitted' },
+      confirmed: false,
       confirmedAt: null,
     };
     render(<MembershipPage />);
@@ -151,6 +155,7 @@ describe('MembershipPage', () => {
         outstanding: ['Has not attended the induction ceremony'],
       },
       interest: null,
+      confirmed: false,
       confirmedAt: null,
     };
     render(<MembershipPage />);
@@ -164,6 +169,7 @@ describe('MembershipPage', () => {
       enrollment: null,
       readiness: null,
       interest: null,
+      confirmed: true,
       confirmedAt: '2026-05-01',
     };
     render(<MembershipPage />);
@@ -193,6 +199,7 @@ describe('MembershipPage', () => {
       },
       readiness: null,
       interest: null,
+      confirmed: false,
       confirmedAt: null,
     };
     render(<MembershipPage />);
@@ -213,6 +220,7 @@ describe('MembershipPage', () => {
       },
       readiness: null,
       interest: null,
+      confirmed: false,
       confirmedAt: null,
     };
     render(<MembershipPage />);
@@ -234,6 +242,7 @@ describe('MembershipPage', () => {
       },
       readiness: null,
       interest: null,
+      confirmed: false,
       confirmedAt: null,
     };
     render(<MembershipPage />);
@@ -259,6 +268,7 @@ describe('MembershipPage', () => {
         expressedAt: '2026-11-20',
         expiresAt: '2027-05-19',
       },
+      confirmed: false,
       confirmedAt: null,
     };
     render(<MembershipPage />);

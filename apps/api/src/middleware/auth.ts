@@ -239,6 +239,23 @@ export function branchIdFromBody(c: Context): (RoleScope & { branchId?: string }
 }
 
 /**
+ * The same thing for a validated query string, which a GET has instead of a
+ * body. Same cast and the same reason for it: a scope closure sees Hono's
+ * plain `Context` and `c.req.valid('query')` is typed `never` there.
+ *
+ * `zValidator('query', ...)` must be mounted BEFORE the gate.
+ *
+ * Needed because a branch-scoped READ whose branch arrives as `?branchId=` had
+ * no helper and every such route either took the branch from the URL path or
+ * fell back to the coarse "do you administer any branch?" check.
+ */
+export function branchIdFromQuery(c: Context): (RoleScope & { branchId?: string }) | null {
+  const query = (c.req as unknown as { valid: (t: 'query') => unknown }).valid('query');
+  const branchId = (query as { branchId?: unknown } | null | undefined)?.branchId;
+  return typeof branchId === 'string' ? { kind: 'branch', id: branchId } : null;
+}
+
+/**
  * Service-level helper re-export. The implementation lives in
  * `lib/grants.ts` so service files can use it without dragging in `../db`
  * (this module imports the db singleton, which throws at module-load time

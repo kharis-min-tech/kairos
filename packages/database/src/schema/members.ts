@@ -45,9 +45,26 @@ export const members = pgTable('members', {
   // nurse / an electrician" is a question the church asks of the whole
   // directory, not of one department's applicants.
   profession: varchar('profession', { length: 150 }),
-  // Task #33 P1: timestamp the member completed the 4-week membership class.
-  // NULL = not a confirmed Member yet (provenance tag `memberType` is separate).
+  // Task #33 P1: the member completed the 4-week membership class.
+  //
+  // `membershipClassCompleted` is the SIGNAL and `membershipClassCompletedAt`
+  // is only the DATE. They were one column until the onboarding backfill
+  // (14/12/2026) needed to record "this person is a Member, nobody remembers
+  // when" — a branch loading years of history into Kairos often knows the
+  // fact and not the date, and a NULL timestamp used to mean "not a Member",
+  // so the honest record was unrepresentable. Inventing a date was the
+  // alternative and was rejected: the register would then hold a day the
+  // class was not completed on.
+  //
+  // Read the flag, never the timestamp, when the question is "is this a
+  // confirmed Member?" — `isRealMember()` in apps/api/src/lib/member-predicates.ts
+  // is the single point of truth and already does. A CHECK in migration 0073
+  // enforces that a non-null date implies the flag, so the pair cannot drift
+  // in the direction that would undercount Members.
+  //
+  // `memberType` stays in lockstep with the flag (provenance tag, separate).
   // See docs/domain-model.md §0 for why this is the real Membership signal.
+  membershipClassCompleted: boolean('membership_class_completed').default(false).notNull(),
   membershipClassCompletedAt: timestamp('membership_class_completed_at'),
   // Guardianship moved to the `member_guardians` join table in 0056 — a
   // single self-FK could only ever hold one guardian. See that file.

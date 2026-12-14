@@ -114,13 +114,26 @@ export function useReactivateMember() {
   });
 }
 
-// Task #33 P1: stamp or clear the membership-class completion timestamp.
-// `completedAt: null` un-marks. Branch-write gated server-side.
+// Task #33 P1: set or clear the membership-class certification.
+//
+// `completed` is the signal, `completedAt` only the date. `completed: true`
+// with no date is the legitimate "they sat the class, nobody recorded when",
+// which the onboarding backfill writes; `completed: false` clears it. A date
+// alone used to mean both, so dropping it un-certified somebody. Branch-write
+// gated server-side.
 export function useSetMembershipClass() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, completedAt }: { id: string; completedAt: string | null }) => {
-      const res = await api.members.setMembershipClass(id, completedAt);
+    mutationFn: async ({
+      id,
+      completed,
+      completedAt,
+    }: {
+      id: string;
+      completed: boolean;
+      completedAt?: string | null;
+    }) => {
+      const res = await api.members.setMembershipClass(id, { completed, completedAt });
       return res.data!;
     },
     onSuccess: (_data, vars) => {

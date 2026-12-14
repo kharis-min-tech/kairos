@@ -84,6 +84,7 @@ function me(overrides: Record<string, unknown>) {
       endedEnrollment: null,
       readiness: null,
       interest: null,
+      confirmed: false,
       confirmedAt: null,
       ...overrides,
     },

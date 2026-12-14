@@ -199,7 +199,10 @@ function MyMembershipCard({ mine }: { mine: ReturnType<typeof useMyMembership>['
 
   if (!mine) return null;
 
-  if (mine.confirmedAt) {
+  // `confirmed`, not `confirmedAt`. A Member recorded by the onboarding
+  // backfill has the flag and no date, and branching on the date would show
+  // them the sign-up path for a class they already sat.
+  if (mine.confirmed) {
     return (
       <Card className="border-emerald-500/30 bg-emerald-500/5">
         <CardContent className="flex items-center gap-3 py-4">
@@ -207,7 +210,9 @@ function MyMembershipCard({ mine }: { mine: ReturnType<typeof useMyMembership>['
           <div>
             <p className="text-sm font-medium text-foreground">You are a confirmed Member</p>
             <p className="text-xs text-muted-foreground">
-              Membership class completed on {formatShortDate(mine.confirmedAt)}.
+              {mine.confirmedAt
+                ? `Membership class completed on ${formatShortDate(mine.confirmedAt)}.`
+                : 'Membership class completed. The date was not recorded.'}
             </p>
           </div>
         </CardContent>

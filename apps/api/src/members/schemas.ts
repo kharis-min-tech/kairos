@@ -28,12 +28,23 @@ export const approveMemberSchema = z.object({
   approved: z.boolean(),
 });
 
-// Task #33 P1: set or clear the membership-class completion timestamp.
-// `completedAt: null` clears it (admin un-marks a previously-marked member).
-// Accepts an ISO-8601 instant; the date the class was completed.
-export const setMembershipClassSchema = z.object({
-  completedAt: z.string().datetime({ offset: true }).nullable(),
-});
+// Task #33 P1: set or clear the membership-class certification.
+//
+// Two fields since migration 0073 split the signal from the date. `completed`
+// is the signal and is required. `completedAt` is the date and may be null
+// even when `completed` is true: that is the onboarding backfill's case, a
+// branch that knows the person sat the class and not when. `completed: false`
+// clears the certification and the service drops any date with it.
+//
+// `completedAt` is NOT inferred from presence. A request that sent only a date
+// used to mean "certify", and the absence of one meant "clear", so a client
+// bug that dropped the field silently un-certified somebody.
+export const setMembershipClassSchema = z
+  .object({
+    completed: z.boolean(),
+    completedAt: z.string().datetime({ offset: true }).nullable().optional(),
+  })
+  .transform((v) => ({ completed: v.completed, completedAt: v.completedAt ?? null }));
 
 // `branchId` is optional at the schema and required by the service for a
 // branch-scoped role. The split is deliberate: whether a branch is needed

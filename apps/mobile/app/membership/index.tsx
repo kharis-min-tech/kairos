@@ -313,7 +313,9 @@ function MyMembership({
 }) {
   if (!mine) return null;
 
-  if (mine.confirmedAt) {
+  // `confirmed`, not `confirmedAt` — see the note on the web twin. The date is
+  // null for a Member the onboarding backfill recorded without one.
+  if (mine.confirmed) {
     return (
       <Card style={styles.confirmedCard}>
         <View style={styles.metaRow}>
@@ -321,7 +323,9 @@ function MyMembership({
           <Text style={styles.confirmedTitle}>You are a confirmed Member</Text>
         </View>
         <Text style={styles.metaText}>
-          Membership class completed on {formatShortDate(mine.confirmedAt)}.
+          {mine.confirmedAt
+            ? `Membership class completed on ${formatShortDate(mine.confirmedAt)}.`
+            : 'Membership class completed. The date was not recorded.'}
         </Text>
       </Card>
     );
