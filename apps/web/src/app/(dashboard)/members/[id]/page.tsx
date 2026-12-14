@@ -22,6 +22,7 @@ import { SafeguardingSection } from './_components/safeguarding-section';
 import { GuardianLinks } from '@/components/guardian-links';
 import { useConfirm } from '@/components/confirm-dialog';
 import type { MemberFollowupHistoryItem } from '@kairos/types';
+import { LogFollowup } from './_components/log-followup';
 import { activeBranchIdOrNull } from '@kairos/types';
 
 export default function MemberDetailPage() {
@@ -104,6 +105,16 @@ export default function MemberDetailPage() {
       caps.has('branch:write', { kind: 'branch', id: member.homeBranchId }));
   const { data: followupHistory, isLoading: followupHistoryLoading } =
     useMemberFollowupHistory(id, canSeeFollowupHistory);
+
+  // Logging is the same gate as reading, minus self: `createBranchFollowup`
+  // requires branch:write on the SUBJECT's branch, so a member looking at
+  // their own page can read their history and has nothing to record against
+  // themselves. Offering the control there would only produce a 403.
+  //
+  // A fellowship or department lead holds neither gate and so sees no
+  // follow-up section on this page at all, which is pre-existing and is what
+  // the assignment model changes. Not widened here.
+  const canLogFollowup = !isSelf && canSeeFollowupHistory;
 
   // Health records are a safeguarding surface now, not a branch-admin one: the
   // API gates them on `safeguarding:read` scoped to the SUBJECT's home branch
@@ -675,8 +686,8 @@ export default function MemberDetailPage() {
             </CardTitle>
             <CardDescription>
               {isSelf
-                ? 'Every fellowship and department follow-up recorded on you.'
-                : 'Combined fellowship and department follow-ups, most recent first.'}
+                ? 'Every follow-up recorded on you, pastoral and group alike.'
+                : 'Pastoral, fellowship and department follow-ups, most recent first.'}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -694,6 +705,15 @@ export default function MemberDetailPage() {
                   <FollowupHistoryRow key={row.id} row={row} />
                 ))}
               </ul>
+            )}
+            {canLogFollowup && (
+              <div className="mt-4 border-t pt-4">
+                <LogFollowup
+                  memberId={id}
+                  memberName={`${member.firstName} ${member.lastName}`}
+                  branchId={memberBranchId}
+                />
+              </div>
             )}
           </CardContent>
         </Card>
