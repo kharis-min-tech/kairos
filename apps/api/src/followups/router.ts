@@ -22,6 +22,7 @@ import {
   assignFollowup,
   endAssignment,
   listContextAssignments,
+  listAssignableMembers,
 } from './assignments-service';
 
 /**
@@ -89,6 +90,20 @@ followupsRouter.get(
   async (c) => {
     const auth = getAuth(c);
     const rows = await listContextAssignments(db, auth, c.req.valid('query'));
+    return c.json(successResponse(rows));
+  },
+);
+
+/**
+ * Who may be given work in this context. Static path, so it must stay above
+ * `/assignments/:id/end` and below nothing that would swallow it.
+ */
+followupsRouter.get(
+  '/assignments/candidates',
+  zValidator('query', assignmentQueueQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const rows = await listAssignableMembers(db, auth, c.req.valid('query'));
     return c.json(successResponse(rows));
   },
 );

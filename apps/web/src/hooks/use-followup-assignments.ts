@@ -70,6 +70,29 @@ export function useEndFollowupAssignment() {
 }
 
 /**
+ * Who may be given work in this context: the group's active roster, or for the
+ * branch queue the branch's Follow-Up Team.
+ *
+ * The assign dialog filters this locally rather than searching the server,
+ * because the eligible set is a group's membership and the dialog should show
+ * it whole when the box is empty. **It does not page**, matching the queue
+ * endpoint beside it, which loads the same roster: both are bounded by group
+ * size rather than by table growth, so a department of fifty arrives in one
+ * response and a department of five hundred would need both endpoints paging
+ * together.
+ */
+export function useAssignmentCandidates(
+  params: FollowupAssignmentQueueParams,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['followups', 'assignments', 'candidates', params],
+    queryFn: async () => (await api.followups.assignments.candidates(params)).data ?? [],
+    enabled,
+  });
+}
+
+/**
  * The caller's own follow-up inbox, narrowed to the people assigned to them.
  *
  * Reads `/api/me/followups`, which is personal-scope on the server: an

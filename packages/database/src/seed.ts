@@ -1751,6 +1751,10 @@ async function seed() {
       memberType: 'member',
       honorific: s.honorific,
       membershipDate: dateStr(daysAgo(400 + i * 20)),
+      // Both halves of the pair: the CHECK added in 0073 rejects a date
+      // without the flag, and `isRealMember()` reads the flag, so a seed that
+      // set only the timestamp would seed zero confirmed Members.
+      membershipClassCompleted: true,
       membershipClassCompletedAt: daysAgo(180 + i * 10),
     })),
   ).returning();

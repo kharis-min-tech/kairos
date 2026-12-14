@@ -27,14 +27,31 @@ act: completing the class and receiving the certificate.
 **The `memberType='member'` field is MISNAMED for this domain.** It actually
 means "row was originated through self-signup / admin-add" — a provenance tag,
 not a membership status. The true Membership signal is
-`members.membershipClassCompletedAt`, stamped by graduating a membership
-cohort (migration 0047, reworked in 0048) or by the manual admin override.
+`members.membershipClassCompleted`, set by graduating a membership cohort
+(migration 0047, reworked in 0048), by the manual admin override, or by the
+onboarding backfill.
+
+**The signal and the date are two columns, since migration 0073.**
+`membership_class_completed` is the flag and `membership_class_completed_at` is
+only the date. They were one column until the onboarding backfill needed to
+record "this person is a Member, nobody remembers when" — a branch loading
+years of history into Kairos often knows the fact and not the date, and a NULL
+timestamp used to mean "not a Member". Inventing a date was the alternative and
+was rejected: the register would then hold a day the class was not completed
+on.
+
+So **the timestamp is nullable even for a confirmed Member**. Read the flag
+when the question is "is this a Member?"; read the timestamp only to print the
+date, and handle null. `isRealMember()` in
+`apps/api/src/lib/member-predicates.ts` is the single point of truth and keys
+off the flag. A CHECK enforces that a non-null date implies the flag, so the
+pair cannot drift in the direction that would undercount Members.
 
 Implications:
 - The `Member` entity in this doc is the row in `members` — i.e. "any person
   attached to the church," regardless of formal membership status.
-- "Confirmed Member" / "Class-completed Member" refers to someone with a
-  populated `membershipClassCompletedAt`.
+- "Confirmed Member" / "Class-completed Member" refers to someone with
+  `membershipClassCompleted` true, whether or not a date is recorded.
 - Visitors STAY visible everywhere (directory, attendance rollups) — they're
   in the church, they need to be counted. They're just clearly labelled as
   Visitor / Prospect / Member so the difference is obvious.
@@ -178,14 +195,14 @@ and lapse on their own (see migration 0048).
 
 ```mermaid
 flowchart TD
-  P[Person in DB<br/>memberType: visitor/prospect/child/member<br/>membershipClassCompletedAt: NULL]
+  P[Person in DB<br/>memberType: visitor/prospect/child/member<br/>membershipClassCompleted: false]
 
   P -->|expresses interest| W[Waiting in the pool<br/>membership_interest: waiting]
   W -->|admin admits into a cohort| C[Enrolled<br/>membership_enrollments]
   W -.->|180 days pass| L[Lapsed<br/>must express interest again]
   L -.->|re-expresses interest| W
   P -->|admin admits directly<br/>paper signup| C
-  C -->|4 sessions + coursework + final test + induction| M[Confirmed Member<br/>membershipClassCompletedAt: NOW]
+  C -->|4 sessions + coursework + final test + induction| M[Confirmed Member<br/>membershipClassCompleted: true]
 
   P -.->|joins fellowship| P
   P -.->|joins department| P
@@ -204,9 +221,12 @@ Dashed self-loops emphasise: **none of these activities promote you to
 Confirmed Member**. They're parallel participation tracks. Only the
 membership class does.
 
-Graduating a cohort is what stamps `membershipClassCompletedAt`. The admin
-override on `POST /members/:id/mark-as-member` remains as the manual escape
-hatch, for people who did the class before the module existed.
+Graduating a cohort is what sets `membershipClassCompleted`. The admin
+override on `POST /members/:id/membership-class` remains as the manual escape
+hatch, for one person at a time. For a branch's one-time load there is
+`/admin/backfill`, which does the same thing in bulk and allows a blank date;
+it is deliberately not the ongoing path, because a cohort graduating in Kairos
+already certifies its members.
 
 **Who runs it.** `MembershipAdmin`, the one CHURCH-scoped role. Cohorts are
 church-wide, so no branch, fellowship or department grant can describe

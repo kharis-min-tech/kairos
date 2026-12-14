@@ -21,26 +21,31 @@ vi.mock('@/hooks/use-followup-assignments', () => ({
   useFollowupAssignmentQueue: (...a: unknown[]) => mockQueue(...a),
   useAssignFollowup: () => ({ mutate: mockAssign, isPending: false, isError: false, reset: vi.fn() }),
   useEndFollowupAssignment: () => ({ mutate: mockEnd, isPending: false }),
+  useAssignmentCandidates: (params: unknown) => mockCandidates(params),
 }));
 
 vi.mock('@/hooks/use-members', () => ({
   useMembers: () => ({
-    data: {
-      data: [
-        {
-          id: 'esther-1',
-          firstName: 'Esther',
-          lastName: 'Boateng',
-          branchName: 'London Central',
-          photoUrl: null,
-        },
-      ],
-    },
+    data: { data: [] },
     isLoading: false,
   }),
 }));
 
 vi.mock('@/hooks/use-debounced', () => ({ useDebounced: (v: string) => v }));
+
+/**
+ * The eligible assignees. Since the ruling of 14/12/2026 the dialog offers this
+ * list and not the member directory, so Esther is here because she is in the
+ * group, not because somebody typed her name.
+ */
+const mockCandidates = vi.fn((_params?: unknown) => ({
+  data: [
+    { memberId: 'esther-1', firstName: 'Esther', lastName: 'Boateng', photoUrl: null },
+    { memberId: 'michael-1', firstName: 'Michael', lastName: 'Owusu', photoUrl: null },
+    { memberId: 'samuel-1', firstName: 'Samuel', lastName: 'Adeyemi', photoUrl: null },
+  ],
+  isLoading: false,
+}));
 
 const grace: FollowupAssignmentQueueRow = {
   memberId: 'grace-1',
@@ -139,9 +144,6 @@ describe('FollowupAssignmentsPanel', () => {
     renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
-    fireEvent.change(screen.getByLabelText(/Search for the member/i), {
-      target: { value: 'Esther' },
-    });
     fireEvent.click(screen.getByRole('button', { name: /Esther Boateng/i }));
     fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
 
@@ -162,14 +164,11 @@ describe('FollowupAssignmentsPanel', () => {
     renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
-    fireEvent.change(screen.getByLabelText(/Search for the member/i), {
-      target: { value: 'Esther' },
-    });
-
     // Esther already holds Grace. Offering her again would produce a conflict
-    // the server rejects, so the dialog says why the list is empty instead.
+    // the server rejects, so she is dropped from an otherwise eligible list
+    // while Michael, who is equally in the group, stays.
     expect(screen.queryByRole('button', { name: /Esther Boateng/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/already following Grace up is left out/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Michael Owusu/i })).toBeInTheDocument();
   });
 
   it('says nothing is deleted when ending an assignment', async () => {
@@ -204,5 +203,57 @@ describe('FollowupAssignmentsPanel', () => {
     // A Branch Data Admin reaches this panel and is refused the read. Showing
     // "no members yet" instead would read as a data problem.
     expect(screen.getByText(/Only the department lead/i)).toBeInTheDocument();
+  });
+});
+
+/**
+ * The ruling of 14/12/2026. The dialog must not offer somebody the server will
+ * refuse, which is the same failure shape as a branch picker offering branches
+ * a grant does not cover.
+ */
+describe('the assign dialog offers only eligible people', () => {
+  it('asks the server for the context, not the member directory', () => {
+    setQueue([michael]);
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+
+    expect(mockCandidates).toHaveBeenCalled();
+    expect(mockCandidates.mock.calls[0]![0]).toMatchObject({
+      contextKind: 'department',
+      departmentId: 'dept-1',
+    });
+  });
+
+  it('names the group it is choosing from', () => {
+    setQueue([michael]);
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+
+    // An usher head cannot hand somebody to the choir, so the label says which
+    // group the list is, rather than "search for the member".
+    expect(
+      screen.getByLabelText(/Choose another member of this department/i),
+    ).toBeInTheDocument();
+  });
+
+  it('filters the loaded list rather than searching', () => {
+    setQueue([michael]);
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+    // Empty box shows the whole group: a lead dividing a department up wants
+    // to see who is there, not to guess names. Michael is the subject, so he
+    // is absent, which is the no-self-assignment rule showing up in the UI.
+    expect(screen.getByRole('button', { name: /Esther Boateng/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Michael Owusu/i })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Choose another member/i), {
+      target: { value: 'Adeyemi' },
+    });
+
+    expect(screen.queryByRole('button', { name: /Esther Boateng/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Samuel Adeyemi/i })).toBeInTheDocument();
   });
 });

@@ -192,7 +192,6 @@ export default function DepartmentFollowups() {
         {tab === 'assignments' ? (
           <FollowupAssignments
             context={{ kind: 'department', departmentId: branchDeptId }}
-            pickerBranchId={dept.data?.branchId}
             enabled={tab === 'assignments'}
           />
         ) : tab === 'overdue' ? (

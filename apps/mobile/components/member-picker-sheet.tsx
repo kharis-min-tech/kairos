@@ -85,6 +85,20 @@ interface MemberPickerSheetProps {
   onUseTypedName?: (name: string) => void;
   /** Seeds the search box each time the sheet opens. Omit to keep what was typed. */
   initialQuery?: string;
+  /**
+   * A fixed list to choose from, instead of searching the directory.
+   *
+   * Pass this when the eligible set is decided by the server rather than by a
+   * search: picking who may be assigned a follow-up, where the answer is the
+   * group's own roster and offering anybody else produces a refusal the reader
+   * cannot act on. The box then filters what is already here, so an empty box
+   * shows the whole group rather than "start typing".
+   *
+   * `source`, `branchId` and `onUseTypedName` are all ignored while it is set.
+   */
+  candidates?: PickerRow[];
+  /** Replaces the empty-list copy. Only read when `candidates` is set. */
+  emptyMessage?: string;
 }
 
 /**
@@ -104,6 +118,8 @@ export function MemberPickerSheet({
   source = 'members',
   onUseTypedName,
   initialQuery,
+  candidates,
+  emptyMessage,
 }: MemberPickerSheetProps) {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
@@ -118,7 +134,7 @@ export function MemberPickerSheet({
 
   const results = useQuery({
     queryKey: ['members', 'picker', { branchId, search: debounced, source }],
-    enabled: open && (source === 'members' || debounced.length > 0),
+    enabled: open && !candidates && (source === 'members' || debounced.length > 0),
     queryFn: async (): Promise<PickerRow[]> => {
       if (source === 'forms') {
         const found = (await api.forms.memberSearch({ q: debounced, branchId })).data ?? [];
@@ -152,9 +168,17 @@ export function MemberPickerSheet({
     },
   });
 
-  const filtered = (results.data ?? []).filter((m) =>
-    excludeMemberIds ? !excludeMemberIds.has(m.id) : true,
-  );
+  // A fixed candidate list filters here; a directory search filters on the
+  // server and only excludes here.
+  const needle = debounced.toLowerCase();
+  const filtered = (candidates ?? results.data ?? [])
+    .filter((m) => (excludeMemberIds ? !excludeMemberIds.has(m.id) : true))
+    .filter(
+      (m) =>
+        !candidates ||
+        !needle ||
+        `${m.firstName} ${m.lastName}`.toLowerCase().includes(needle),
+    );
   const typed = searchInput.trim();
 
   return (
@@ -178,14 +202,14 @@ export function MemberPickerSheet({
           />
 
           <ScrollView style={{ maxHeight: 340 }} keyboardShouldPersistTaps="handled">
-            {results.isLoading ? (
+            {!candidates && results.isLoading ? (
               <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.md }} />
             ) : filtered.length === 0 ? (
               <EmptyState
                 message={
                   debounced
-                    ? `No matches for "${debounced}" in this branch.`
-                    : 'Start typing to search members.'
+                    ? `No matches for "${debounced}".`
+                    : (emptyMessage ?? 'Start typing to search members.')
                 }
               />
             ) : (

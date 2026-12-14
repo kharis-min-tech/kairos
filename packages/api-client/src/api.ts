@@ -1,4 +1,7 @@
 import type {
+  BackfillCandidatePage,
+  BackfillMatchResult,
+  BackfillRecordResult,
   ApiResponse,
   AuthTokens,
   LoginRequest,
@@ -124,6 +127,7 @@ import type {
   FollowupAssignment,
   FollowupAssignmentQueueParams,
   FollowupAssignmentQueueRow,
+  FollowupAssignmentCandidate,
   MeHomeResponse,
   MeLeadershipResponse,
   ListNotificationPreferencesResponse,
@@ -459,6 +463,44 @@ export function createApiClient(
       },
     },
 
+    /**
+     * The onboarding backfill: recording class completions that predate
+     * Kairos. Not the ongoing path — a cohort that graduates in Kairos, and a
+     * New Believer advanced to `completed`, are both already certified by
+     * their own flows.
+     */
+    backfill: {
+      candidates: (params: {
+        branchId: string;
+        class: 'new-believers' | 'membership';
+        search?: string;
+        page?: number;
+        limit?: number;
+      }) => {
+        const q = new URLSearchParams({
+          branchId: params.branchId,
+          class: params.class,
+        });
+        if (params.search) q.set('search', params.search);
+        if (params.page !== undefined) q.set('page', String(params.page));
+        if (params.limit !== undefined) q.set('limit', String(params.limit));
+        return client.get<ApiResponse<BackfillCandidatePage>>(
+          `/api/backfill/candidates?${q.toString()}`,
+        );
+      },
+      match: (body: {
+        branchId: string;
+        class: 'new-believers' | 'membership';
+        lines: string[];
+      }) => client.post<ApiResponse<BackfillMatchResult>>('/api/backfill/match', body),
+      record: (body: {
+        branchId: string;
+        class: 'new-believers' | 'membership';
+        memberIds: string[];
+        completedAt: string | null;
+      }) => client.post<ApiResponse<BackfillRecordResult>>('/api/backfill/record', body),
+    },
+
     branches: {
       /**
        * Every active branch, with no grant filtering and no auth. For the two
@@ -561,10 +603,22 @@ export function createApiClient(
           `/api/members/${encodeURIComponent(id)}/mfa-reset`,
           {},
         ),
-      setMembershipClass: (id: string, completedAt: string | null) =>
+      /**
+       * Set or clear the membership-class certification.
+       *
+       * Two arguments since migration 0073 split the signal from the date.
+       * `completed: true` with `completedAt: null` is the legitimate "they sat
+       * the class, nobody recorded when"; `completed: false` clears it. The
+       * date alone used to carry both meanings, so a caller that forgot it
+       * silently un-certified somebody.
+       */
+      setMembershipClass: (
+        id: string,
+        completion: { completed: boolean; completedAt?: string | null },
+      ) =>
         client.post<ApiResponse<Member>>(
           `/api/members/${encodeURIComponent(id)}/membership-class`,
-          { completedAt },
+          { completed: completion.completed, completedAt: completion.completedAt ?? null },
         ),
       stats: (id: string) =>
         client.get<ApiResponse<MemberDashboardStats>>(`/api/members/${encodeURIComponent(id)}/stats`),
@@ -1219,6 +1273,19 @@ export function createApiClient(
             `/api/followups/assignments?${query}`,
           );
         },
+        /**
+         * Who may be given work here. Not derivable from `queue`: on the branch
+         * queue the rows are people in no group and the candidates are the
+         * branch's Follow-Up Team.
+         */
+        candidates: (params: FollowupAssignmentQueueParams) => {
+          const query = new URLSearchParams(
+            Object.entries(params).filter(([, v]) => v !== undefined) as [string, string][],
+          ).toString();
+          return client.get<ApiResponse<FollowupAssignmentCandidate[]>>(
+            `/api/followups/assignments/candidates?${query}`,
+          );
+        },
         assign: (data: AssignFollowupRequest) =>
           client.post<ApiResponse<FollowupAssignment>>('/api/followups/assignments', data),
         /**
@@ -1577,6 +1644,13 @@ export function createApiClient(
             endedEnrollment: MembershipEndedEnrollment | null;
             readiness: MembershipGraduationReadiness | null;
             interest: MembershipInterest | null;
+            /**
+             * Whether the caller is a confirmed Member. Branch on THIS, not on
+             * `confirmedAt`, which is null both for someone who is not a
+             * Member and for a Member whose completion date the branch never
+             * recorded (the onboarding backfill writes exactly that case).
+             */
+            confirmed: boolean;
             confirmedAt: string | null;
           }>
         >('/api/membership/me'),

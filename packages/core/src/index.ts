@@ -1,5 +1,8 @@
+export type { DateInput } from './date-format';
+
 export {
   UK_DATE_LOCALE,
+  parseDateInput,
   formatDate,
   formatShortDate,
   formatShortDateTime,

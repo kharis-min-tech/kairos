@@ -172,6 +172,101 @@ function contextMatch(ctx: FollowupContext) {
   return conditions;
 }
 
+/**
+ * The person being handed the work has to belong to the group the work is in.
+ *
+ * Decided 14/12/2026, in the user's words: *how can an usher head assign choir
+ * follow up?* An ushers lead divides the ushers between ushers.
+ *
+ * ## Which of the two people this constrains
+ *
+ * The assignee, not the subject. The subject is already the group's own roster:
+ * `ensureMemberInDepartment` and its fellowship twin refuse to log a follow-up
+ * on somebody who is not a member, so an assignment pointing at an outsider
+ * could never be acted on anyway. Swapping the two ids here would let an ushers
+ * lead hand a choir member to an usher, which is the same defect wearing the
+ * other hat, so `assignments-service.test.ts` pins the direction with a test
+ * that reads the bound value rather than the thrown message.
+ *
+ * ## Why the branch row names the Follow-Up Team
+ *
+ * The ruling named groups. The branch queue is the Follow-Up Team's own work,
+ * which makes the team its group, and the constraint sits on the assignee
+ * rather than the assigner, so the Main Pastor assigning on the branch queue
+ * is held to it too. That is consistency with the ruling and not a separate
+ * ruling, and it is written down as such in docs/church-process-decisions.md,
+ * so it is the one line here to revisit if the reading is wrong.
+ */
+async function ensureAssigneeInContext(
+  db: Database,
+  ctx: FollowupContext,
+  assignedToId: string,
+) {
+  if (ctx.kind === 'fellowship') {
+    const [row] = await db
+      .select({ memberId: fellowshipMembers.memberId })
+      .from(fellowshipMembers)
+      .where(
+        and(
+          eq(fellowshipMembers.fellowshipId, ctx.fellowshipId!),
+          eq(fellowshipMembers.memberId, assignedToId),
+          eq(fellowshipMembers.isActive, true),
+        ),
+      )
+      .limit(1);
+    if (!row) {
+      throw new ValidationError(
+        'A member of this fellowship can only be assigned to a member of that fellowship',
+      );
+    }
+    return;
+  }
+
+  if (ctx.kind === 'department') {
+    const [row] = await db
+      .select({ memberId: departmentMembers.memberId })
+      .from(departmentMembers)
+      .where(
+        and(
+          eq(departmentMembers.branchDepartmentId, ctx.departmentId!),
+          eq(departmentMembers.memberId, assignedToId),
+          eq(departmentMembers.isActive, true),
+        ),
+      )
+      .limit(1);
+    if (!row) {
+      throw new ValidationError(
+        'A member of this department can only be assigned to a member of that department',
+      );
+    }
+    return;
+  }
+
+  const [row] = await db
+    .select({ memberId: departmentMembers.memberId })
+    .from(departmentMembers)
+    .innerJoin(
+      branchDepartments,
+      eq(departmentMembers.branchDepartmentId, branchDepartments.id),
+    )
+    .innerJoin(departments, eq(branchDepartments.departmentId, departments.id))
+    .where(
+      and(
+        eq(branchDepartments.branchId, ctx.branchId),
+        eq(departments.departmentName, FOLLOW_UP_TEAM),
+        eq(branchDepartments.isActive, true),
+        eq(departmentMembers.memberId, assignedToId),
+        eq(departmentMembers.isActive, true),
+      ),
+    )
+    .limit(1);
+  if (!row) {
+    throw new ValidationError(
+      "Somebody on the branch queue can only be assigned to a member of that branch's Follow-Up Team",
+    );
+  }
+}
+
 export async function assignFollowup(
   db: Database,
   auth: AuthContext,
@@ -195,6 +290,8 @@ export async function assignFollowup(
   const assignee = rows.find((r) => r.id === input.assignedToId);
   if (!subject) throw new NotFoundError('Member not found');
   if (!assignee) throw new NotFoundError('Assignee not found');
+
+  await ensureAssigneeInContext(db, ctx, input.assignedToId);
 
   const [existing] = await db
     .select({ id: memberFollowupAssignments.id })
@@ -433,6 +530,52 @@ async function listUngroupedMembers(db: Database, branchId: string) {
               ),
             ),
         ),
+      ),
+    );
+}
+
+/**
+ * The people who may be given follow-up work in a context.
+ *
+ * This exists so the assign dialogs cannot offer somebody the server will then
+ * refuse. Before the ruling of 14/12/2026 both clients searched the whole
+ * member directory, which was honest about a permissive server; now it would
+ * be a dead end, the same shape of bug as a branch picker offering branches a
+ * grant does not cover.
+ *
+ * For a group it is the group's own active roster, which is the same set the
+ * queue already shows. For the branch queue it is deliberately NOT the queue's
+ * own rows: the queue is people in no group at all, and the people who follow
+ * them up are the branch's Follow-Up Team. Those two sets barely overlap, so
+ * the client cannot derive one from the other.
+ */
+export async function listAssignableMembers(
+  db: Database,
+  auth: AuthContext,
+  query: AssignmentQueueQuery,
+) {
+  const { ctx } = await resolveContext(db, query, auth);
+
+  if (ctx.kind !== 'branch') return loadRoster(db, ctx);
+
+  return db
+    .select({
+      memberId: members.id,
+      firstName: members.firstName,
+      lastName: members.lastName,
+      photoUrl: members.photoUrl,
+    })
+    .from(departmentMembers)
+    .innerJoin(members, eq(departmentMembers.memberId, members.id))
+    .innerJoin(branchDepartments, eq(departmentMembers.branchDepartmentId, branchDepartments.id))
+    .innerJoin(departments, eq(branchDepartments.departmentId, departments.id))
+    .where(
+      and(
+        eq(branchDepartments.branchId, ctx.branchId),
+        eq(departments.departmentName, FOLLOW_UP_TEAM),
+        eq(branchDepartments.isActive, true),
+        eq(departmentMembers.isActive, true),
+        eq(members.isActive, true),
       ),
     );
 }

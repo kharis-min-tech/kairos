@@ -57,14 +57,22 @@ function queueParams(ctx: MobileAssignmentContext): FollowupAssignmentQueueParam
   };
 }
 
+/** What the sheet is choosing from, named for the context the reader is in. */
+function candidateSubtitle(ctx: MobileAssignmentContext): string {
+  const who =
+    ctx.kind === 'fellowship'
+      ? 'another member of this fellowship'
+      : ctx.kind === 'department'
+        ? 'another member of this department'
+        : "a member of this branch's Follow-Up Team";
+  return `Choose ${who}. They will be able to log follow-ups and will see the telephone number.`;
+}
+
 export function FollowupAssignments({
   context,
-  /** The branch the member picker searches. */
-  pickerBranchId,
   enabled = true,
 }: {
   context: MobileAssignmentContext;
-  pickerBranchId?: string;
   enabled?: boolean;
 }) {
   const styles = useThemedStyles(makeStyles);
@@ -79,6 +87,19 @@ export function FollowupAssignments({
     queryKey: ['followups', 'assignments', params],
     enabled,
     queryFn: async () => (await api.followups.assignments.queue(params)).data ?? [],
+  });
+
+  /**
+   * Who may be given work here. Since the ruling of 14/12/2026 this is the
+   * group's own roster, or the branch's Follow-Up Team on the branch queue, so
+   * the sheet filters this rather than searching the directory: offering a
+   * choir member to an ushers lead would produce a refusal with nothing to do
+   * about it. Loaded only while the sheet is open.
+   */
+  const candidates = useQuery({
+    queryKey: ['followups', 'assignments', 'candidates', params],
+    enabled: enabled && !!assignTo,
+    queryFn: async () => (await api.followups.assignments.candidates(params)).data ?? [],
   });
 
   const invalidate = () => {
@@ -243,9 +264,21 @@ export function FollowupAssignments({
 
       <MemberPickerSheet
         open={!!assignTo}
-        branchId={pickerBranchId}
         title={assignTo ? `Who will follow up ${assignTo.firstName}?` : 'Assign'}
-        subtitle="They will be able to log follow-ups and will see the telephone number."
+        subtitle={candidateSubtitle(context)}
+        candidates={(candidates.data ?? []).map((m) => ({
+          id: m.memberId,
+          firstName: m.firstName,
+          lastName: m.lastName,
+          phone: null,
+          photoUrl: m.photoUrl,
+          meta: null,
+        }))}
+        emptyMessage={
+          assignTo
+            ? `There is nobody else here to assign ${assignTo.firstName} to.`
+            : 'Nobody here to assign.'
+        }
         // The subject themselves, and anyone already following them up: the
         // server rejects both, so offering them would produce a refusal the
         // reader cannot act on.

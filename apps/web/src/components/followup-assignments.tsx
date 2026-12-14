@@ -17,12 +17,11 @@ import type {
   FollowupAssignmentContextKind,
   FollowupAssignmentQueueRow,
 } from '@kairos/types';
-import { useDebounced } from '@/hooks/use-debounced';
-import { useMembers } from '@/hooks/use-members';
 import { MemberAvatar } from '@/components/member-avatar';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import {
   useAssignFollowup,
+  useAssignmentCandidates,
   useEndFollowupAssignment,
   useFollowupAssignmentQueue,
 } from '@/hooks/use-followup-assignments';
@@ -48,8 +47,12 @@ import {
  * two different jobs over the same person.
  */
 
-/** Minimum characters before the directory is searched. */
-const SEARCH_FLOOR = 2;
+/** What the eligible list is, named for the context the reader is in. */
+function candidateNoun(context: AssignmentContext): string {
+  if (context.kind === 'fellowship') return 'Choose another member of this fellowship';
+  if (context.kind === 'department') return 'Choose another member of this department';
+  return "Choose a member of this branch's Follow-Up Team";
+}
 
 export interface AssignmentContext {
   kind: FollowupAssignmentContextKind;
@@ -235,10 +238,15 @@ export function FollowupAssignmentsPanel({
 /**
  * Pick who will follow this person up.
  *
- * Searches the member directory rather than only the group's own roster: the
- * ruling names the lead, the deputy and the Main Pastor as the assigners and
- * says nothing about who may receive, and the server is permissive in the same
- * way. The copy names what the assignee gains so the choice is made knowingly.
+ * Offers only the people the server will accept, which since the ruling of
+ * 14/12/2026 is the group's own roster, or the branch's Follow-Up Team on the
+ * branch queue. It used to search the whole member directory, which was honest
+ * about a permissive server and would now be a dead end: you would pick a choir
+ * member and get a refusal with nothing to do about it.
+ *
+ * The box filters a list already loaded rather than searching the server, so an
+ * empty box shows the whole group. See `useAssignmentCandidates` for why that
+ * list does not page.
  */
 function AssignDialog({
   context,
@@ -256,24 +264,23 @@ function AssignDialog({
     id: string;
     firstName: string;
     lastName: string;
-    branchName: string;
     photoUrl: string | null;
   } | null>(null);
   const [notes, setNotes] = useState('');
   const assign = useAssignFollowup();
 
-  const debounced = useDebounced(term);
-  const results = useMembers(
-    { search: debounced, limit: 10 },
-    !picked && debounced.trim().length >= SEARCH_FLOOR,
-  );
+  const results = useAssignmentCandidates(queueParams(context), !picked);
 
   const subjectName = `${subject.firstName} ${subject.lastName}`;
   const alreadyHeld = new Set(subject.assignments.map((a) => a.assignedToId));
-  const rows = (results.data?.data ?? []).filter(
-    (m) => m.id !== subject.memberId && !alreadyHeld.has(m.id),
-  );
-  const searched = debounced.trim().length >= SEARCH_FLOOR;
+  const needle = term.trim().toLowerCase();
+  const rows = (results.data ?? [])
+    .filter((m) => m.memberId !== subject.memberId && !alreadyHeld.has(m.memberId))
+    .filter(
+      (m) =>
+        !needle ||
+        `${m.firstName} ${m.lastName}`.toLowerCase().includes(needle),
+    );
 
   const close = () => {
     setTerm('');
@@ -322,7 +329,6 @@ function AssignDialog({
                   <p className="truncate text-sm font-medium">
                     {picked.firstName} {picked.lastName}
                   </p>
-                  <p className="truncate text-xs text-muted-foreground">{picked.branchName}</p>
                 </div>
                 <Button
                   variant="ghost"
@@ -347,56 +353,51 @@ function AssignDialog({
             </div>
           ) : (
             <div className="space-y-2">
-              <Label htmlFor={searchId}>Search for the member</Label>
+              <Label htmlFor={searchId}>{candidateNoun(context)}</Label>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id={searchId}
                   value={term}
                   onChange={(e) => setTerm(e.target.value)}
-                  placeholder="Name or telephone number"
+                  placeholder="Filter by name"
                   className="pl-9"
                   autoComplete="off"
                 />
               </div>
 
-              {searched && results.isLoading && (
-                <p className="px-1 py-2 text-xs text-muted-foreground">Searching...</p>
+              {results.isLoading && (
+                <p className="px-1 py-2 text-xs text-muted-foreground">Loading...</p>
               )}
-              {searched && !results.isLoading && rows.length === 0 && (
+              {!results.isLoading && rows.length === 0 && (
                 <p className="px-1 py-2 text-xs text-muted-foreground">
-                  Nobody found. Anyone already following {subject.firstName} up is left out of
-                  these results.
+                  {term.trim()
+                    ? 'Nobody here by that name.'
+                    : `There is nobody else here to assign ${subject.firstName} to. Anyone already following them up is left out of this list.`}
                 </p>
               )}
               <ul className="divide-y divide-border">
                 {rows.map((m) => (
-                  <li key={m.id}>
+                  <li key={m.memberId}>
                     <button
                       type="button"
                       onClick={() =>
                         setPicked({
-                          id: m.id,
+                          id: m.memberId,
                           firstName: m.firstName,
                           lastName: m.lastName,
-                          branchName: m.branchName ?? '',
-                          photoUrl: m.photoUrl ?? null,
+                          photoUrl: m.photoUrl,
                         })
                       }
                       className="flex w-full items-center gap-3 px-1 py-2 text-left transition-colors hover:bg-foreground/[0.04]"
                     >
                       <MemberAvatar
-                        photoUrl={m.photoUrl ?? null}
+                        photoUrl={m.photoUrl}
                         firstName={m.firstName}
                         lastName={m.lastName}
                       />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">
-                          {m.firstName} {m.lastName}
-                        </span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {m.branchName}
-                        </span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {m.firstName} {m.lastName}
                       </span>
                     </button>
                   </li>

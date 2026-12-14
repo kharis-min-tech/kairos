@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FunctionalRole } from '@kairos/types';
 import type { Grant } from '@kairos/types';
-import { bdaOver, boundValues, testAuth } from '../test-helpers';
+import { bdaOver, boundValues, referencedColumns, testAuth } from '../test-helpers';
 import {
   assignFollowup,
   endAssignment,
+  listAssignableMembers,
   listContextAssignments,
 } from './assignments-service';
 
@@ -95,6 +96,15 @@ const bothActive = [
   { id: estherId, homeBranchId: branchId },
 ];
 
+/**
+ * The assignee belongs to the group: the lookup `assignFollowup` makes third,
+ * after the two people and before the duplicate check. Spelled out at every
+ * happy path rather than left to fall through, because `setupSelects` repeats
+ * its last result forever and a sequence one short would hand this query the
+ * duplicate check's answer.
+ */
+const assigneeInGroup = [{ memberId: estherId }];
+
 const FELLOWSHIP_ASSIGN = {
   contextKind: 'fellowship' as const,
   fellowshipId,
@@ -108,7 +118,7 @@ beforeEach(() => {
 
 describe('assignFollowup', () => {
   it("lets the fellowship's leader assign", async () => {
-    setupSelects([fellowshipRow], bothActive, []);
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, []);
     setupInsert([{ id: assignmentId }]);
 
     const created = await assignFollowup(
@@ -121,7 +131,7 @@ describe('assignFollowup', () => {
   });
 
   it("lets the branch's Main Pastor assign inside a group they do not lead", async () => {
-    setupSelects([fellowshipRow], bothActive, []);
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, []);
     setupInsert([{ id: assignmentId }]);
 
     await expect(
@@ -179,7 +189,7 @@ describe('assignFollowup', () => {
   });
 
   it("lets the department's lead assign", async () => {
-    setupSelects([deptRow], bothActive, []);
+    setupSelects([deptRow], bothActive, assigneeInGroup, []);
     setupInsert([{ id: assignmentId }]);
 
     await expect(
@@ -193,7 +203,7 @@ describe('assignFollowup', () => {
   });
 
   it("takes the branch from the CONTAINER, not from the caller", async () => {
-    setupSelects([{ ...fellowshipRow, branchId: otherBranchId }], bothActive, []);
+    setupSelects([{ ...fellowshipRow, branchId: otherBranchId }], bothActive, assigneeInGroup, []);
     setupInsert([{ id: assignmentId }]);
 
     await assignFollowup(
@@ -221,7 +231,7 @@ describe('assignFollowup', () => {
   });
 
   it('refuses a second active assignment of the same pair', async () => {
-    setupSelects([fellowshipRow], bothActive, [{ id: 'already-there' }]);
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, [{ id: 'already-there' }]);
 
     // Also enforced by the partial unique index. Caught here so a double-tap
     // in the UI reads as "already assigned" rather than a 500.
@@ -239,7 +249,7 @@ describe('assignFollowup', () => {
   });
 
   it('stamps the assigner', async () => {
-    setupSelects([fellowshipRow], bothActive, []);
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, []);
     setupInsert([{ id: assignmentId }]);
 
     await assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), FELLOWSHIP_ASSIGN);
@@ -261,7 +271,7 @@ describe('the branch queue', () => {
   };
 
   it("lets the branch's Follow-Up Team lead assign", async () => {
-    setupSelects([teamRow], bothActive, []);
+    setupSelects([teamRow], bothActive, assigneeInGroup, []);
     setupInsert([{ id: assignmentId }]);
 
     await expect(
@@ -270,7 +280,7 @@ describe('the branch queue', () => {
   });
 
   it("lets the branch's Main Pastor assign, without consulting the team at all", async () => {
-    setupSelects(bothActive, []);
+    setupSelects(bothActive, assigneeInGroup, []);
     setupInsert([{ id: assignmentId }]);
 
     // Confirmed 10/12/2026: the Main Pastor assigns on the branch queue too,
@@ -417,5 +427,208 @@ describe('listContextAssignments', () => {
     // inArray over an empty list is a SQL error in some drivers, and there is
     // nothing to ask about anyway.
     expect(chains.length).toBe(2);
+  });
+});
+
+/**
+ * The ruling of 14/12/2026, in the user's words: *how can an usher head assign
+ * choir follow up?* The person being handed the work has to belong to the group
+ * the work is in.
+ *
+ * Note which of the two people this constrains. The SUBJECT was already the
+ * group's own roster, because the follow-up services refuse to log on somebody
+ * who is not a member. This is about the ASSIGNEE, and `reads the assignee's id`
+ * below is the test that pins the difference: swap the two ids in the query and
+ * an ushers lead could hand a choir member an usher, which is the same defect
+ * wearing the other hat.
+ */
+describe('an assignee has to be in the group', () => {
+  const notInGroup: unknown[] = [];
+
+  it('refuses somebody who is not in the fellowship', async () => {
+    setupSelects([fellowshipRow], bothActive, notInGroup);
+
+    await expect(
+      assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), FELLOWSHIP_ASSIGN),
+    ).rejects.toThrow(/only be assigned to a member of that fellowship/);
+  });
+
+  it('refuses somebody who is not in the department', async () => {
+    setupSelects([deptRow], bothActive, notInGroup);
+
+    await expect(
+      assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
+        contextKind: 'department' as const,
+        departmentId: deptId,
+        memberId: graceId,
+        assignedToId: estherId,
+      }),
+    ).rejects.toThrow(/only be assigned to a member of that department/);
+  });
+
+  it("refuses somebody who is not in the branch's Follow-Up Team", async () => {
+    setupSelects([{ leadMemberId: LEADER, deputyMemberId: null }], bothActive, notInGroup);
+
+    await expect(
+      assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
+        contextKind: 'branch' as const,
+        memberId: graceId,
+        assignedToId: estherId,
+      }),
+    ).rejects.toThrow(/only be assigned to a member of that branch's Follow-Up Team/);
+  });
+
+  it('holds the Main Pastor to it as well as the lead', async () => {
+    // The ruling named the groups, not the assigner. Extending it to the Main
+    // Pastor is consistency rather than a separate decision, and it is written
+    // down as such in docs/church-process-decisions.md, so this test is where
+    // it gets corrected if that reading is wrong.
+    setupSelects([fellowshipRow], bothActive, notInGroup);
+
+    await expect(
+      assignFollowup(
+        mockDb,
+        testAuth({ memberId: PASTOR, branchId, grants: [pastorGrant(branchId)] }),
+        FELLOWSHIP_ASSIGN,
+      ),
+    ).rejects.toThrow(/only be assigned to a member of that fellowship/);
+  });
+
+  it("reads the assignee's id, not the subject's", async () => {
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, []);
+    setupInsert([{ id: assignmentId }]);
+
+    await assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), FELLOWSHIP_ASSIGN);
+
+    const where = chains
+      .map((c) => c['where']?.mock.calls[0]?.[0])
+      .find((node) => node && referencedColumns(node).includes('fellowship_id') &&
+        referencedColumns(node).includes('member_id'));
+    expect(where, 'no query checked fellowship membership').toBeTruthy();
+    const bound = boundValues(where);
+    expect(bound).toContain(estherId);
+    expect(bound).not.toContain(graceId);
+  });
+
+  it('lets the assignment through when they are in the group', async () => {
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, []);
+    setupInsert([{ id: assignmentId }]);
+
+    const created = await assignFollowup(
+      mockDb,
+      testAuth({ memberId: LEADER, branchId }),
+      FELLOWSHIP_ASSIGN,
+    );
+
+    expect(created.id).toBe(assignmentId);
+  });
+
+  /**
+   * These two read the bound conditions rather than the thrown message, because
+   * mocked rows cannot tell an active membership from a lapsed one, nor the
+   * Follow-Up Team from any other department. Both were written after the
+   * mutation that deleted the condition passed the suite untouched.
+   */
+  it('requires the group membership to be active, not merely to exist', async () => {
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, []);
+    setupInsert([{ id: assignmentId }]);
+
+    await assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), FELLOWSHIP_ASSIGN);
+
+    const where = chains
+      .map((c) => c['where']?.mock.calls[0]?.[0])
+      .find((n) => n && referencedColumns(n).includes('fellowship_id') &&
+        referencedColumns(n).includes('member_id'));
+    expect(referencedColumns(where)).toContain('is_active');
+    // Someone dropped from the fellowship last month must not still be
+    // assignable inside it.
+    expect(boundValues(where)).toContain(true);
+    expect(boundValues(where)).not.toContain(false);
+  });
+
+  it('checks the Follow-Up Team specifically, not any department the person is in', async () => {
+    setupSelects([{ leadMemberId: LEADER, deputyMemberId: null }], bothActive, assigneeInGroup, []);
+    setupInsert([{ id: assignmentId }]);
+
+    await assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
+      contextKind: 'branch' as const,
+      memberId: graceId,
+      assignedToId: estherId,
+    });
+
+    const where = chains
+      .map((c) => c['where']?.mock.calls[0]?.[0])
+      // Both the authority lookup and this check name the team, so match on
+      // the column only this one reads: the assignee's own membership row.
+      .find((n) => n && referencedColumns(n).includes('department_name') &&
+        referencedColumns(n).includes('member_id'));
+    expect(where, "the assignee's Follow-Up Team membership was never checked").toBeTruthy();
+    // Without this the branch queue would accept anyone in any department,
+    // which is the ushers problem again one level up.
+    expect(boundValues(where)).toContain('Follow-Up Team');
+  });
+});
+
+/**
+ * The list the assign dialogs offer. It exists so a client cannot put somebody
+ * in front of the lead that `assignFollowup` will then refuse, and it has to
+ * agree with `ensureAssigneeInContext` or it recreates the dead end it was
+ * written to close.
+ */
+describe('listAssignableMembers', () => {
+  const roster = [{ memberId: estherId, firstName: 'Esther', lastName: 'B', photoUrl: null }];
+
+  it("returns a fellowship's own roster", async () => {
+    setupSelects([fellowshipRow], roster);
+
+    const rows = await listAssignableMembers(mockDb, testAuth({ memberId: LEADER, branchId }), {
+      contextKind: 'fellowship',
+      fellowshipId,
+    });
+
+    expect(rows.map((r) => r.memberId)).toEqual([estherId]);
+    expect(boundValues(chains[1]!['where']!.mock.calls[0]![0])).toContain(fellowshipId);
+  });
+
+  it("returns the branch's Follow-Up Team, not the branch queue", async () => {
+    setupSelects([{ leadMemberId: LEADER, deputyMemberId: null }], roster);
+
+    await listAssignableMembers(mockDb, testAuth({ memberId: LEADER, branchId }), {
+      contextKind: 'branch',
+      branchId,
+    });
+
+    // The branch queue's rows are people in NO group; its candidates are the
+    // Follow-Up Team. Returning the queue here would offer the lead the very
+    // people they are trying to get followed up.
+    const where = chains[1]!['where']!.mock.calls[0]![0];
+    expect(boundValues(where)).toContain('Follow-Up Team');
+    expect(referencedColumns(where)).toContain('department_name');
+  });
+
+  it('refuses a caller who may not assign there', async () => {
+    setupSelects([fellowshipRow]);
+
+    // Same gate as assigning. Who is eligible is not public information: it is
+    // a group's membership list.
+    await expect(
+      listAssignableMembers(mockDb, testAuth({ memberId: 'nobody-1', branchId }), {
+        contextKind: 'fellowship',
+        fellowshipId,
+      }),
+    ).rejects.toThrow(/Only the fellowship leader/);
+  });
+
+  it('only offers active members', async () => {
+    setupSelects([deptRow], roster);
+
+    await listAssignableMembers(mockDb, testAuth({ memberId: LEADER, branchId }), {
+      contextKind: 'department',
+      departmentId: deptId,
+    });
+
+    const where = chains[1]!['where']!.mock.calls[0]![0];
+    expect(boundValues(where)).toContain(true);
+    expect(boundValues(where)).not.toContain(false);
   });
 });

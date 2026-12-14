@@ -382,13 +382,17 @@ export async function expressInterest(
   const [me] = await db
     .select({
       homeBranchId: members.homeBranchId,
-      completedAt: members.membershipClassCompletedAt,
+      // The FLAG, not the date. A member recorded by the onboarding backfill
+      // with no remembered date is just as confirmed as one with a date, and
+      // keying this guard off the timestamp would invite them to express
+      // interest in a class they already sat.
+      completed: members.membershipClassCompleted,
     })
     .from(members)
     .where(eq(members.id, auth.memberId))
     .limit(1);
   if (!me) throw new NotFoundError('Member not found');
-  if (me.completedAt) {
+  if (me.completed) {
     throw new ConflictError('You have already completed the membership class');
   }
 
@@ -854,7 +858,10 @@ export async function admitMembers(
     .select({
       id: members.id,
       homeBranchId: members.homeBranchId,
-      completedAt: members.membershipClassCompletedAt,
+      // The FLAG, not the date — see the note on the same pair in
+      // `expressMembershipInterest`. A backfilled Member whose date was never
+      // recorded must still be refused a second admission.
+      completed: members.membershipClassCompleted,
     })
     .from(members)
     .where(and(inArray(members.id, input.memberIds), eq(members.isActive, true)));
@@ -863,7 +870,7 @@ export async function admitMembers(
 
   // Already a confirmed Member — admitting them again would be a no-op at best
   // and a duplicate certification at worst.
-  const admissible = rows.filter((r) => !r.completedAt);
+  const admissible = rows.filter((r) => !r.completed);
   if (admissible.length === 0) {
     throw new ConflictError('Every selected member has already completed the class');
   }
@@ -1333,8 +1340,15 @@ export async function graduateMembers(
       })
       .where(eq(membershipEnrollments.id, enrollmentId));
 
-    // The single certification path, shared with the manual admin override.
-    await setMembershipClassCompleted(db, enrollment.memberId, completedAt, auth);
+    // The single certification path, shared with the manual admin override and
+    // with the onboarding backfill. A graduation always knows its date, so
+    // this is the one caller that never passes a null one.
+    await setMembershipClassCompleted(
+      db,
+      enrollment.memberId,
+      { completed: true, completedAt },
+      auth,
+    );
     graduated.push(enrollmentId);
 
     void notifyMembershipCohortGraduated(db, enrollment.memberId, cohortId).catch(
@@ -1384,11 +1398,19 @@ export async function getMyMembership(db: Database, auth: AuthContext) {
     .limit(1);
 
   const [member] = await db
-    .select({ completedAt: members.membershipClassCompletedAt })
+    .select({
+      completed: members.membershipClassCompleted,
+      completedAt: members.membershipClassCompletedAt,
+    })
     .from(members)
     .where(eq(members.id, auth.memberId))
     .limit(1);
 
+  // Two fields because they answer two questions. `confirmed` is whether the
+  // caller is a Member; `confirmedAt` is when, and is null both for someone
+  // who is not a Member and for a Member whose date was never recorded. A
+  // client that branches on `confirmedAt` alone gets the second case wrong.
+  const confirmed = member?.completed ?? false;
   const confirmedAt = member?.completedAt ?? null;
 
   if (!enrollment) {
@@ -1397,6 +1419,7 @@ export async function getMyMembership(db: Database, auth: AuthContext) {
       endedEnrollment: null,
       readiness: null,
       interest: interest ?? null,
+      confirmed,
       confirmedAt,
     };
   }
@@ -1427,6 +1450,7 @@ export async function getMyMembership(db: Database, auth: AuthContext) {
       },
       readiness: null,
       interest: interest ?? null,
+      confirmed,
       confirmedAt,
     };
   }
@@ -1437,6 +1461,7 @@ export async function getMyMembership(db: Database, auth: AuthContext) {
     endedEnrollment: null,
     readiness: detail.readiness,
     interest: interest ?? null,
+    confirmed,
     confirmedAt,
   };
 }

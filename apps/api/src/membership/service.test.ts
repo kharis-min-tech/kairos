@@ -327,7 +327,7 @@ describe('grading', () => {
 describe('expressing interest', () => {
   it('needs no capability — a plain member may join the pool', async () => {
     setupSelectSequence(
-      [{ homeBranchId: branchId, completedAt: null }], // the caller
+      [{ homeBranchId: branchId, completed: false }], // the caller
       [],                                             // no open enrolment
       [],                                             // not already waiting
     );
@@ -339,7 +339,7 @@ describe('expressing interest', () => {
 
   it('stores the class-day preference, start date and other-church answer', async () => {
     setupSelectSequence(
-      [{ homeBranchId: branchId, completedAt: null }],
+      [{ homeBranchId: branchId, completed: false }],
       [],
       [],
     );
@@ -364,7 +364,7 @@ describe('expressing interest', () => {
     // place on the waiting list over unanswered optional questions would be
     // the wrong trade, so this has to keep working.
     setupSelectSequence(
-      [{ homeBranchId: branchId, completedAt: null }],
+      [{ homeBranchId: branchId, completed: false }],
       [],
       [],
     );
@@ -381,13 +381,21 @@ describe('expressing interest', () => {
   });
 
   it('refuses when the caller has already completed the class', async () => {
-    setupSelectSequence([{ homeBranchId: branchId, completedAt: new Date('2026-01-01') }]);
+    setupSelectSequence([{ homeBranchId: branchId, completed: true }]);
+    await expect(expressInterest(mockDb, memberAuth)).rejects.toThrow(/already completed/i);
+  });
+
+  it('refuses a Member the backfill recorded without a date', async () => {
+    // The regression the flag exists to prevent: before migration 0073 this
+    // caller's only signal was a null timestamp, so the pool would have
+    // invited them to sit a class they had already sat.
+    setupSelectSequence([{ homeBranchId: branchId, completed: true, completedAt: null }]);
     await expect(expressInterest(mockDb, memberAuth)).rejects.toThrow(/already completed/i);
   });
 
   it('refuses when the caller is already enrolled in a cohort', async () => {
     setupSelectSequence(
-      [{ homeBranchId: branchId, completedAt: null }],
+      [{ homeBranchId: branchId, completed: false }],
       [{ id: enrollmentId }],
     );
     await expect(expressInterest(mockDb, memberAuth)).rejects.toThrow(/already enrolled/i);
@@ -395,7 +403,7 @@ describe('expressing interest', () => {
 
   it('refuses a second live entry for the same member', async () => {
     setupSelectSequence(
-      [{ homeBranchId: branchId, completedAt: null }],
+      [{ homeBranchId: branchId, completed: false }],
       [],
       [{ id: 'interest-1' }], // already waiting
     );
@@ -403,7 +411,7 @@ describe('expressing interest', () => {
   });
 
   it('stamps the home branch and an expiry so the entry can lapse', async () => {
-    setupSelectSequence([{ homeBranchId: branchId, completedAt: null }], [], []);
+    setupSelectSequence([{ homeBranchId: branchId, completed: false }], [], []);
     const insertSpy = vi.fn(() => createChain([{ id: 'interest-1' }]));
     (mockDb.insert as ReturnType<typeof vi.fn>).mockImplementation(insertSpy);
 
@@ -418,7 +426,7 @@ describe('expressing interest', () => {
   });
 
   it('settles expired entries before reading whether one is live', async () => {
-    setupSelectSequence([{ homeBranchId: branchId, completedAt: null }], [], []);
+    setupSelectSequence([{ homeBranchId: branchId, completed: false }], [], []);
     setupInsert([{ id: 'interest-1' }]);
 
     await expressInterest(mockDb, memberAuth);
@@ -496,7 +504,7 @@ describe('admission', () => {
   it('refuses when a selected member is enrolled in another cohort', async () => {
     setupSelectSequence(
       [cohort],
-      [{ id: memberId, homeBranchId: branchId, completedAt: null }],
+      [{ id: memberId, homeBranchId: branchId, completed: false }],
       [{ memberId }], // open elsewhere
     );
     await expect(
@@ -507,7 +515,7 @@ describe('admission', () => {
   it('flags an enrolment that came through the pool', async () => {
     setupSelectSequence(
       [cohort],
-      [{ id: memberId, homeBranchId: branchId, completedAt: null }],
+      [{ id: memberId, homeBranchId: branchId, completed: false }],
       [],           // none enrolled elsewhere
       [{ memberId }], // waiting in the pool
     );
@@ -524,7 +532,7 @@ describe('admission', () => {
   it('admits someone with no pool entry — the paper-signup case — and says so', async () => {
     setupSelectSequence(
       [cohort],
-      [{ id: memberId, homeBranchId: branchId, completedAt: null }],
+      [{ id: memberId, homeBranchId: branchId, completed: false }],
       [],
       [], // nobody waiting
     );
@@ -541,7 +549,7 @@ describe('admission', () => {
   it('closes the pool entry so nobody sits in the pool and a cohort at once', async () => {
     setupSelectSequence(
       [cohort],
-      [{ id: memberId, homeBranchId: branchId, completedAt: null }],
+      [{ id: memberId, homeBranchId: branchId, completed: false }],
       [],
       [{ memberId }],
     );
@@ -563,7 +571,7 @@ describe('admission', () => {
   it('refuses someone who has already completed the class', async () => {
     setupSelectSequence(
       [cohort],
-      [{ id: memberId, homeBranchId: branchId, completedAt: new Date('2026-01-01') }],
+      [{ id: memberId, homeBranchId: branchId, completed: true }],
     );
     await expect(
       admitMembers(mockDb, membershipAdminAuth, cohortId, { memberIds: [memberId] }),

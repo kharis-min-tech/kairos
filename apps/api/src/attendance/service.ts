@@ -398,16 +398,25 @@ export async function getService(db: Database, auth: AuthContext, id: string) {
   // Task #33 follow-up: single query yields total + per-category breakdown.
   // Inner join to members is safe because members are soft-deleted (never
   // hard-deleted) so every attendance row still resolves to a member row.
-  // Priority: confirmed Member (membership_class_completed_at IS NOT NULL)
-  // wins over memberType; otherwise partition by memberType so the four
-  // sub-counts sum to total.
+  // Priority: confirmed Member wins over memberType; otherwise partition by
+  // memberType so the four sub-counts sum to total.
+  //
+  // These four read `membership_class_completed`, the flag, and NOT the
+  // timestamp beside it. They are the only place in the API that restates
+  // `isRealMember()` as inline SQL rather than calling it, because a COUNT
+  // over a CASE cannot take a `SQL` condition the way a WHERE can. That makes
+  // them the one spot where the definition of "Member" can drift from the
+  // helper, so they are named here and covered by a test: migration 0073 made
+  // the date nullable for a Member whose branch never recorded it, and had
+  // these stayed on `IS NOT NULL` every such person would have been counted a
+  // returner on this one screen while counting as a Member everywhere else.
   const [counts] = await db
     .select({
       value: count(),
-      members: sql<number>`COUNT(CASE WHEN ${members.membershipClassCompletedAt} IS NOT NULL THEN 1 END)`,
-      returners: sql<number>`COUNT(CASE WHEN ${members.membershipClassCompletedAt} IS NULL AND ${members.memberType} = 'attendee' THEN 1 END)`,
-      visitors: sql<number>`COUNT(CASE WHEN ${members.membershipClassCompletedAt} IS NULL AND ${members.memberType} = 'visitor' THEN 1 END)`,
-      children: sql<number>`COUNT(CASE WHEN ${members.membershipClassCompletedAt} IS NULL AND ${members.memberType} = 'child' THEN 1 END)`,
+      members: sql<number>`COUNT(CASE WHEN ${members.membershipClassCompleted} THEN 1 END)`,
+      returners: sql<number>`COUNT(CASE WHEN NOT ${members.membershipClassCompleted} AND ${members.memberType} = 'attendee' THEN 1 END)`,
+      visitors: sql<number>`COUNT(CASE WHEN NOT ${members.membershipClassCompleted} AND ${members.memberType} = 'visitor' THEN 1 END)`,
+      children: sql<number>`COUNT(CASE WHEN NOT ${members.membershipClassCompleted} AND ${members.memberType} = 'child' THEN 1 END)`,
     })
     .from(serviceAttendance)
     .innerJoin(members, eq(serviceAttendance.memberId, members.id))

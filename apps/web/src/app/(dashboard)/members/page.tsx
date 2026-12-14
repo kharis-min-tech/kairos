@@ -292,11 +292,13 @@ export default function MembersPage() {
                           {member.phone && <p>{member.phone}</p>}
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             {/* Membership badge derives from the class-completion
-                                timestamp — the real signal per docs/domain-model.md
+                                FLAG — the real signal per docs/domain-model.md
                                 §0. memberType can drift (a member_type='member' row
-                                without a completed-at is not a confirmed Member) so
-                                we don't trust it for display. */}
-                            {member.membershipClassCompletedAt ? (
+                                that is not certified is not a confirmed Member) so
+                                we don't trust it for display. Nor the timestamp
+                                beside the flag, which is null for a Member the
+                                onboarding backfill recorded without a date. */}
+                            {member.membershipClassCompleted ? (
                               <span
                                 title="Confirmed Member, has completed the 4-week membership class"
                                 className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"

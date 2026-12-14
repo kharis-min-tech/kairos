@@ -196,6 +196,34 @@ No onward delegation by the people assigned, and no branch admin.
 **Why the Main Pastor is on both rows:** they carry pastoral responsibility for
 everybody in the branch, which is exactly who the branch queue is for.
 
+### You can only be assigned somebody from your own group
+
+> Decided 14/12/2026
+
+The person doing the following up has to belong to the group the assignment is
+made in. An ushers lead divides the ushers between ushers. They cannot hand one
+to somebody in the choir.
+
+| Context | Who can be assigned work in it |
+|---|---|
+| A fellowship | An active member of that fellowship |
+| A department | An active member of that department |
+| Members in no group at all | An active member of that branch's Follow-Up Team |
+
+In the user's words: *how can an usher head assign choir follow up?*
+
+**Why the branch row reads that way.** The ruling named groups, and the branch
+queue is the Follow-Up Team's own work, so the Follow-Up Team is its group. The
+constraint sits on the person being given the work, not on the person handing
+it out, so the Main Pastor assigning on the branch queue is held to the same
+rule as the Follow-Up Team lead. That row is consistency with the ruling rather
+than a separate ruling, so say if the Main Pastor should be able to reach
+outside the team.
+
+**What it does not change.** Nothing about who the follow-up is *for*. The
+subject is already the group's own roster, because the follow-up services
+refuse to log on somebody who is not a member.
+
 ### What somebody who is assigned can see
 
 > Decided 09/12/2026
@@ -418,23 +446,47 @@ class.
 
 ### The backfill
 
-> Decided earlier in the build
+> Decided earlier in the build, extended 14 December 2026
 
 Existing members who have already done Membership or New Believers are marked
 as completed. No session-by-session history is reconstructed.
+
+**A branch admin does the marking, in bulk, and may leave the date blank.**
+The tool is at `/admin/backfill`: pick the branch, pick the class, tick the
+people, and either set one date for everybody or tick "Date unknown". Pasting a
+list of names or emails ticks them for you.
+
+Blank is a real answer, not a missing one. A branch loading years of history
+often knows that someone sat the class and not when, and the honest record is
+"completed, date not recorded" rather than a day somebody guessed. Making that
+representable is why `members.membership_class_completed` was split from its
+timestamp in migration 0073.
+
+**It is not the ongoing path, and the screen says so.** A cohort that graduates
+in Kairos certifies its members automatically, and a New Believer advanced to
+Completed is stamped the same way. The backfill is for the one-time load, where
+years of history have no cohort rows to hang on.
+
+**Nothing is self-service here.** Who may confirm that somebody really did a
+class they say they did is still open, so the claim route was not built. Only
+a branch admin can record a completion, which matches how admission into a
+membership cohort already works.
+
+Two people in one branch with the same name are never guessed between: the
+paste panel asks which one.
 
 ---
 
 ## What is still open
 
-One practical arrangement, and one question the assignment work raised.
+Both of the questions this section used to hold were answered on 14 December
+2026 and have moved into the record above. One church-process question is left.
 
-1. **Can a lead assign somebody from outside the group?** A fellowship leader
-   dividing their list up can currently hand a member to anyone in the branch,
-   not only to another member of that fellowship. Nothing was decided about
-   this either way, so the software is permissive: it checks that the person
-   exists and is active, and nothing else. Say if an assignee should have to
-   belong to the group, and it becomes a one-line check.
+1. **Who may confirm a class completion somebody claims for themselves.** The
+   backfill is admin-only for now because of this. A member saying "I did the
+   membership class in 2019" is not evidence, and nobody has said whose word
+   settles it. Until that is answered there is no self-service route, and the
+   only cost is that a branch admin does the typing.
 
 2. **How a weekend breach report reaches the Data Protection Team.** Who decides
    is settled: the team owns the Article 33 notification call. But the 72-hour

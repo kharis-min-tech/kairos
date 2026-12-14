@@ -122,6 +122,16 @@ const navItems: NavItem[] = [
   { href: '/admin/branches', label: 'Branches', adminOnly: true, section: 'Organisation' },
   { href: '/admin/regions', label: 'Regions', adminOnly: true, section: 'Organisation' },
   { href: '/admin/oauth-clients', label: 'Connected apps', adminOnly: true, section: 'Organisation' },
+
+  // Onboarding only: recording class completions that predate Kairos. Gated on
+  // `branch:write` rather than `adminOnly`, because the people doing a branch's
+  // one-time load are its own admins, not the platform's. The page re-checks.
+  {
+    href: '/admin/backfill',
+    label: 'Past completions',
+    capability: 'branch:write',
+    section: 'Organisation',
+  },
 ];
 
 const NAV_ICONS: Record<string, React.ReactNode> = {

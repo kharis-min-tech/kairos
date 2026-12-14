@@ -194,7 +194,6 @@ export default function FellowshipFollowups() {
         {tab === 'assignments' ? (
           <FollowupAssignments
             context={{ kind: 'fellowship', fellowshipId }}
-            pickerBranchId={fellowship.data?.branchId}
             enabled={tab === 'assignments'}
           />
         ) : tab === 'overdue' ? (
