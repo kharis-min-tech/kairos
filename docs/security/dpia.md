@@ -730,11 +730,13 @@ a dated plan.
 >
 > **What this does not close, and both are now more important rather than less:**
 >
-> **1. The Article 33 call needs a named owner.** `incident-response.md` §1
-> assigned the breach-notification decision to the DPO. It now falls to the Data
-> Protection Team, and a team cannot make a decision at two in the morning
-> against a clock that does not pause for a weekend. Name an individual and a
-> deputy.
+> **1. The Article 33 call is owned — SETTLED 14/12/2026.**
+> `incident-response.md` §1 assigned the breach-notification decision to the
+> DPO; it now sits with the **Data Protection Team**, collectively, matching the
+> approved privacy statement. One thing follows from choosing a team over an
+> individual and is still open: a team cannot be reached at two in the morning
+> against a clock that does not pause for a weekend, so the team needs an
+> out-of-hours route into it.
 >
 > **2. A data protection professional is now the only independent reviewer.**
 > With no DPO, the consultee row in §2 marked "a data protection professional"

@@ -1,4 +1,4 @@
-import { eq, and, isNotNull, lte, gte, desc, sql, notExists } from 'drizzle-orm';
+import { eq, and, isNotNull, lte, gte, asc, desc, sql, notExists } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import {
   memberFollowups,
@@ -402,7 +402,18 @@ export interface DueFollowupRow {
 
 /**
  * Follow-ups whose next contact date has come due, across every context the
- * caller can see. Feeds the control centre's "Needs you" row.
+ * caller can see.
+ *
+ * Ordered OLDEST due date first (ruled 14/12/2026). It was `desc`, newest
+ * first, which combined with the 50-row default to hide exactly the wrong
+ * people: someone three weeks overdue sorted BELOW someone overdue since
+ * yesterday and fell off the end of the page. A care queue is triaged by who
+ * has waited longest, so the top of this list is now the person most overdue.
+ *
+ * Still capped rather than paginated — `limit` maxes at 100 and there is no
+ * `page`. That is tracked as its own piece of work across every queue; the
+ * ordering is what decides whether the cap hides the urgent rows or the
+ * quiet ones.
  */
 export async function listDueFollowups(
   db: Database,
@@ -434,7 +445,7 @@ export async function listDueFollowups(
         eq(members.isActive, true),
       ),
     )
-    .orderBy(desc(memberFollowups.nextFollowUpDate))
+    .orderBy(asc(memberFollowups.nextFollowUpDate))
     .limit(query.limit);
 
   return rows;

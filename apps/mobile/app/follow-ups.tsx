@@ -39,7 +39,12 @@ import {
   useColors,
 } from '@kairos/ui-native';
 import { formatShortDate } from '@kairos/core';
-import type { FollowupQueueRow, MeActivityItem, MeFollowupItem } from '@kairos/types';
+import type {
+  DueFollowupRow,
+  FollowupQueueRow,
+  MeActivityItem,
+  MeFollowupItem,
+} from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
 
@@ -75,9 +80,17 @@ function daysAgo(iso: string | null): number | null {
   return Math.max(0, Math.floor((Date.now() - then) / (1000 * 60 * 60 * 24)));
 }
 
-// The two queue tabs are branch-level work and only render for branch:write —
-// see apps/api/src/followups/service.ts, which enforces the same gate.
-type Tab = 'todo' | 'activity' | 'first-timers' | 'no-group';
+// The three queue tabs are branch-level work and only render for
+// branch:write — see apps/api/src/followups/service.ts, which enforces the
+// same gate.
+//
+// `todo` and `due` are NOT the same queue, which is the trap in this file.
+// `todo` is /api/me/followups: the caller's own workload, whatever their
+// altitude. `due` is /api/followups/due: every follow-up owed across the
+// branch, which is a superset and needs a grant. Web has had the second one
+// since the queues shipped; mobile had the endpoint, the client method and no
+// caller.
+type Tab = 'todo' | 'activity' | 'first-timers' | 'no-group' | 'due';
 
 /** Rows for the two branch queues. Same shape, different urgency. */
 function QueueList({
@@ -137,10 +150,89 @@ function QueueList({
   );
 }
 
+/**
+ * The branch-wide due list.
+ *
+ * Separate from `QueueList` rather than a prop on it: a queue row is a PERSON
+ * who needs contacting and keys by `memberId`, while a due row is a
+ * FOLLOW-UP that is owed and keys by its own id, so one person can appear
+ * twice here (once for their fellowship, once pastorally) and must not be
+ * de-duplicated into one line.
+ */
+function DueList({
+  rows,
+  loading,
+  onOpen,
+}: {
+  rows: DueFollowupRow[];
+  loading: boolean;
+  onOpen: (memberId: string) => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const c = useColors();
+
+  if (loading) {
+    return <ActivityIndicator color={c.primary} style={{ marginVertical: spacing.xl }} />;
+  }
+  if (rows.length === 0) {
+    return (
+      <View style={styles.empty}>
+        <EmptyState title="Nothing due" message="No follow-up in this branch is past its next contact date." />
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.listContent}>
+      {rows.map((row) => (
+        <Pressable
+          key={row.id}
+          testID={`due-row-${row.id}`}
+          onPress={() => onOpen(row.memberId)}
+          accessibilityRole="button"
+          accessibilityLabel={`${row.firstName} ${row.lastName}`}
+        >
+          <Card padding="md" style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowTitle}>
+                {row.firstName} {row.lastName}
+              </Text>
+              <Text style={styles.rowMeta} numberOfLines={1}>
+                {[
+                  CONTEXT_LABEL[row.contextKind] ?? row.contextKind,
+                  // dd/mm/yyyy via the shared helper. The web twin printed the
+                  // raw ISO string here, which is the one date format nobody
+                  // in the UK reads.
+                  row.nextFollowUpDate ? `due ${formatShortDate(row.nextFollowUpDate)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+            <ChevronRight color={c.inkVeryFaded} size={18} strokeWidth={1.5} />
+          </Card>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
+/**
+ * `contextKind` is the raw column value, so it arrives as `branch`, which
+ * means nothing to a reader. Pastoral is the word the rest of the product
+ * uses for a branch-context follow-up.
+ */
+const CONTEXT_LABEL: Record<string, string> = {
+  branch: 'Pastoral',
+  fellowship: 'Fellowship',
+  department: 'Department',
+};
+
 const TAB_LABEL: Record<Tab, string> = {
   todo: 'To do',
   'first-timers': 'First-timers',
   'no-group': 'No group',
+  due: 'Branch due',
   activity: 'My activity',
 };
 
@@ -148,6 +240,7 @@ const SUB_TITLE: Record<Tab, string> = {
   todo: 'Owe someone a call',
   'first-timers': 'Needs a first visit',
   'no-group': 'In no fellowship or department',
+  due: 'Owed across the branch',
   activity: 'Recently recorded',
 };
 
@@ -155,6 +248,9 @@ const SUB_META: Record<Tab, string> = {
   todo: 'Souls, meeting follow-ups, and new-believer mentees you look after.',
   'first-timers': 'They came and nobody has been in touch yet. Short clock.',
   'no-group': 'Already part of the church, but drifting. Longer clock.',
+  // Labelled "Branch due" rather than "Due" because "To do" sits beside it:
+  // the distinction is whose list it is, not how urgent it is.
+  due: 'Every follow-up with a next contact date now passed, whoever recorded it.',
   activity: 'Every touchpoint you’ve personally logged, most recent first.',
 };
 
@@ -170,9 +266,13 @@ export default function FollowUps() {
   // none: somebody wrote the intent, the call sites look correct, and the
   // behaviour silently ignores them.
   //
-  // `due` is the personal to-do queue; the other two are branch queues that
-  // only render for branch:write, so a requested tab the caller cannot see
-  // falls back rather than opening a tab that is not there.
+  // `?queue=due` maps to `todo`, NOT to the new `due` tab, and that is
+  // deliberate. The home card it comes from counts `listMyFollowups`, the
+  // caller's own workload, so landing on the branch-wide tab would show a
+  // different and larger number than the row the reader just tapped.
+  //
+  // The branch queues only render for branch:write, so a requested tab the
+  // caller cannot see falls back rather than opening a tab that is not there.
   const params = useLocalSearchParams<{ queue?: string }>();
   const requestedTab: Tab | null =
     params.queue === 'due'
@@ -206,6 +306,14 @@ export default function FollowUps() {
     enabled: canSeeQueues && tab === 'no-group',
   });
 
+  // Same key the web app uses, so the two clients share a cache entry shape
+  // and an invalidation from a logged follow-up reaches both.
+  const due = useQuery({
+    queryKey: ['followups', 'due', undefined],
+    queryFn: async () => (await api.followups.due()).data ?? [],
+    enabled: canSeeQueues && tab === 'due',
+  });
+
   const activity = useQuery({
     queryKey: ['me', 'activity'],
     queryFn: async () => (await api.me.activity()).data ?? [],
@@ -219,6 +327,11 @@ export default function FollowUps() {
    */
   const queueRows = (tab === 'first-timers' ? firstTimers.data : noGroup.data) ?? [];
   const queueFilter = useDateFilter(queueRows, (r) => localDay(r.since));
+
+  // Its own filter, not a third branch of `queueFilter`: a due row is dated by
+  // when the next contact is OWED, not by when the person appeared, so the
+  // two cannot share a date accessor.
+  const dueFilter = useDateFilter(due.data ?? [], (r) => localDay(r.nextFollowUpDate));
 
   const rows = useMemo(() => {
     const all = inbox.data ?? [];
@@ -275,9 +388,14 @@ export default function FollowUps() {
         <View style={{ width: 24 }} />
       </View>
 
-      <View style={styles.tabsRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabsScroll}
+        contentContainerStyle={styles.tabsRow}
+      >
         {((canSeeQueues
-          ? ['todo', 'first-timers', 'no-group', 'activity']
+          ? ['todo', 'first-timers', 'no-group', 'due', 'activity']
           : ['todo', 'activity']) as Tab[]).map((t) => {
           const active = t === tab;
           return (
@@ -292,7 +410,7 @@ export default function FollowUps() {
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       <View style={styles.subHeader}>
         <Text style={styles.subTitle}>{SUB_TITLE[tab]}</Text>
@@ -319,6 +437,22 @@ export default function FollowUps() {
               : 'Everyone here belongs to a fellowship or department.'
           }
         />
+        </>
+      ) : tab === 'due' ? (
+        <>
+          <View style={styles.filterWrap}>
+            <DateFilterCalendar
+              key="due"
+              state={dueFilter}
+              label="Filter follow-ups by date"
+              noun="follow-ups"
+            />
+          </View>
+          <DueList
+            rows={dueFilter.filtered}
+            loading={due.isLoading}
+            onOpen={(memberId) => router.push(`/members/${memberId}` as never)}
+          />
         </>
       ) : tab === 'todo' ? (
         <>
@@ -551,10 +685,16 @@ function makeStyles(c: ThemeColors) {
     gap: spacing.xs,
     paddingBottom: spacing.sm,
   },
+  // The scroller must not take the vertical space a flexed child would claim;
+  // without this the list below it loses a tab row's worth of height.
+  tabsScroll: { flexGrow: 0, flexShrink: 0 },
   tabBtn: {
-    flex: 1,
+    // Not `flex: 1`. A branch:write holder now has five tabs, and five equal
+    // flex children squeeze "First-timers" to an unreadable width on a narrow
+    // phone. The row scrolls instead, so each button is as wide as its label.
     alignItems: 'center',
     paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
     borderRadius: radii.md,
     backgroundColor: c.subtle,
   },

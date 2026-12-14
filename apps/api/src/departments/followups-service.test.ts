@@ -136,6 +136,27 @@ describe('createFollowup', () => {
       }),
     ).rejects.toThrow('Duration must be at least 1 minute');
   });
+
+  /**
+   * An explicit null is "I am not recording a duration", which is a different
+   * statement from zero and must not hit the minimum. `null < 1` coerces to
+   * `0 < 1` and is true, so the guard needs `!== null` as well as
+   * `!== undefined` — the fellowship twin has had both since it shipped and
+   * this one had only the second.
+   */
+  it('accepts an explicit null duration rather than reading it as zero', async () => {
+    setupSelectSequence([sampleBd], [{ id: 'dm-1' }]);
+    setupInsert([{ id: followupId, memberId: memberAId }]);
+    const result = await createFollowup(mockDb, adminAuth, branchDeptId, memberAId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+      durationMinutes: null,
+      notes: null,
+      nextFollowUpDate: null,
+      assignedToId: null,
+    });
+    expect(result.id).toBe(followupId);
+  });
 });
 
 // ── updateFollowup ────────────────────────────────────────

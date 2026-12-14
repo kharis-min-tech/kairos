@@ -138,6 +138,17 @@ either. Close the fellowship and start a new one at the other branch.
 **Why:** a fellowship is a group of people who meet in one place. "The same
 fellowship, somewhere else" does not describe anything real.
 
+### A fellowship leader sees the fellowships they lead, and no others
+
+> Decided 14/12/2026
+
+Browsing the fellowships directory, a leader sees their own groups only, not the
+rest of their branch's fellowships. This is how it has always worked; the
+question was whether that was an oversight. It was not, and nothing changes.
+
+**Why:** leading one group is not a reason to be shown the others. Anyone who
+needs the whole branch's view has a branch grant, which already gives it.
+
 ## 4. Outreach
 
 ### Whoever organises an outreach takes part in it
@@ -237,6 +248,18 @@ The person logging says each time what the contact was as: pastoral, their
 fellowship, or their department. The two records are visible to different
 people, and that is the point of asking.
 
+### The branch's due list starts with whoever has waited longest
+
+> Decided 14/12/2026
+
+The list of follow-ups that have come due across a branch is ordered oldest
+first, so the person nobody has rung for three weeks sits above the person who
+became due yesterday.
+
+**Why:** the list shows the first 50 and there is no page two yet, so the order
+decides who gets left off the end. It used to be newest first, which meant the
+people who had waited longest were exactly the ones who dropped out of sight.
+
 ## 6. Welfare and safeguarding
 
 ### One inbox for each branch
@@ -284,9 +307,30 @@ The approved Kharis Ministries Privacy Statement is right as published: we are
 not required by law to appoint one, and the responsibility sits with the Data
 Protection Team overseen by the Board.
 
-**Still open:** the breach decision in our incident response procedure, the call
-on whether something is reportable to the ICO within 72 hours, currently has no
-named owner. It needs one person named, and a deputy.
+### The Data Protection Team owns the breach decision
+
+> Decided 14/12/2026
+
+The call on whether something is reportable to the ICO within 72 hours belongs
+to the **Data Protection Team**, as a team. Not one named person with a deputy,
+which is what was proposed, and not the Incident Lead, who cannot overrule it. A
+disagreement goes to the Trustees, who decide inside whatever is left of the 72
+hours.
+
+**Why:** it is the same place the privacy statement already puts data protection
+responsibility, so the two documents agree without anyone having to remember a
+special case.
+
+**One thing to arrange.** The 72 hours start when we become aware of a breach and
+do not pause for a weekend, and a team cannot be telephoned the way a person can.
+So the team needs to agree who picks up an out-of-hours report and how they are
+reached. That is one rota entry or one shared contact point, not a second owner.
+
+**Also worth saying once:** whoever fixed a problem should not be the only person
+judging whether it was reportable. A designated officer would have given us that
+separation automatically; a team does not, because our technical lead may well
+sit on it. They take part, they are just never the only one assessing their own
+work.
 
 ## 7. Records and privacy
 
@@ -370,13 +414,13 @@ as completed. No session-by-session history is reconstructed.
 
 ## What is still open
 
-Two things in this document are decisions we have not finished taking. They are
-repeated here so they are easy to find.
+Both of the questions this section used to hold were answered on 14 December
+2026 and have moved into the record above. One practical arrangement is left.
 
-1. **Who owns the breach decision** in the incident response procedure, and who
-   deputises for them.
-2. **Whether a fellowship leader browsing the fellowships directory should see
-   the rest of their branch's fellowships**, or only the ones they lead. It
-   currently shows only the ones they lead, which looks wrong for a directory.
-   This has always behaved this way, so it is a question rather than a
-   regression.
+1. **How a weekend breach report reaches the Data Protection Team.** Who decides
+   is settled: the team owns the Article 33 notification call. But the 72-hour
+   clock starts when the church becomes aware of a breach and does not pause
+   over a weekend, and a team as such cannot be telephoned. One rota entry, or
+   one shared contact point that someone checks, closes this. It is an
+   arrangement to make rather than a decision to take, and it belongs to the
+   team rather than to the software.

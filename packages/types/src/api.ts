@@ -733,6 +733,23 @@ export interface CreateFellowshipFollowupRequest {
 
 export interface UpdateFellowshipFollowupRequest extends Partial<CreateFellowshipFollowupRequest> {}
 
+// ── Department Followups ───────────────────────────────────
+//
+// Deliberately the same shape as the fellowship pair above, and named anyway.
+// The api-client typed `departments.followups.create` as
+// `CreateFellowshipFollowupRequest`, which left a reader unable to tell
+// whether the two routes really share a contract or whether someone reached
+// for the nearest type. They do share it: one form on each platform builds the
+// payload and the caller picks the route.
+//
+// Named separately rather than aliased so the day a department follow-up
+// needs a field a fellowship one does not, the change lands here instead of
+// widening the fellowship request for both.
+
+export interface CreateDepartmentFollowupRequest extends CreateFellowshipFollowupRequest {}
+
+export interface UpdateDepartmentFollowupRequest extends Partial<CreateDepartmentFollowupRequest> {}
+
 // ── Branch Followups ───────────────────────────────────────
 //
 // The branch context is the one everybody has: people in no fellowship and no

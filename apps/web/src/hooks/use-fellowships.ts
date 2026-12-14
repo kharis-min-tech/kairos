@@ -255,17 +255,6 @@ export function useOverdueFellowshipFollowups(fellowshipId: string, days?: numbe
   });
 }
 
-export function useFellowshipMemberFollowups(fellowshipId: string, memberId: string) {
-  return useQuery({
-    queryKey: ['fellowships', fellowshipId, 'members', memberId, 'followups'],
-    queryFn: async () => {
-      const res = await api.fellowships.followups.listForMember(fellowshipId, memberId);
-      return res.data!;
-    },
-    enabled: !!fellowshipId && !!memberId,
-  });
-}
-
 export function useCreateFellowshipFollowup() {
   const qc = useQueryClient();
   return useMutation({

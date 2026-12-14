@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import type { FollowupQueueRow } from '@kairos/types';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useFirstTimerQueue, useNoGroupQueue, useDueFollowups } from '@/hooks/use-followups';
+import { formatShortDate } from '@kairos/core';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@kairos/ui';
 import {
   DateFilterCalendar,
@@ -26,6 +27,12 @@ import {
  * Fellowship and department follow-ups are not here; they live on their own
  * group pages, where the context is implicit in the page you are on.
  */
+const CONTEXT_LABEL: Record<string, string> = {
+  branch: 'Pastoral',
+  fellowship: 'Fellowship',
+  department: 'Department',
+};
+
 type Queue = 'first-timers' | 'no-group' | 'due';
 
 const QUEUES: Array<{ value: Queue; label: string }> = [
@@ -145,7 +152,15 @@ export default function FollowUpsPage() {
                         {row.firstName} {row.lastName}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {row.contextKind} · due {row.nextFollowUpDate}
+                        {/* `contextKind` is the raw column value, so a
+                            branch-context row said "branch". Pastoral is the
+                            word the rest of the product uses. The date was a
+                            raw ISO string, the one format nobody in the UK
+                            reads. */}
+                        {CONTEXT_LABEL[row.contextKind] ?? row.contextKind}
+                        {row.nextFollowUpDate
+                          ? ` · due ${formatShortDate(row.nextFollowUpDate)}`
+                          : null}
                       </p>
                     </div>
                     <span aria-hidden className="text-muted-foreground">

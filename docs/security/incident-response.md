@@ -23,27 +23,34 @@ table survives staffing changes — but somebody has to be written into each one
 |---|---|
 | **Incident Lead** | Declares the incident and its severity, owns the timeline, decides when it is closed. Does **not** make the Article 33 notification call — see §4. |
 | **Technical Lead** | Containment and recovery. Holds Cloudflare, PlanetScale and GitHub access. |
-| **Breach Decision Owner** — ***unassigned*** | Owns the breach assessment in §4, **makes the Article 33 notification call**, drafts the ICO notification, and drafts the Article 34 communication to members. **This was the DPO's role until 12/12/2026, when the church confirmed no DPO is designated.** The responsibility sits with the Data Protection Team, but the call itself needs one named person and a deputy — see the note below. |
+| **Breach Decision Owner** — **the Data Protection Team** | Owns the breach assessment in §4, **makes the Article 33 notification call**, drafts the ICO notification, and drafts the Article 34 communication to members. This was the DPO's role until 12/12/2026, when the church confirmed no DPO is designated. **Assigned to the Data Protection Team, collectively, on 14/12/2026**, matching the approved privacy statement, which places data protection responsibility with that team overseen by the Board. The team decides; no single member of it decides alone. |
 | **Safeguarding Lead** | Mandatory participant whenever children's data is in scope. Decides whether a safeguarding referral is needed independently of the data-protection question. |
 | **Church Leadership / Trustees** | Informed at Severity 1 and 2. Approve any external communication. |
 
-> **DECISION NEEDED: name the four remaining roles and a deputy for each, with contact details and an out-of-hours route.**
-> **This got harder on 12/12/2026, not easier.** The church confirmed no DPO is
-> designated, so the Article 33 call no longer has an owner by default. The
-> approved privacy statement assigns data protection responsibility to the Data
-> Protection Team overseen by the Board, which is the right answer for
-> accountability and the wrong shape for this decision: the 72-hour clock in §4
-> does not pause for a weekend, and a team cannot be woken up. **Name one person
-> for the Breach Decision Owner row and a deputy, with an out-of-hours route.**
-> That row is now the single most important unassigned field in this plan.
+> **DECISION NEEDED: name the three remaining roles and a deputy for each, with contact details and an out-of-hours route.**
+> The Breach Decision Owner row is settled (14/12/2026): the **Data Protection
+> Team** owns the Article 33 call, which matches the approved privacy statement
+> and the accountability the Board already holds. No DPO is designated and none
+> will be reintroduced.
+> **What the team still has to arrange, because the clock does not wait for it.**
+> The 72 hours in §4 run from the moment the church becomes aware of a breach,
+> including over a weekend, and a team as such cannot be paged. So the team needs
+> a standing answer to one question: **who on the team picks up an out-of-hours
+> report, and how are they reached?** That is a rota or a shared on-call route,
+> not a second named owner — the decision to own this collectively stands. Until
+> it is written down, a Friday-evening S1 relies on somebody happening to check
+> their messages, and the gap is in the awareness clock rather than in the
+> assessment.
+> **Separation of duties still applies, and now has to be kept by hand.** The
+> person who caused or fixed a breach must not be the sole judge of whether it is
+> notifiable. A designated DPO gave that separation by construction; a team does
+> not, because the Technical Lead may well sit on it. **Where the Technical Lead
+> is a member of the Data Protection Team, they take part in the assessment but
+> must not be the only member assessing their own containment work.**
 > **Recommended:** Incident Lead and Technical Lead may be the same person at
-> current scale, but the **DPO must not also be the Technical Lead** — the person
-> who caused or fixed a breach should not be the sole judge of whether it is
-> notifiable. With a designated DPO that separation now exists by construction,
-> which is a real improvement on the position this document was first drafted in.
-> The Safeguarding Lead role already exists in the system as an RBAC grant
-> (`SafeguardingLead` / `SafeguardingHead`), so the natural holder is whoever
-> holds that grant.
+> current scale. The Safeguarding Lead role already exists in the system as an
+> RBAC grant (`SafeguardingLead` / `SafeguardingHead`), so the natural holder is
+> whoever holds that grant.
 > **Trade-off:** a deputy for each role needs people who may not exist at current
 > scale. Where there is no deputy, write that down as an accepted
 > single-point-of-failure rather than leaving the cell blank.
@@ -274,9 +281,9 @@ more than it looks.
 
 | | Definition | Examples | Response |
 |---|---|---|---|
-| **S1** | Confirmed unauthorised access to, or loss of, special-category or children's data. Or total system compromise. | Children's health records read or exported by someone with no lawful reason. `JWT_SECRET` compromise (forgeable admin tokens — see `key-management.md` §1). `DATABASE_URL` or `CLOUDFLARE_API_TOKEN` leak. | Immediate. Incident Lead + Technical Lead + DPO + Safeguarding Lead + Trustees informed. Assume notifiable until shown otherwise. |
-| **S2** | Unauthorised access to member PII without special-category data, or a confirmed availability loss with data loss. | A branch admin accessing another branch's directory. Member records exposed by a broken access-control bug. Database data loss requiring a restore. | Within 4 hours. Lead + Technical + DPO. Article 33 assessment required. |
-| **S3** | A vulnerability with no evidence of exploitation; a near miss. | A missing authorisation check found in review. A secret committed and immediately rotated. Credential stuffing attempt with no successful sign-in. | Within 1 working day. Technical Lead, DPO informed. Usually not notifiable; **record why**. |
+| **S1** | Confirmed unauthorised access to, or loss of, special-category or children's data. Or total system compromise. | Children's health records read or exported by someone with no lawful reason. `JWT_SECRET` compromise (forgeable admin tokens — see `key-management.md` §1). `DATABASE_URL` or `CLOUDFLARE_API_TOKEN` leak. | Immediate. Incident Lead + Technical Lead + Data Protection Team + Safeguarding Lead + Trustees informed. Assume notifiable until shown otherwise. |
+| **S2** | Unauthorised access to member PII without special-category data, or a confirmed availability loss with data loss. | A branch admin accessing another branch's directory. Member records exposed by a broken access-control bug. Database data loss requiring a restore. | Within 4 hours. Lead + Technical + Data Protection Team. Article 33 assessment required. |
+| **S3** | A vulnerability with no evidence of exploitation; a near miss. | A missing authorisation check found in review. A secret committed and immediately rotated. Credential stuffing attempt with no successful sign-in. | Within 1 working day. Technical Lead, Data Protection Team informed. Usually not notifiable; **record why**. |
 | **S4** | Availability only, no personal data at risk. | Bad deploy, Worker erroring, PlanetScale outage. | Normal working hours. Technical Lead. Not a breach. |
 
 The five vulnerability classes found in the recent pre-release review —
@@ -370,7 +377,7 @@ Q4. Is it UNLIKELY to result in a risk to rights and freedoms?
     notification that turns out not to have been required far more kindly than a
     late or absent one.
 
-Q5. If notifiable: the DPO notifies the ICO within 72 hours of
+Q5. If notifiable: the Data Protection Team notifies the ICO within 72 hours of
     awareness, via the ICO's online breach-reporting service at ico.org.uk, or
     its helpline (0303 123 1113) if the service is unavailable.
     Article 33(3) requires: the nature of the breach; the categories and
@@ -394,11 +401,12 @@ Q7. Record it regardless of outcome. Article 33(5) requires a record of EVERY
     documented. §8 is where.
 ```
 
-> **DECISION NEEDED: who makes the final notification call, and who can be reached at a weekend.**
-> **Recommended:** the DPO decides and the Incident Lead cannot
-> override; a disagreement escalates to the Trustees, who decide within the
-> remaining clock. Both roles need an out-of-hours contact route, because the
-> 72 hours do not pause.
+> **SETTLED 14/12/2026: the Data Protection Team makes the final notification
+> call, and the Incident Lead cannot override it.** A disagreement escalates to
+> the Trustees, who decide within the remaining clock.
+> **Still to arrange: who can be reached at a weekend.** The 72 hours do not
+> pause, so the team needs an out-of-hours route into it — a rota or a shared
+> contact point, not a second named owner.
 > **Trade-off:** requiring two people slows the decision. It is the right trade:
 > the failure mode this guards against is a technical lead who has just fixed
 > something concluding, understandably, that it was not that bad.
@@ -597,10 +605,11 @@ also evidences that the plan is tested.
 
 ## 9. Open decisions, collected
 
-1. Name the four remaining roles in §1 and a deputy for each, with out-of-hours
-   contact. **The Breach Decision Owner is now unassigned**: that row belonged
-   to the DPO, and no DPO is designated as of 12/12/2026. It needs a named
-   person, a deputy and an out-of-hours route before the pilot.
+1. Name the three remaining roles in §1 and a deputy for each, with out-of-hours
+   contact. **The Breach Decision Owner is settled**: the Data Protection Team
+   owns the Article 33 call as of 14/12/2026, collectively, matching the
+   approved privacy statement. No DPO is designated and none will be
+   reintroduced.
 2. **Enable Logpush before the pilot** (§2). Confirmed off: it needs
    `"logpush": true` in both Worker configs *and* an account-level job. Adds a
    processor — see `ropa.md` §3.
@@ -613,9 +622,14 @@ also evidences that the plan is tested.
    and `donor_register_exported` for the forms and Gift Aid exports, which had
    the same defect (§2). All three bulk-export paths now leave a trail; none
    records field values, member ids or donor details.
-5. Confirm the DPO is reachable at a weekend, since the 72-hour clock does not
-   pause (§4). *The question of who decides is settled: the DPO decides, and the
-   Incident Lead cannot override.*
+5. **Agree the Data Protection Team's out-of-hours route**, since the 72-hour
+   clock does not pause (§4). *Who decides is settled — the team decides and the
+   Incident Lead cannot override — so what is left is purely how a weekend
+   report reaches them.* A team cannot be paged as such; one rota entry or one
+   shared contact point closes this.
+   Related, and worth settling in the same conversation: where the Technical
+   Lead sits on the Data Protection Team, they must not be the only member
+   assessing their own containment work (§1).
 6. Set the tabletop schedule (§7).
 7. Decide whether `member_roles.end_date` should be enforced, or dropped.
    **Recommended: enforced** — add `or(isNull(endDate), gte(endDate, today))` to
