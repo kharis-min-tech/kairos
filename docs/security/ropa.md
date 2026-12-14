@@ -41,12 +41,15 @@ brings Art. 38 independence, which means the person cannot be instructed on how
 to perform the role and cannot be dismissed for performing it. Those are real
 constraints on a small organisation. The church has chosen not to take them on.
 
-**Two things this does not settle, both carried forward:**
+**One thing this settles and one it does not:**
 
-1. **Who owns the Article 33 notification call.** `incident-response.md` §1
-   assigned it to the DPO. With no DPO it falls to the Data Protection Team,
-   but a team does not make a decision at two in the morning against a 72-hour
-   clock. A named individual and a deputy still have to own it.
+1. **Who owns the Article 33 notification call — SETTLED 14/12/2026.**
+   `incident-response.md` §1 assigned it to the DPO. With no DPO it now sits
+   with the **Data Protection Team**, collectively, which is the same place the
+   approved privacy statement puts data protection responsibility. What is left
+   is not ownership but reachability: a team cannot be paged at two in the
+   morning against a 72-hour clock, so the team needs an out-of-hours route
+   into it. That is a rota or a shared contact point, not a second owner.
 2. **Whether Art. 37(1)(c) is engaged at all.** "No DPO" is only a free choice
    if a DPO is not mandatory. Art. 37(1)(c) bites where core activities consist
    of large-scale processing of special category data, and this system holds

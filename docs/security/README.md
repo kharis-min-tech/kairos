@@ -98,9 +98,11 @@ rather than still asking:
 - **No DPO is designated** (12/12/2026). The approved privacy statement §2 is
   correct as published, and the documents that named an individual have been
   corrected to match it. Article 13(1)(b) asks for a DPO's contact details only
-  where one is designated, so that finding closes. What does not close: the
-  Article 33 breach-notification call was assigned to the DPO and still needs a
-  named owner (`incident-response.md` §1).
+  where one is designated, so that finding closes. The Article 33
+  breach-notification call, which had been assigned to the DPO, now sits with
+  the **Data Protection Team** (14/12/2026, `incident-response.md` §1). What is
+  still open there is only how a weekend report reaches the team, not who
+  decides.
 - The **controller is Kharis Ministries**, ICO registration **ZB659958**,
   renewing **12 February 2027**. "Kharis Church" is the operating name — one
   body, two names, so there is no Article 26 or 28 question between them. The

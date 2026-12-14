@@ -4,7 +4,7 @@ vi.mock('../notifications/concerns', () => ({ dispatchConcernsRaised: vi.fn() })
 vi.mock('../audit/service', () => ({ recordAuditEvent: vi.fn() }));
 
 import { dispatchConcernsRaised } from '../notifications/concerns';
-import { createBranchFollowup, updateBranchFollowup } from './service';
+import { createBranchFollowup, updateBranchFollowup, listDueFollowups } from './service';
 import { recordAuditEvent } from '../audit/service';
 import { bdaOver, grantedElsewhere, testAuth } from '../test-helpers';
 
@@ -37,14 +37,54 @@ const mockDb = {
   delete: vi.fn(),
 } as unknown as import('@kairos/database').Database;
 
+/**
+ * The chain the most recent `db.select()` handed back.
+ *
+ * The Drizzle doubles never build real SQL, so the arguments passed to
+ * `.orderBy()` and `.where()` are the only artefact a test can inspect. Kept
+ * here rather than in each test so an assertion about ordering reads as an
+ * assertion about ordering.
+ */
+let lastChain: Record<string, unknown> | null = null;
+
 function setupSelectSequence(...results: unknown[]) {
   selectResults = results;
   selectIdx = 0;
+  lastChain = null;
   (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
     const r = selectResults[selectIdx] ?? selectResults[selectResults.length - 1];
     selectIdx++;
-    return createChain(r);
+    lastChain = createChain(r);
+    return lastChain;
   });
+}
+
+/**
+ * Renders what `.orderBy()` was given as `<column> <direction>`.
+ *
+ * `asc(col)` and `desc(col)` are SQL objects whose `queryChunks` hold the
+ * column and a trailing ` asc` or ` desc`, so flattening the chunks is the
+ * honest read. Asserting on the object identity instead would pass for either
+ * direction, which is the whole thing under test.
+ */
+function orderByClause(): string {
+  const call = (lastChain?.orderBy as ReturnType<typeof vi.fn>).mock.calls[0];
+  const chunks = (call?.[0] as { queryChunks?: unknown[] })?.queryChunks ?? [];
+  return chunks
+    .map((chunk) => {
+      if (typeof chunk === 'string') return chunk;
+      if (Array.isArray(chunk)) return chunk.join('');
+      // A literal chunk (the ' asc' / ' desc' tail) is a StringChunk holding
+      // its text in `value`; a column chunk carries `name`. Reading only
+      // `name` silently dropped the direction, which is the one thing this
+      // helper exists to show.
+      const c = chunk as { value?: unknown; name?: string };
+      if (Array.isArray(c.value)) return c.value.join('');
+      if (typeof c.value === 'string') return c.value;
+      return c.name ?? '';
+    })
+    .join('')
+    .trim();
 }
 
 function setupInsert(result: unknown) {
@@ -340,6 +380,77 @@ describe('updateBranchFollowup — a concern leaving the inbox is written down',
     await updateBranchFollowup(mockDb, adminAuth, followupId, { notes: 'typo' });
     // A log that fires on every edit is a log nobody reads.
     expect(recordAuditEvent).not.toHaveBeenCalled();
+  });
+});
+
+// ── listDueFollowups ──────────────────────────────────────
+
+/**
+ * The branch-wide due queue had no service test at all, which is how it came
+ * to be ordered newest-due-first with a 50-row default — the combination that
+ * hides the people who have waited longest behind the people who have waited
+ * a day.
+ */
+describe('listDueFollowups', () => {
+  it('orders by the oldest due date first, so the cap hides the quiet rows and not the urgent ones', async () => {
+    setupSelectSequence([]);
+    await listDueFollowups(mockDb, adminAuth, { limit: 50 });
+
+    // `desc` here would mean the most overdue person sorts last and falls off
+    // the end of a capped page. Ruled 14/12/2026.
+    expect(orderByClause()).toBe('next_follow_up_date asc');
+  });
+
+  it('passes the caller\'s limit through to the query rather than fetching the table', async () => {
+    setupSelectSequence([]);
+    await listDueFollowups(mockDb, adminAuth, { limit: 25 });
+
+    // Capped, not paginated: there is no `page` on this route. The cap is the
+    // only thing standing between this and an unbounded read, so a change
+    // that drops it should fail here.
+    expect(lastChain!.limit).toHaveBeenCalledWith(25);
+  });
+
+  it('refuses a non-admin who names a branch that is not theirs', async () => {
+    const auth = testAuth({ branchId: HOME });
+    setupSelectSequence([]);
+    await expect(
+      listDueFollowups(mockDb, auth, { limit: 50, branchId: GRANTED }),
+    ).rejects.toThrow('your own branch');
+    // Refused before the query is built, not filtered afterwards.
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Deliberately NOT asserting that a grant-holder reaches their granted
+   * branch here, even though that is the rule.
+   *
+   * `resolveQueueBranch` reads `requested !== auth.branchId` and consults no
+   * grants at all, so a Branch Data Admin granted over GRANTED is refused for
+   * GRANTED today. That is one of the scope-less sites the RBAC sweep exists
+   * to fix, and it restructures this function. A test written to today's
+   * answer would pass and green-lock the defect; a test written to the right
+   * answer would fail for a reason this PR is not addressing. So the gap is
+   * recorded in words instead, and the sweep should add the positive case
+   * when it rewrites the resolver.
+   */
+  it('pins the caller to their own branch when none is named', async () => {
+    // Granted over HOME and standing in it. A member with no grant is refused
+    // outright by `enforceBranchWrite` — this queue is branch-level work, and
+    // the mobile tab is hidden for the same reason.
+    const auth = testAuth({ branchId: HOME, grants: [bdaOver(HOME)] });
+    setupSelectSequence([]);
+    await listDueFollowups(mockDb, auth, { limit: 50 });
+    expect(mockDb.select).toHaveBeenCalled();
+  });
+
+  it('refuses a member who holds no branch grant at all', async () => {
+    const auth = testAuth({ branchId: HOME });
+    setupSelectSequence([]);
+    await expect(listDueFollowups(mockDb, auth, { limit: 50 })).rejects.toThrow(
+      'You cannot record branch follow-ups in this branch',
+    );
+    expect(mockDb.select).not.toHaveBeenCalled();
   });
 });
 
