@@ -279,14 +279,14 @@ membersRouter.post(
   zValidator('json', setMembershipClassSchema),
   async (c) => {
     const auth = getAuth(c);
-    const { completedAt } = c.req.valid('json');
+    const { completed, completedAt } = c.req.valid('json');
     const member = await setMembershipClassCompleted(
       db,
       c.req.param('id'),
-      completedAt ? new Date(completedAt) : null,
+      { completed, completedAt: completedAt ? new Date(completedAt) : null },
       auth,
     );
-    return c.json(successResponse(member, completedAt ? 'Membership certified' : 'Membership cleared'));
+    return c.json(successResponse(member, completed ? 'Membership certified' : 'Membership cleared'));
   },
 );
 

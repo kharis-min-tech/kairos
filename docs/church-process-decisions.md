@@ -405,19 +405,50 @@ class.
 
 ### The backfill
 
-> Decided earlier in the build
+> Decided earlier in the build, extended 14 December 2026
 
 Existing members who have already done Membership or New Believers are marked
 as completed. No session-by-session history is reconstructed.
+
+**A branch admin does the marking, in bulk, and may leave the date blank.**
+The tool is at `/admin/backfill`: pick the branch, pick the class, tick the
+people, and either set one date for everybody or tick "Date unknown". Pasting a
+list of names or emails ticks them for you.
+
+Blank is a real answer, not a missing one. A branch loading years of history
+often knows that someone sat the class and not when, and the honest record is
+"completed, date not recorded" rather than a day somebody guessed. Making that
+representable is why `members.membership_class_completed` was split from its
+timestamp in migration 0073.
+
+**It is not the ongoing path, and the screen says so.** A cohort that graduates
+in Kairos certifies its members automatically, and a New Believer advanced to
+Completed is stamped the same way. The backfill is for the one-time load, where
+years of history have no cohort rows to hang on.
+
+**Nothing is self-service here.** Who may confirm that somebody really did a
+class they say they did is still open, so the claim route was not built. Only
+a branch admin can record a completion, which matches how admission into a
+membership cohort already works.
+
+Two people in one branch with the same name are never guessed between: the
+paste panel asks which one.
 
 ---
 
 ## What is still open
 
 Both of the questions this section used to hold were answered on 14 December
-2026 and have moved into the record above. One practical arrangement is left.
+2026 and have moved into the record above. One practical arrangement and one
+church-process question are left.
 
-1. **How a weekend breach report reaches the Data Protection Team.** Who decides
+1. **Who may confirm a class completion somebody claims for themselves.** The
+   backfill is admin-only for now because of this. A member saying "I did the
+   membership class in 2019" is not evidence, and nobody has said whose word
+   settles it. Until that is answered there is no self-service route, and the
+   only cost is that a branch admin does the typing.
+
+2. **How a weekend breach report reaches the Data Protection Team.** Who decides
    is settled: the team owns the Article 33 notification call. But the 72-hour
    clock starts when the church becomes aware of a breach and does not pause
    over a weekend, and a team as such cannot be telephoned. One rota entry, or

@@ -170,8 +170,11 @@ export default function MemberProfile() {
   });
 
   const setClassComplete = useMutation({
-    mutationFn: (completedAt: string | null) =>
-      api.members.setMembershipClass(id, completedAt),
+    // `completed` is the signal, `completedAt` only the date. See the api-client
+    // method: a date alone used to carry both meanings, so dropping it
+    // un-certified somebody.
+    mutationFn: (completion: { completed: boolean; completedAt?: string | null }) =>
+      api.members.setMembershipClass(id, completion),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['members'] });
       qc.invalidateQueries({ queryKey: ['members', id] });
@@ -214,7 +217,7 @@ export default function MemberProfile() {
 
   function markClassComplete() {
     const iso = new Date().toISOString();
-    setClassComplete.mutate(iso, {
+    setClassComplete.mutate({ completed: true, completedAt: iso }, {
       onError: (err) =>
         alert.info(
           'Save failed',
@@ -423,7 +426,9 @@ export default function MemberProfile() {
         : m.memberType === 'visitor'
           ? 'Visitor'
           : 'Member';
-  const isConfirmed = !!m.membershipClassCompletedAt && m.memberType === 'member';
+  // The FLAG, not the date. A Member the onboarding backfill recorded has the
+  // certification and no date.
+  const isConfirmed = m.membershipClassCompleted && m.memberType === 'member';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -559,11 +564,15 @@ export default function MemberProfile() {
             label="Member since"
             value={longDate(m.membershipDate)}
           />
-          {m.membershipClassCompletedAt ? (
+          {m.membershipClassCompleted ? (
             <InfoRow
               icon={<BadgeCheck color={c.gold} size={14} strokeWidth={1.5} />}
               label="Class completed"
-              value={longDate(m.membershipClassCompletedAt)}
+              value={
+                m.membershipClassCompletedAt
+                  ? longDate(m.membershipClassCompletedAt)
+                  : 'Date not recorded'
+              }
             />
           ) : null}
           {m.secondaryBranchId ? (
@@ -875,7 +884,7 @@ export default function MemberProfile() {
               </>
             ) : null}
 
-            {m.memberType === 'member' && !m.membershipClassCompletedAt && canManageMember ? (
+            {m.memberType === 'member' && !m.membershipClassCompleted && canManageMember ? (
               <Pressable
                 style={[styles.manageBtn, styles.manageBtnOutline]}
                 onPress={markClassComplete}
@@ -890,12 +899,13 @@ export default function MemberProfile() {
               </Pressable>
             ) : null}
 
-            {m.membershipClassCompletedAt ? (
+            {m.membershipClassCompleted ? (
               <View style={styles.confirmedRow}>
                 <BadgeCheck color={c.gold} size={14} strokeWidth={1.5} />
                 <Text style={styles.confirmedLabel}>
-                  Membership class completed{' '}
-                  {longDate(m.membershipClassCompletedAt)}
+                  {m.membershipClassCompletedAt
+                    ? `Membership class completed ${longDate(m.membershipClassCompletedAt)}`
+                    : 'Membership class completed. The date was not recorded.'}
                 </Text>
               </View>
             ) : null}

@@ -51,3 +51,6 @@ promo-video/
 
 # Persona screenshot output (scripts/persona-shots.sh)
 scripts/.out/
+
+# Local design-hook cache (impeccable skill)
+.impeccable/

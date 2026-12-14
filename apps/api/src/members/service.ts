@@ -563,6 +563,7 @@ export async function listMembers(
         // The REAL confirmed-Member signal per docs/domain-model.md §0 —
         // exposed on the list so the directory badge can trust class
         // completion directly instead of memberType, which can drift.
+        membershipClassCompleted: members.membershipClassCompleted,
         membershipClassCompletedAt: members.membershipClassCompletedAt,
         isActive: members.isActive,
         createdAt: members.createdAt,
@@ -650,6 +651,7 @@ export async function getMember(db: Database, memberId: string, auth: AuthContex
       approvalStatus: members.approvalStatus,
       systemRole: members.systemRole,
       memberType: members.memberType,
+      membershipClassCompleted: members.membershipClassCompleted,
       membershipClassCompletedAt: members.membershipClassCompletedAt,
       emailVerified: members.emailVerified,
       createdAt: members.createdAt,
@@ -1488,9 +1490,23 @@ export async function createMember(
 export async function setMembershipClassCompleted(
   db: Database,
   memberId: string,
-  completedAt: Date | null,
+  /**
+   * The flag and the date, together, because they are no longer the same
+   * question. `{ completed: true, completedAt: null }` is the legitimate
+   * "they did the class, nobody recorded when" the onboarding backfill writes;
+   * `{ completed: false }` clears the certification. A bare `Date | null`
+   * third argument, which is what this took until migration 0073, could not
+   * express the first case: null meant "clear it".
+   */
+  completion: { completed: boolean; completedAt: Date | null },
   auth: AuthContext,
 ) {
+  const { completed } = completion;
+  // Clearing the certification drops the date with it. The CHECK added in 0073
+  // permits flag-without-date, which is the backfill's legitimate case, and
+  // forbids date-without-flag, which is the direction that would silently
+  // undercount Members. Derived once here so the write below cannot disagree.
+  const completedAt = completed ? completion.completedAt : null;
   // Same inverted pair as `deactivateMember`; same fix. See the note there.
   const writableBranchIds = branchIdsWithCapability(auth, 'branch:write');
   if (writableBranchIds !== 'all' && writableBranchIds.length === 0) {
@@ -1508,7 +1524,7 @@ export async function setMembershipClassCompleted(
       firstName: members.firstName,
       lastName: members.lastName,
       homeBranchId: members.homeBranchId,
-      previousCompletedAt: members.membershipClassCompletedAt,
+      previousCompleted: members.membershipClassCompleted,
       branchName: branches.branchName,
     })
     .from(members)
@@ -1527,17 +1543,23 @@ export async function setMembershipClassCompleted(
   const [updated] = await db
     .update(members)
     .set({
+      membershipClassCompleted: completed,
+      // Null here means either "not certified" or "certified, date unknown".
+      // Which one is the flag's job to say, not this column's.
       membershipClassCompletedAt: completedAt,
-      memberType: completedAt ? 'member' : 'attendee',
+      memberType: completed ? 'member' : 'attendee',
       updatedAt: sql`NOW()`,
     })
     .where(eq(members.id, memberId))
     .returning();
 
-  // Notify on the null → timestamp transition only. Clearing the timestamp,
-  // or re-stamping an already-confirmed member, does not fire. Fire-and-forget
-  // — notification failures must not break the certification.
-  if (completedAt && !member.previousCompletedAt) {
+  // Notify on the false → true transition only. Clearing the certification,
+  // or re-stamping an already-confirmed member, does not fire. Reads the FLAG
+  // on both sides: a member the backfill recorded without a date has
+  // `previousCompleted` true and no timestamp, and gating on the timestamp
+  // would congratulate them a second time the day someone fills the date in.
+  // Fire-and-forget — notification failures must not break the certification.
+  if (completed && !member.previousCompleted) {
     try {
       const branchAuth = await resolveBranchAuthority(db, member.homeBranchId);
       const recipients = Array.from(new Set([member.id, ...branchAuth]));

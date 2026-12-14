@@ -1,8 +1,20 @@
 export const UK_DATE_LOCALE = 'en-GB';
 
-type DateInput = string | number | Date | null | undefined;
+export type DateInput = string | number | Date | null | undefined;
 
-function parseDateInput(value: DateInput): Date | null {
+/**
+ * The one place that decides what a date string means.
+ *
+ * A bare `YYYY-MM-DD` is read as a LOCAL date, not UTC. `new Date('2024-03-09')`
+ * is midnight UTC, which in a UTC-behind timezone prints as the 8th, so a date
+ * of birth or a class completion date typed in the UK would silently slip a
+ * day. Anything with a time in it is left to the platform.
+ *
+ * Exported because the API needs it too: the onboarding backfill takes a bare
+ * `YYYY-MM-DD` off the wire and must read it the same way the formatters do.
+ * Writing a second parser beside this one is how the off-by-a-day comes back.
+ */
+export function parseDateInput(value: DateInput): Date | null {
   if (value === null || value === undefined || value === '') return null;
 
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {

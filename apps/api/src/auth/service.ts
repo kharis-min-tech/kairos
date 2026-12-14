@@ -74,6 +74,7 @@ function toMemberProfile(row: typeof members.$inferSelect): MemberProfile {
     honorific: row.honorific,
     profession: row.profession,
     memberType: row.memberType as MemberProfile['memberType'],
+    membershipClassCompleted: row.membershipClassCompleted,
     membershipClassCompletedAt: row.membershipClassCompletedAt
       ? row.membershipClassCompletedAt.toISOString()
       : null,

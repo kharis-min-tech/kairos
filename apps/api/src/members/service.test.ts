@@ -834,47 +834,80 @@ describe('setMembershipClassCompleted', () => {
     firstName: 'John',
     lastName: 'Doe',
     homeBranchId: branchId,
-    previousCompletedAt: null,
+    previousCompleted: false,
     branchName: 'Lagos Branch',
   };
 
-  it('stamps the timestamp for an admin and dispatches lifecycle.member_confirmed', async () => {
+  it('stamps the certification for an admin and dispatches lifecycle.member_confirmed', async () => {
     setupSelect([memberRow]);
-    const updated = { ...sampleMemberFull, membershipClassCompletedAt: completedAt };
+    const updated = { ...sampleMemberFull, membershipClassCompleted: true, membershipClassCompletedAt: completedAt };
     setupUpdate([updated]);
-    const result = await setMembershipClassCompleted(mockDb, memberId, completedAt, adminAuth);
+    const result = await setMembershipClassCompleted(mockDb, memberId, { completed: true, completedAt }, adminAuth);
     expect(result).toEqual(updated);
     // Initial lookup + dispatch fan-out (branch authority + recipients + preferences).
     expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(1);
   });
 
-  it('does not dispatch when the timestamp is being re-set (idempotent)', async () => {
-    setupSelect([{ ...memberRow, previousCompletedAt: new Date('2025-01-01T00:00:00.000Z') }]);
-    const updated = { ...sampleMemberFull, membershipClassCompletedAt: completedAt };
+  it('does not dispatch when the certification is being re-set (idempotent)', async () => {
+    setupSelect([{ ...memberRow, previousCompleted: true }]);
+    const updated = { ...sampleMemberFull, membershipClassCompleted: true, membershipClassCompletedAt: completedAt };
     setupUpdate([updated]);
-    await setMembershipClassCompleted(mockDb, memberId, completedAt, adminAuth);
+    await setMembershipClassCompleted(mockDb, memberId, { completed: true, completedAt }, adminAuth);
     // Only the initial lookup — no dispatch fan-out.
     expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
-  it('clears the timestamp when given null and does not dispatch', async () => {
+  it('clears the certification when completed is false and does not dispatch', async () => {
     setupSelect([memberRow]);
-    const updated = { ...sampleMemberFull, membershipClassCompletedAt: null };
+    const updated = { ...sampleMemberFull, membershipClassCompleted: false, membershipClassCompletedAt: null };
     setupUpdate([updated]);
-    const result = await setMembershipClassCompleted(mockDb, memberId, null, adminAuth);
+    const result = await setMembershipClassCompleted(
+      mockDb, memberId, { completed: false, completedAt: null }, adminAuth,
+    );
     expect(result).toEqual(updated);
     expect(result?.membershipClassCompletedAt).toBeNull();
     expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
+  it('records a completion with no date, and still dispatches', async () => {
+    // Migration 0073's whole reason to exist: the onboarding backfill records
+    // a Member whose branch knows they sat the class and not when. Before the
+    // split this call was indistinguishable from clearing the certification.
+    setupSelect([memberRow]);
+    const updated = { ...sampleMemberFull, membershipClassCompleted: true, membershipClassCompletedAt: null };
+    setupUpdateTracked([updated]);
+    await setMembershipClassCompleted(
+      mockDb, memberId, { completed: true, completedAt: null }, adminAuth,
+    );
+    const set = updateSetArgs[0] as Record<string, unknown>;
+    expect(set['membershipClassCompleted']).toBe(true);
+    expect(set['membershipClassCompletedAt']).toBeNull();
+    expect(set['memberType']).toBe('member');
+    // The flag flipped false → true, so the member is told.
+    expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('drops the date when the certification is cleared, so the 0073 CHECK cannot fail', async () => {
+    setupSelect([{ ...memberRow, previousCompleted: true }]);
+    setupUpdateTracked([sampleMemberFull]);
+    await setMembershipClassCompleted(
+      mockDb, memberId, { completed: false, completedAt: new Date('2026-06-01T00:00:00.000Z') }, adminAuth,
+    );
+    const set = updateSetArgs[0] as Record<string, unknown>;
+    // A date with the flag false is the one drift direction the CHECK rejects,
+    // and it is the direction that would silently undercount Members.
+    expect(set['membershipClassCompleted']).toBe(false);
+    expect(set['membershipClassCompletedAt']).toBeNull();
+  });
+
   it('throws ForbiddenError for a plain member', async () => {
-    await expect(setMembershipClassCompleted(mockDb, memberId, completedAt, memberAuth))
+    await expect(setMembershipClassCompleted(mockDb, memberId, { completed: true, completedAt }, memberAuth))
       .rejects.toThrow('Only branch-tier admins can certify membership');
   });
 
   it('throws NotFoundError when the member is missing', async () => {
     setupSelect([]);
-    await expect(setMembershipClassCompleted(mockDb, memberId, completedAt, adminAuth))
+    await expect(setMembershipClassCompleted(mockDb, memberId, { completed: true, completedAt }, adminAuth))
       .rejects.toThrow('Member not found');
   });
 
@@ -893,7 +926,7 @@ describe('setMembershipClassCompleted', () => {
       ],
     };
     setupSelect([]); // narrowed lookup returns nothing
-    await expect(setMembershipClassCompleted(mockDb, memberId, completedAt, branchAdmin))
+    await expect(setMembershipClassCompleted(mockDb, memberId, { completed: true, completedAt }, branchAdmin))
       .rejects.toThrow('Member not found');
   });
 });
@@ -2908,7 +2941,7 @@ describe('group D: a write narrows to the branches the grant NAMES', () => {
     ['reactivateMember', (auth) => reactivateMember(mockDb, memberId, auth)],
     [
       'setMembershipClassCompleted',
-      (auth) => setMembershipClassCompleted(mockDb, memberId, new Date(), auth),
+      (auth) => setMembershipClassCompleted(mockDb, memberId, { completed: true, completedAt: new Date() }, auth),
     ],
   ];
 
