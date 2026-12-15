@@ -216,6 +216,33 @@ In the user's words: *how can an usher head assign choir follow up?*
 subject is already the group's own roster, because the follow-up services refuse
 to log on somebody who is not a member. This constrains who *receives* the work.
 
+### A campaign assignment can be given an end date
+
+> Decided 15/12/2026
+
+A campaign runs a few days, so an assignment made for one can be given the date
+it stops. Leave the date empty and the assignment runs until somebody ends it,
+which is every assignment the Follow-Up Team makes week to week.
+
+**Why it was needed.** Before this, two hundred campaign assignments stayed live
+until somebody ended them one at a time, so each campaign left its residue on
+top of the last one's. An assignment is what widens visibility past name, photo
+and branch, and a permanent widening created by a three-day event is hard to
+defend on data minimisation.
+
+**What was not built, and why.** Nothing bulk. Campaigns happen one to five
+times a year, so setting up a campaign is still one assignment at a time. At
+that rate a "campaign" concept in the software would cost more than it saves. If
+campaigns become monthly, revisit it.
+
+**What the assignee is told when it ends.** Nothing. Being handed off is a
+surprise and is notified; running out on the date the assigner chose is not, and
+a campaign would otherwise close with two hundred emails.
+
+**Still open.** The date is set when the assignment is made and cannot be
+changed afterwards. Extending or cutting short a running campaign would need an
+edit path, and nobody has asked for one.
+
 ### The branch queue is wide on purpose, and mass campaigns are why
 
 > Decided 14/12/2026, correcting a reading made the same day
