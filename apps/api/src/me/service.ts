@@ -41,6 +41,7 @@ import {
 } from '@kairos/utils';
 import { randomTokenHex, logger } from '@kairos/utils';
 import { authHasCapability } from '../lib/grants';
+import { isLiveAssignment } from '../lib/followup-tier';
 import { FunctionalRole, type Grant } from '@kairos/types';
 
 /**
@@ -965,7 +966,7 @@ export async function listMyFollowups(
     .where(
       and(
         eq(memberFollowupAssignments.assignedToId, auth.memberId),
-        eq(memberFollowupAssignments.isActive, true),
+        isLiveAssignment(),
         eq(members.isActive, true),
       ),
     )

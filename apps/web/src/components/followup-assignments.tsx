@@ -20,6 +20,8 @@ import type {
 } from '@kairos/types';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useMembers } from '@/hooks/use-members';
+import { formatShortDate } from '@kairos/core';
+import { DateSelect } from '@/components/date-select';
 import { MemberAvatar } from '@/components/member-avatar';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import {
@@ -49,6 +51,19 @@ import {
  * on somebody pastorally and a department lead checking on their serving are
  * two different jobs over the same person.
  */
+
+/**
+ * Earliest end date the picker offers.
+ *
+ * Tomorrow, not today: the server refuses an expiry already past, and an
+ * assignment that ends today has a few hours of life at best. A campaign is
+ * measured in days.
+ */
+function tomorrowIso(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
 
 /** What the list is, named for the context the reader is in. */
 function candidateNoun(context: AssignmentContext): string {
@@ -177,6 +192,14 @@ export function FollowupAssignmentsPanel({
                         <li key={a.id}>
                           <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-[#5D3FD3]/5 py-0.5 pl-2.5 pr-1 text-xs text-foreground">
                             {a.assignedToFirstName} {a.assignedToLastName}
+                            {a.expiresAt && (
+                              // A campaign assignment that does not say when it
+                              // runs out reads as a standing one, which defeats
+                              // the point of setting a date.
+                              <span className="text-muted-foreground">
+                                until {formatShortDate(a.expiresAt)}
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
@@ -271,6 +294,7 @@ function AssignDialog({
 }) {
   const searchId = useId();
   const notesId = useId();
+  const endsOnId = useId();
   const [term, setTerm] = useState('');
   const [picked, setPicked] = useState<{
     id: string;
@@ -279,6 +303,7 @@ function AssignDialog({
     photoUrl: string | null;
   } | null>(null);
   const [notes, setNotes] = useState('');
+  const [endsOn, setEndsOn] = useState('');
   const assign = useAssignFollowup();
 
   const needle = term.trim();
@@ -320,6 +345,7 @@ function AssignDialog({
     setTerm('');
     setPicked(null);
     setNotes('');
+    setEndsOn('');
     assign.reset();
     onClose();
   };
@@ -332,6 +358,10 @@ function AssignDialog({
         memberId: subject.memberId,
         assignedToId: picked.id,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
+        // End of the chosen day rather than its midnight, or an assignment set
+        // to end "on Friday" would stop conferring anything at the start of
+        // Friday, which is not what anybody picking a date means.
+        ...(endsOn ? { expiresAt: `${endsOn}T23:59:59.000Z` } : {}),
       },
       { onSuccess: close },
     );
@@ -383,6 +413,22 @@ function AssignDialog({
                   placeholder="Works nights, ring after six"
                   maxLength={200}
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor={endsOnId}>Ends on (optional)</Label>
+                <DateSelect
+                  id={endsOnId}
+                  value={endsOn}
+                  onChange={setEndsOn}
+                  minDate={tomorrowIso()}
+                  placeholder="Runs until you end it"
+                />
+                <p className="text-xs text-muted-foreground">
+                  {endsOn
+                    ? `${picked.firstName} stops being able to see ${subject.firstName}'s details after ${formatShortDate(endsOn)}.`
+                    : 'Leave this empty for an ordinary assignment. Set a date for a short campaign, and it ends itself.'}
+                </p>
               </div>
             </div>
           ) : (

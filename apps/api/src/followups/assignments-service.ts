@@ -13,7 +13,7 @@ import {
 import type { AuthContext } from '@kairos/types';
 import { FunctionalRole } from '@kairos/types';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@kairos/utils';
-import type { FollowupContext } from '../lib/followup-tier';
+import { isLiveAssignment, type FollowupContext } from '../lib/followup-tier';
 import type {
   AssignFollowupInput,
   EndAssignmentInput,
@@ -301,6 +301,12 @@ export async function assignFollowup(
         ...contextMatch(ctx),
         eq(memberFollowupAssignments.memberId, input.memberId),
         eq(memberFollowupAssignments.assignedToId, input.assignedToId),
+        // `isActive` alone, and NOT `isLiveAssignment()`, which is the one
+        // exception in this file. This query mirrors `uq_mfa_active_pair`,
+        // which is keyed on the flag and knows nothing about expiry. An expired
+        // row the nightly sweep has not reached yet still occupies the index,
+        // so asking the authority question here would let the insert through to
+        // a unique violation and a 500 instead of this conflict.
         eq(memberFollowupAssignments.isActive, true),
       ),
     )
@@ -320,6 +326,7 @@ export async function assignFollowup(
       assignedToId: input.assignedToId,
       assignedById: auth.memberId,
       notes: input.notes ?? null,
+      expiresAt: input.expiresAt ?? null,
     })
     .returning();
 
@@ -407,6 +414,7 @@ export async function listContextAssignments(
       assignedToFirstName: assignee.firstName,
       assignedToLastName: assignee.lastName,
       assignedAt: memberFollowupAssignments.assignedAt,
+      expiresAt: memberFollowupAssignments.expiresAt,
       notes: memberFollowupAssignments.notes,
     })
     .from(memberFollowupAssignments)
@@ -414,7 +422,7 @@ export async function listContextAssignments(
     .where(
       and(
         ...contextMatch(ctx),
-        eq(memberFollowupAssignments.isActive, true),
+        isLiveAssignment(),
         inArray(memberFollowupAssignments.memberId, roster.map((r) => r.memberId)),
       ),
     )

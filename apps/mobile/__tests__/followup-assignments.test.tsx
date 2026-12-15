@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const mockQueue = jest.fn();
 const mockAssign = jest.fn();
 const mockEnd = jest.fn();
+const mockCandidates = jest.fn();
 const mockAlertShow = jest.fn();
 
 jest.mock('react-native-safe-area-context', () => {
@@ -43,6 +44,7 @@ jest.mock('@/lib/api-client', () => ({
     followups: {
       assignments: {
         queue: (...a: unknown[]) => mockQueue(...a),
+        candidates: (...a: unknown[]) => mockCandidates(...a),
         assign: (...a: unknown[]) => mockAssign(...a),
         end: (...a: unknown[]) => mockEnd(...a),
       },
@@ -66,6 +68,8 @@ const grace = {
       assignedToFirstName: 'Esther',
       assignedToLastName: 'Boateng',
       assignedAt: '2026-12-01T10:00:00.000Z',
+      // Null is the common case: it runs until somebody ends it.
+      expiresAt: null,
       notes: null,
     },
   ],
@@ -172,5 +176,61 @@ describe('FollowupAssignments', () => {
     // A Branch Data Admin reaches this tab and is refused the read. Showing
     // "nobody here yet" instead would read as a data problem.
     await waitFor(() => expect(screen.getByText(/Only the department lead/)).toBeTruthy());
+  });
+});
+
+/**
+ * The end date, for the mass campaigns (option taken 15/12/2026).
+ *
+ * Deliberately NOT the same shape as web, and the difference is worth stating.
+ * On web the date sits in the assign dialog beside the notes, one per
+ * assignment. This screen has no dialog: picking somebody assigns them straight
+ * away, which is also why it has never sent notes. So the date sits at the top
+ * and applies to everything assigned from here, because a campaign has one end
+ * date for two hundred people.
+ */
+describe('the campaign end date', () => {
+  it('offers an end date, and says what leaving it empty means', async () => {
+    mockQueue.mockResolvedValue({ data: [grace] });
+    const screen = renderPanel();
+
+    await waitFor(() => expect(screen.getByText(/New assignments end on/i)).toBeTruthy());
+    expect(screen.getByText(/Leave it empty for ordinary follow-up/i)).toBeTruthy();
+  });
+
+  it('sends no expiry when none was set', async () => {
+    mockQueue.mockResolvedValue({ data: [michael] });
+    mockCandidates.mockResolvedValue({
+      data: [
+        { memberId: 'esther-1', firstName: 'Esther', lastName: 'Boateng', photoUrl: null },
+      ],
+    });
+    mockAssign.mockResolvedValue({ data: { id: 'a-9' } });
+    const screen = renderPanel();
+
+    await waitFor(() => expect(screen.getByText(/Michael/)).toBeTruthy());
+    fireEvent.press(screen.getByRole('button', { name: 'Assign' }));
+    await waitFor(() => expect(screen.getByText(/Esther Boateng/)).toBeTruthy());
+    fireEvent.press(screen.getByText(/Esther Boateng/));
+
+    // The common case, and the whole of the Follow-Up Team's weekly work.
+    await waitFor(() => expect(mockAssign).toHaveBeenCalled());
+    expect(mockAssign.mock.calls[0]![0]).not.toHaveProperty('expiresAt');
+  });
+
+  it('shows when an assignment runs out, on the chip', async () => {
+    mockQueue.mockResolvedValue({
+      data: [
+        {
+          ...grace,
+          assignments: [{ ...grace.assignments[0], expiresAt: '2026-12-20T23:59:59.000Z' }],
+        },
+      ],
+    });
+    const screen = renderPanel();
+
+    // UK order, via the shared formatter. A campaign assignment that does not
+    // say when it ends reads as a standing one.
+    await waitFor(() => expect(screen.getByText(/until 20\/12\/2026/i)).toBeTruthy());
   });
 });

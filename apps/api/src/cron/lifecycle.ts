@@ -10,6 +10,7 @@ import {
   resolveSafeguardingLeads,
 } from '../notifications/recipients';
 import { NotificationEventType, MINOR_AGE_THRESHOLD } from '@kairos/types';
+import { runFollowupAssignmentExpiry } from './followup-assignment-expiry';
 
 function memberPortalUrl(memberId: string): string {
   const base = process.env['FRONTEND_URL'] ?? 'http://localhost:3002';
@@ -198,8 +199,13 @@ export async function runVisitorPromotion(db: Database): Promise<number> {
 export async function runLifecycleCron(db: Database): Promise<{
   agedOut: number;
   promoted: number;
+  assignmentsExpired: number;
 }> {
   const agedOut = await runAgingOutTransition(db);
   const promoted = await runVisitorPromotion(db);
-  return { agedOut, promoted };
+  // Rides the nightly run rather than taking its own trigger, same as audit-log
+  // retention does. It is housekeeping: an expired assignment already confers
+  // nothing, so a missed run costs a freed index slot and no access at all.
+  const assignmentsExpired = await runFollowupAssignmentExpiry(db);
+  return { agedOut, promoted, assignmentsExpired };
 }

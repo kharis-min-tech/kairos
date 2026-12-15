@@ -5,6 +5,7 @@ import type { AuthContext } from '@kairos/types';
 import { NotificationEventType } from '@kairos/types';
 import { logger } from '@kairos/utils';
 import { dispatchNotification } from '../notifications/service';
+import { isLiveAssignment } from '../lib/followup-tier';
 
 /**
  * Handoffs: what happens to an assignment when the relationship it was made
@@ -111,7 +112,10 @@ async function endAssignments(
       endedById: auth.memberId,
       updatedAt: new Date(),
     })
-    .where(and(...conditions, eq(memberFollowupAssignments.isActive, true)))
+    // Live rows only, so an assignment that already expired is left for the
+    // nightly sweep to close as `expired` rather than being relabelled
+    // `joined_group` and notifying somebody whose reach had already lapsed.
+    .where(and(...conditions, isLiveAssignment()))
     .returning({
       id: memberFollowupAssignments.id,
       branchId: memberFollowupAssignments.branchId,

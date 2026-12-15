@@ -68,6 +68,27 @@ export const memberFollowupAssignments = pgTable('member_followup_assignments', 
   endedAt: timestamp('ended_at'),
   endedReason: varchar('ended_reason', { length: 30 }),
   endedById: uuid('ended_by_id').references(() => members.id, { onDelete: 'set null' }),
+  /**
+   * When this assignment stops conferring anything. Null means it runs until
+   * somebody ends it, which is every assignment the Follow-Up Team makes week
+   * to week.
+   *
+   * It exists for the mass campaigns: for a few days, anyone is assigned anyone
+   * (ruled 14/12/2026). Two hundred rows that each keep showing an assignee the
+   * subject's telephone number until a human clears them one at a time is a
+   * permanent widening created by a three-day event.
+   *
+   * **The date is the revocation.** Authority is computed per request from this
+   * row, so a live assignment is `is_active AND (expires_at IS NULL OR
+   * expires_at > now())` and the condition belongs at every one of those reads.
+   * `isLiveAssignment()` in `apps/api/src/lib/followup-tier.ts` is the only
+   * place it is written; do not inline `eq(isActive, true)` beside it.
+   *
+   * The nightly sweep that flips `isActive` is housekeeping rather than
+   * enforcement: `uq_mfa_active_pair` is keyed on `is_active`, so an expired
+   * row left reading as active would block the same pair next campaign.
+   */
+  expiresAt: timestamp('expires_at'),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -87,14 +108,20 @@ export const memberFollowupAssignments = pgTable('member_followup_assignments', 
   )`,
   sql`CHECK (
     ended_reason IS NULL OR ended_reason IN (
-      'unassigned', 'joined_group', 'left_group', 'assignee_left', 'subject_inactive'
+      'unassigned', 'joined_group', 'left_group', 'assignee_left', 'subject_inactive',
+      'expired'
     )
   )`,
   // An ended row carries both halves or neither.
   sql`CHECK ((is_active = true AND ended_at IS NULL) OR (is_active = false AND ended_at IS NOT NULL))`,
+  // A past expiry on a still-active row is exactly the state the sweep exists
+  // to clear, so it is legal. An expiry before the assignment was made is a
+  // typo: it would mean a row that granted nothing from the moment it existed.
+  sql`CHECK (expires_at IS NULL OR expires_at > assigned_at)`,
   // The partial unique index lives in migration 0074 — Drizzle's unique()
   // cannot express the WHERE, same as the one on active New Believers
-  // enrollments.
+  // enrollments. `idx_mfa_expiring`, the sweep's index, is in 0075 for the
+  // same reason.
 ]);
 
 export const memberFollowupAssignmentsRelations = relations(memberFollowupAssignments, ({ one }) => ({

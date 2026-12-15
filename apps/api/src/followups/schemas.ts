@@ -113,6 +113,25 @@ export const assignFollowupSchema = z
     /** The follower-upper. Their assignment is what lets them log and read. */
     assignedToId: z.string().uuid(),
     notes: z.string().max(1000).optional().nullable(),
+    /**
+     * When the assignment stops, for a mass campaign that runs a few days.
+     *
+     * Absent, the default and the whole of the Follow-Up Team's week-to-week
+     * work, means it runs until somebody ends it.
+     *
+     * Coerced because a client sends a string. Checked against the clock rather
+     * than only against `assigned_at`, because the table's CHECK permits a past
+     * expiry (that is the state the nightly sweep clears) while an assignment
+     * created already expired is a typo: it would grant nothing from the moment
+     * it was written and read on the queue as live until the sweep ran.
+     */
+    expiresAt: z.coerce
+      .date()
+      .refine((d) => d.getTime() > Date.now(), {
+        message: 'The end date has to be in the future',
+      })
+      .optional()
+      .nullable(),
   })
   .refine(contextIsConsistent, { message: CONTEXT_MESSAGE });
 export type AssignFollowupInput = z.infer<typeof assignFollowupSchema>;

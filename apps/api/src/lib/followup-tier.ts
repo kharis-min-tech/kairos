@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, or, type SQL } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { memberFollowupAssignments } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
@@ -71,6 +71,36 @@ function contextConditions(ctx: FollowupContext) {
  * Asked on every follow-up read and write, which is why migration 0074 gives
  * it a covering partial index.
  */
+/**
+ * What makes an assignment live, as a condition.
+ *
+ * **The only place this is written.** An assignment is live when it has not
+ * been ended AND its expiry, if it has one, is still ahead. Six queries decide
+ * authority or workload from this table, and a single one of them that checks
+ * `isActive` alone keeps showing an assignee the subject's telephone number
+ * past the date the assigner set. So the two halves travel together, always,
+ * and `eq(memberFollowupAssignments.isActive, true)` should not appear anywhere
+ * else in the codebase.
+ *
+ * The date is the revocation, not the nightly sweep: authority is computed per
+ * request, so access stops at the stroke of the expiry even if no cron has run
+ * since. The sweep that flips `isActive` afterwards is housekeeping for
+ * `uq_mfa_active_pair`, which is keyed on that flag and would otherwise block
+ * the same pair being assigned again next campaign.
+ *
+ * `null` expiry is the common case, and the whole of the Follow-Up Team's
+ * week-to-week work: it runs until somebody ends it.
+ */
+export function isLiveAssignment(now: Date = new Date()): SQL {
+  return and(
+    eq(memberFollowupAssignments.isActive, true),
+    or(
+      isNull(memberFollowupAssignments.expiresAt),
+      gt(memberFollowupAssignments.expiresAt, now),
+    ),
+  )!;
+}
+
 export async function hasActiveAssignment(
   db: Database,
   auth: AuthContext,
@@ -85,7 +115,7 @@ export async function hasActiveAssignment(
         ...contextConditions(ctx),
         eq(memberFollowupAssignments.memberId, memberId),
         eq(memberFollowupAssignments.assignedToId, auth.memberId),
-        eq(memberFollowupAssignments.isActive, true),
+        isLiveAssignment(),
       ),
     )
     .limit(1);
@@ -112,7 +142,7 @@ export async function assignedSubjectIds(
       and(
         ...contextConditions(ctx),
         eq(memberFollowupAssignments.assignedToId, auth.memberId),
-        eq(memberFollowupAssignments.isActive, true),
+        isLiveAssignment(),
       ),
     );
   return Array.from(new Set(rows.map((r) => r.memberId)));

@@ -707,3 +707,107 @@ describe('listAssignableMembers', () => {
     expect(boundValues(where)).not.toContain(false);
   });
 });
+
+/**
+ * The end date, for the mass campaigns. Option taken 15/12/2026: an assignment
+ * can be given an expiry when it is made, and the date is the revocation
+ * because authority is computed per request. The nightly sweep that follows is
+ * housekeeping for `uq_mfa_active_pair`, not enforcement.
+ */
+describe('an assignment can be given an end date', () => {
+  const expiresAt = new Date('2026-12-20T09:00:00.000Z');
+
+  it('stores the date it was given', async () => {
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, []);
+    setupInsert([{ id: assignmentId }]);
+
+    await assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), {
+      ...FELLOWSHIP_ASSIGN,
+      expiresAt,
+    });
+
+    const values = (mockDb.insert as ReturnType<typeof vi.fn>).mock.results[0]!
+      .value['values'].mock.calls[0][0];
+    expect(values.expiresAt).toBe(expiresAt);
+  });
+
+  it('stores null when none was given, which is the common case', async () => {
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, []);
+    setupInsert([{ id: assignmentId }]);
+
+    await assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), FELLOWSHIP_ASSIGN);
+
+    // Every assignment the Follow-Up Team makes week to week runs until
+    // somebody ends it. Undefined here would write SQL DEFAULT rather than
+    // null, which is the same thing today and would stop being so the moment
+    // the column gained one.
+    const values = (mockDb.insert as ReturnType<typeof vi.fn>).mock.results[0]!
+      .value['values'].mock.calls[0][0];
+    expect(values.expiresAt).toBeNull();
+  });
+
+  it('checks the duplicate pair on the FLAG, not on the expiry', async () => {
+    setupSelects([fellowshipRow], bothActive, assigneeInGroup, [{ id: 'already-there' }]);
+
+    await expect(
+      assignFollowup(mockDb, testAuth({ memberId: LEADER, branchId }), FELLOWSHIP_ASSIGN),
+    ).rejects.toThrow(/already assigned/);
+
+    // The one place in this file that must NOT use `isLiveAssignment`. It
+    // mirrors `uq_mfa_active_pair`, which is keyed on the flag and knows
+    // nothing about expiry, so an expired row the sweep has not reached still
+    // occupies the index. Asking the authority question here would let the
+    // insert through to a unique violation and a 500 instead of this conflict.
+    const where = chains
+      .map((c) => c['where']?.mock.calls[0]?.[0])
+      .find((n) => n && referencedColumns(n).includes('assigned_to_id'));
+    expect(referencedColumns(where)).toContain('is_active');
+    expect(referencedColumns(where)).not.toContain('expires_at');
+  });
+
+  it('shows the date on the queue, so a lead can see what they set', async () => {
+    setupSelects(
+      [fellowshipRow],
+      [{ memberId: graceId, firstName: 'Grace', lastName: 'M', photoUrl: null }],
+      [
+        {
+          id: assignmentId,
+          memberId: graceId,
+          assignedToId: estherId,
+          assignedToFirstName: 'Esther',
+          assignedToLastName: 'B',
+          assignedAt: new Date(),
+          expiresAt,
+          notes: null,
+        },
+      ],
+    );
+
+    const rows = await listContextAssignments(mockDb, testAuth({ memberId: LEADER, branchId }), {
+      contextKind: 'fellowship',
+      fellowshipId,
+    });
+
+    // A campaign assignment that does not say when it ends is indistinguishable
+    // from a standing one, which defeats the point of setting a date.
+    expect(rows[0]!.assignments[0]!.expiresAt).toBe(expiresAt);
+  });
+
+  it('narrows the queue to live assignments', async () => {
+    setupSelects(
+      [fellowshipRow],
+      [{ memberId: graceId, firstName: 'Grace', lastName: 'M', photoUrl: null }],
+      [],
+    );
+
+    await listContextAssignments(mockDb, testAuth({ memberId: LEADER, branchId }), {
+      contextKind: 'fellowship',
+      fellowshipId,
+    });
+
+    // Between the expiry passing and the sweep running, an expired row must not
+    // read as somebody holding this person, or the lead sees cover that is not
+    // there.
+    expect(referencedColumns(chains[2]!['where']!.mock.calls[0]![0])).toContain('expires_at');
+  });
+});

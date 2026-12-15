@@ -2151,6 +2151,11 @@ export interface FollowupAssignmentSummary {
   assignedToFirstName: string | null;
   assignedToLastName: string | null;
   assignedAt: string;
+  /**
+   * When it stops, for a campaign that runs a few days. Null, the common case,
+   * means it runs until somebody ends it.
+   */
+  expiresAt: string | null;
   notes: string | null;
 }
 
@@ -2195,6 +2200,15 @@ export interface AssignFollowupRequest {
   /** The follower-upper. Their assignment is what lets them log and read. */
   assignedToId: string;
   notes?: string | null;
+  /**
+   * When the assignment stops, ISO. For the mass campaigns that run a few days.
+   *
+   * Absent means it runs until somebody ends it, which is every assignment the
+   * Follow-Up Team makes week to week. Must be in the future: the server
+   * refuses a date already past, because such a row would grant nothing from
+   * the moment it was written.
+   */
+  expiresAt?: string | null;
 }
 
 export interface FollowupAssignmentQueueParams {
@@ -2218,6 +2232,7 @@ export interface FollowupAssignment {
   assignedToId: string;
   assignedById: string;
   assignedAt: string;
+  expiresAt: string | null;
   isActive: boolean;
   endedAt: string | null;
   endedReason:
@@ -2226,6 +2241,8 @@ export interface FollowupAssignment {
     | 'left_group'
     | 'assignee_left'
     | 'subject_inactive'
+    // Written only by the nightly sweep, never by a client.
+    | 'expired'
     | null;
   endedById: string | null;
   notes: string | null;

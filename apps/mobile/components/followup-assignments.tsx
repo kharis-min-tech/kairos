@@ -6,6 +6,7 @@ import {
   Avatar,
   Button,
   Card,
+  DatePicker,
   EmptyState,
   radii,
   spacing,
@@ -18,6 +19,7 @@ import type {
   FollowupAssignmentQueueParams,
   FollowupAssignmentQueueRow,
 } from '@kairos/types';
+import { formatShortDate } from '@kairos/core';
 import { api } from '@/lib/api-client';
 import { alert } from '@/lib/alert';
 import { MemberPickerSheet } from '@/components/member-picker-sheet';
@@ -57,6 +59,16 @@ function queueParams(ctx: MobileAssignmentContext): FollowupAssignmentQueueParam
   };
 }
 
+/**
+ * Earliest end date offered. Tomorrow, not today: the server refuses an expiry
+ * already past, and a campaign is measured in days.
+ */
+function tomorrow(): Date {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d;
+}
+
 /** What the sheet is choosing from, named for the context the reader is in. */
 function candidateSubtitle(ctx: MobileAssignmentContext): string {
   if (ctx.kind === 'branch') {
@@ -85,6 +97,17 @@ export function FollowupAssignments({
 
   const [assignTo, setAssignTo] = useState<FollowupAssignmentQueueRow | null>(null);
   const [unassignedOnly, setUnassignedOnly] = useState(false);
+  /**
+   * One end date for everything assigned from here, rather than one per person.
+   *
+   * Deliberately different from web, where the date sits in the assign dialog
+   * beside the notes. This screen has no dialog: picking somebody assigns them
+   * straight away, which is also why it has never sent notes. A campaign has
+   * one end date for two hundred people, so setting it once at the top and then
+   * assigning is the shape that actually fits, and typing a date two hundred
+   * times is the shape that does not.
+   */
+  const [endsOn, setEndsOn] = useState('');
 
   const queue = useQuery({
     queryKey: ['followups', 'assignments', params],
@@ -117,6 +140,9 @@ export function FollowupAssignments({
           ...params,
           memberId: vars.memberId,
           assignedToId: vars.assignedToId,
+          // End of the chosen day, not its midnight: an assignment set to end
+          // "on Friday" must last through Friday.
+          ...(endsOn ? { expiresAt: `${endsOn}T23:59:59.000Z` } : {}),
         })
       ).data!,
     onSuccess: () => {
@@ -200,6 +226,21 @@ export function FollowupAssignments({
         ) : null}
       </View>
 
+      <Card padding="md" style={{ gap: spacing.xs }}>
+        <DatePicker
+          label="New assignments end on (optional)"
+          value={endsOn}
+          onChange={setEndsOn}
+          minimumDate={tomorrow()}
+          placeholder="They run until you end them"
+        />
+        <Text style={styles.endsOnHint}>
+          {endsOn
+            ? `Anyone you assign below stops seeing contact details after ${formatShortDate(endsOn)}.`
+            : 'Set a date for a short campaign and the assignments end themselves. Leave it empty for ordinary follow-up.'}
+        </Text>
+      </Card>
+
       {shown.length === 0 && rows.length === 0 ? (
         <Card padding="md">
           <EmptyState message="Nobody to assign yet." />
@@ -226,6 +267,7 @@ export function FollowupAssignments({
                   <View key={a.id} style={styles.chip}>
                     <Text style={styles.chipText} numberOfLines={1}>
                       {a.assignedToFirstName} {a.assignedToLastName}
+                      {a.expiresAt ? ` · until ${formatShortDate(a.expiresAt)}` : ''}
                     </Text>
                     <Pressable
                       hitSlop={8}
@@ -321,6 +363,7 @@ function makeStyles(c: ThemeColors) {
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
     rowTitle: { ...typography.body, color: c.ink, fontWeight: '600' },
     unassigned: { ...typography.meta, color: c.danger },
+    endsOnHint: { ...typography.meta, color: c.inkFaded },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     chip: {
       flexDirection: 'row',

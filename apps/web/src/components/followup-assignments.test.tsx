@@ -71,6 +71,8 @@ const grace: FollowupAssignmentQueueRow = {
       assignedToFirstName: 'Esther',
       assignedToLastName: 'Boateng',
       assignedAt: '2026-12-01T10:00:00.000Z',
+      // Null is the common case: it runs until somebody ends it.
+      expiresAt: null,
       notes: null,
     },
   ],
@@ -329,5 +331,56 @@ describe('the branch queue dialog', () => {
     // would offer the choir member the server refuses.
     expect(mockMembers.mock.calls.every((c) => !c[1])).toBe(true);
     expect(screen.queryByRole('button', { name: /Dorcas Mensah/i })).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * The end date, for the mass campaigns. A campaign assignment that does not say
+ * when it runs out reads as a standing one.
+ */
+describe('the end date', () => {
+  it('is offered as optional, and says what leaving it empty means', () => {
+    setQueue([michael]);
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Esther Boateng/i }));
+
+    expect(screen.getByLabelText(/Ends on \(optional\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Leave this empty for an ordinary assignment/i)).toBeInTheDocument();
+  });
+
+  it('sends no expiry when none was chosen', async () => {
+    setQueue([michael]);
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Esther Boateng/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Assign$/i }));
+
+    // The common case, and the whole of the Follow-Up Team's weekly work: it
+    // runs until somebody ends it.
+    await waitFor(() => expect(mockAssign).toHaveBeenCalled());
+    expect(mockAssign.mock.calls[0]![0]).not.toHaveProperty('expiresAt');
+  });
+
+  it('shows when an assignment runs out, on the row', () => {
+    setQueue([
+      {
+        ...grace,
+        assignments: [{ ...grace.assignments[0]!, expiresAt: '2026-12-20T23:59:59.000Z' }],
+      },
+    ]);
+    renderPanel();
+
+    // UK order, via the shared formatter. A campaign is invisible otherwise.
+    expect(screen.getByText(/until 20\/12\/2026/i)).toBeInTheDocument();
+  });
+
+  it('says nothing about an end date on a standing assignment', () => {
+    setQueue([grace]);
+    renderPanel();
+
+    expect(screen.queryByText(/^until /i)).not.toBeInTheDocument();
   });
 });
