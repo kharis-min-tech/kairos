@@ -17,6 +17,7 @@
   "dependencies": {
     "@hono/node-server": "^1.13.8",
     "@hono/zod-validator": "^0.4.3",
+    "@kairos/core": "*",
     "@kairos/database": "*",
     "@kairos/types": "*",
     "@kairos/utils": "*",
