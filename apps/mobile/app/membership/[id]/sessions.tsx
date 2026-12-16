@@ -18,6 +18,7 @@ import {
   Card,
   Input,
   DatePicker,
+  Select,
   radii,
   spacing,
   typography,
@@ -31,7 +32,6 @@ import type { MembershipSessionNumber } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { alert } from '@/lib/alert';
 import { useCapabilities, useRequireCapability } from '@/lib/capabilities';
-import { PickerSheet } from '../_form';
 
 /**
  * Schedule the four sessions of a cohort. Gated on `membership:admin` at
@@ -45,6 +45,15 @@ import { PickerSheet } from '../_form';
  * teach different sessions of the same cohort, and being named here confers
  * no permissions at all — admins do the marking.
  */
+
+/**
+ * The id of the "No teacher assigned" row, which is a choice a user makes and
+ * not the absence of one, so it needs an id to be selectable. A sentinel
+ * rather than the empty string it used to be: an empty-string id is falsy, and
+ * every `if (teacherId)` in this file would read it as unset. It is mapped
+ * back to '' on the way out, which is what the server stores.
+ */
+const NO_TEACHER = 'no-teacher';
 export default function CohortSessionsScreen() {
   const styles = useThemedStyles(makeStyles);
   const c = useColors();
@@ -172,7 +181,6 @@ function SessionEditor({
   const [teacherId, setTeacherId] = useState(existing?.teacherId ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [titleError, setTitleError] = useState<string | null>(null);
-  const [teacherOpen, setTeacherOpen] = useState(false);
 
   // Any active member can teach a session. This is not a permission list —
   // being named as a session teacher grants nothing.
@@ -184,18 +192,13 @@ function SessionEditor({
 
   const teacherOptions = useMemo(
     () => [
-      { value: '', label: 'No teacher assigned' },
+      { id: NO_TEACHER, label: 'No teacher assigned' },
       ...(members.data ?? []).map((m) => ({
-        value: m.id,
+        id: m.id,
         label: `${m.firstName} ${m.lastName}`,
       })),
     ],
     [members.data],
-  );
-
-  const teacherLabel = useMemo(
-    () => teacherOptions.find((o) => o.value === teacherId)?.label ?? '',
-    [teacherOptions, teacherId],
   );
 
   const save = useMutation({
@@ -275,12 +278,17 @@ function SessionEditor({
               />
 
               <Text style={styles.fieldLabel}>Teacher</Text>
-              <Pressable style={styles.pickerField} onPress={() => setTeacherOpen(true)}>
-                <Text style={teacherId ? styles.pickerValue : styles.pickerPlaceholder}>
-                  {teacherLabel || 'No teacher assigned'}
-                </Text>
-                <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-              </Pressable>
+              <Select
+                value={teacherId || NO_TEACHER}
+                options={teacherOptions}
+                onChange={(id) => setTeacherId(id === NO_TEACHER ? '' : id)}
+                placeholder="No teacher assigned"
+                sheetTitle="Teacher"
+                searchable
+                searchPlaceholder="Search members"
+                loading={members.isLoading}
+                testID="session-teacher"
+              />
               <Text style={styles.hint}>
                 Records who teaches this one session. It grants no permissions.
               </Text>
@@ -304,14 +312,6 @@ function SessionEditor({
         </KeyboardAvoidingView>
       </SafeAreaView>
 
-      <PickerSheet
-        open={teacherOpen}
-        title="Teacher"
-        onClose={() => setTeacherOpen(false)}
-        options={teacherOptions}
-        selected={teacherId}
-        onSelect={setTeacherId}
-      />
     </View>
   );
 }

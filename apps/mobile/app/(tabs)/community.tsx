@@ -14,8 +14,8 @@ import { useRouter } from 'expo-router';
 import { Search, ChevronRight } from 'lucide-react-native';
 import {
   Avatar,
-  Badge,
   EmptyState,
+  SegmentedControl,
   spacing,
   typography,
   radii,
@@ -42,10 +42,10 @@ const MEMBER_TYPE_LABEL: Record<string, string> = {
   child: 'Child',
 };
 
-const SEGMENTS: { key: Segment; label: string }[] = [
-  { key: 'people', label: 'People' },
-  { key: 'fellowships', label: 'Fellowships' },
-  { key: 'departments', label: 'Departments' },
+const SEGMENTS: { value: Segment; label: string }[] = [
+  { value: 'people', label: 'People' },
+  { value: 'fellowships', label: 'Fellowships' },
+  { value: 'departments', label: 'Departments' },
 ];
 
 export default function Community() {
@@ -61,28 +61,19 @@ export default function Community() {
         <Text style={styles.subtitle}>People, fellowships and departments across Kharis.</Text>
       </View>
 
-      <View style={styles.segmentedControl}>
-        {SEGMENTS.map((s) => {
-          const active = segment === s.key;
-          return (
-            <Pressable
-              key={s.key}
-              onPress={() => setSegment(s.key)}
-              style={[styles.segment, active && styles.segmentActive]}
-            >
-              <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]}>
-                {s.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <SegmentedControl
+        options={SEGMENTS}
+        value={segment}
+        onChange={setSegment}
+        accessibilityLabel="Which part of the community to show"
+        style={styles.segmented}
+      />
 
       <View style={styles.searchField}>
         <Search color={c.inkFaded} size={18} strokeWidth={1.5} />
         <TextInput
           style={styles.searchInput}
-          placeholder={`Search ${SEGMENTS.find((s) => s.key === segment)?.label.toLowerCase()}`}
+          placeholder={`Search ${SEGMENTS.find((s) => s.value === segment)?.label.toLowerCase()}`}
           placeholderTextColor={c.inkFaded}
           value={search}
           onChangeText={setSearch}
@@ -305,36 +296,7 @@ function makeStyles(c: ThemeColors) {
   title: { ...typography.screenTitle, color: c.ink },
   subtitle: { ...typography.meta, color: c.inkMuted },
 
-  segmentedControl: {
-    flexDirection: 'row',
-    backgroundColor: c.subtle,
-    borderRadius: radii.md,
-    padding: 3,
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
-    gap: 2,
-  },
-  segment: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.sm,
-    borderRadius: radii.sm,
-  },
-  segmentActive: {
-    backgroundColor: c.card,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
-  segmentLabel: {
-    ...typography.meta,
-    color: c.inkMuted,
-    fontWeight: '600',
-  },
-  segmentLabelActive: { color: c.ink },
+  segmented: { marginHorizontal: spacing.lg, marginTop: spacing.md },
 
   searchField: {
     flexDirection: 'row',

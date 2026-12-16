@@ -7,16 +7,16 @@ import {
   Pressable,
   KeyboardAvoidingView,
   Platform,
-  Modal,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Check, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import {
   AddressAutofillInput,
   Button,
   Card,
   DatePicker,
   Input,
+  Select,
   radii,
   spacing,
   typography,
@@ -62,6 +62,15 @@ interface MemberFormProps {
   ) => void | Promise<void>;
   footer?: React.ReactNode;
 }
+
+/**
+ * The id of the "None" row in the secondary-branch picker. Needs an id because
+ * it is a choice the user makes; a sentinel rather than '' because an
+ * empty-string id is falsy and every `if (secondaryBranchId)` in this file,
+ * including the one that shows the clear button, would read it as unset. It
+ * maps back to null on the way out, which is what the server stores.
+ */
+const NO_SECONDARY_BRANCH = 'no-secondary-branch';
 
 export function MemberForm({
   mode,
@@ -113,19 +122,24 @@ export function MemberForm({
     initial?.emergencyContactRelationship ?? '',
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [openPicker, setOpenPicker] = useState<
-    'homeBranch' | 'secondaryBranch' | null
-  >(null);
 
   const branchOptions = useMemo(
-    () => (branches.data ?? []).map((b) => ({ value: b.id, label: b.branchName })),
+    () => (branches.data ?? []).map((b) => ({ id: b.id, label: b.branchName })),
     [branches.data],
   );
 
-  const homeBranchLabel =
-    branchOptions.find((b) => b.value === homeBranchId)?.label ?? '';
-  const secondaryBranchLabel =
-    branchOptions.find((b) => b.value === secondaryBranchId)?.label ?? '';
+  // "None" is a choice here, not an absence of one, so it needs an id to be
+  // selectable. A sentinel rather than the empty string it used to carry: an
+  // empty-string id is falsy and `if (secondaryBranchId)` reads it as unset.
+  // A visit adds a branch and never takes one away, so the home branch is
+  // excluded from the list rather than being choosable twice.
+  const secondaryOptions = useMemo(
+    () => [
+      { id: NO_SECONDARY_BRANCH, label: 'None' },
+      ...branchOptions.filter((b) => b.id !== homeBranchId),
+    ],
+    [branchOptions, homeBranchId],
+  );
 
   function clearError(key: string) {
     setErrors((p) => {
@@ -313,12 +327,21 @@ export function MemberForm({
           <Text style={styles.sectionEyebrow}>BRANCH</Text>
 
           <FieldLabel label="Home branch" required={mode === 'create'} />
-          <PickerField
-            value={homeBranchLabel}
+          <Select
+            value={homeBranchId || null}
+            options={branchOptions}
+            onChange={(id) => {
+              setHomeBranchId(id);
+              clearError('homeBranchId');
+            }}
             placeholder="Choose a home branch"
-            onPress={mode === 'create' ? () => setOpenPicker('homeBranch') : undefined}
+            sheetTitle="Home branch"
+            searchable
+            searchPlaceholder="Search branches"
+            loading={branches.isLoading}
             disabled={mode !== 'create'}
             error={errors['homeBranchId']}
+            testID="member-home-branch"
           />
           {mode === 'edit' ? (
             <Text style={styles.helpText}>
@@ -329,10 +352,18 @@ export function MemberForm({
           <FieldLabel label="Secondary branch" />
           <View style={styles.deputyRow}>
             <View style={{ flex: 1 }}>
-              <PickerField
-                value={secondaryBranchLabel}
+              <Select
+                value={secondaryBranchId ?? NO_SECONDARY_BRANCH}
+                options={secondaryOptions}
+                onChange={(id) =>
+                  setSecondaryBranchId(id === NO_SECONDARY_BRANCH ? null : id)
+                }
                 placeholder="Choose a secondary branch (optional)"
-                onPress={() => setOpenPicker('secondaryBranch')}
+                sheetTitle="Secondary branch"
+                searchable
+                searchPlaceholder="Search branches"
+                loading={branches.isLoading}
+                testID="member-secondary-branch"
               />
             </View>
             {secondaryBranchId ? (
@@ -411,138 +442,17 @@ export function MemberForm({
         {footer}
       </ScrollView>
 
-      <ValuePickerSheet
-        open={openPicker === 'homeBranch'}
-        title="Home branch"
-        onClose={() => setOpenPicker(null)}
-        options={branchOptions}
-        selected={homeBranchId}
-        onSelect={(v) => {
-          setHomeBranchId(v);
-          clearError('homeBranchId');
-        }}
-      />
-
-      <ValuePickerSheet
-        open={openPicker === 'secondaryBranch'}
-        title="Secondary branch"
-        onClose={() => setOpenPicker(null)}
-        options={[
-          { value: '', label: 'None' },
-          ...branchOptions.filter((b) => b.value !== homeBranchId),
-        ]}
-        selected={secondaryBranchId ?? ''}
-        onSelect={(v) => setSecondaryBranchId(v || null)}
-      />
     </KeyboardAvoidingView>
   );
 }
 
 function FieldLabel({ label, required }: { label: string; required?: boolean }) {
   const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   return (
     <View style={styles.fieldLabelRow}>
       <Text style={styles.fieldLabel}>{label}</Text>
       {required ? <Text style={styles.requiredMark}>*</Text> : null}
     </View>
-  );
-}
-
-function PickerField({
-  value,
-  placeholder,
-  onPress,
-  error,
-  disabled,
-}: {
-  value: string;
-  placeholder: string;
-  onPress?: () => void;
-  error?: string;
-  disabled?: boolean;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <View style={{ gap: 4 }}>
-      <Pressable
-        style={[
-          styles.pickerField,
-          error ? styles.pickerFieldError : null,
-          disabled ? styles.pickerFieldDisabled : null,
-        ]}
-        onPress={onPress}
-        disabled={disabled || !onPress}
-      >
-        <Text style={value ? styles.pickerValue : styles.pickerPlaceholder}>
-          {value || placeholder}
-        </Text>
-        {!disabled ? (
-          <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-        ) : null}
-      </Pressable>
-      {error ? <Text style={styles.errorLine}>{error}</Text> : null}
-    </View>
-  );
-}
-
-function ValuePickerSheet({
-  open,
-  title,
-  onClose,
-  options,
-  selected,
-  onSelect,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  options: { value: string; label: string }[];
-  selected: string;
-  onSelect: (value: string) => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Modal visible={open} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>{title}</Text>
-          <ScrollView style={{ maxHeight: 380 }}>
-            {options.map((opt) => {
-              const isSelected = opt.value === selected;
-              return (
-                <Pressable
-                  key={opt.value || '__none__'}
-                  style={[styles.sheetOption, isSelected && styles.sheetOptionActive]}
-                  onPress={() => {
-                    onSelect(opt.value);
-                    onClose();
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.sheetOptionLabel,
-                      isSelected && styles.sheetOptionLabelActive,
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                  {isSelected ? (
-                    <Check color={c.primary} size={16} strokeWidth={2} />
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <Pressable style={styles.sheetCancel} onPress={onClose}>
-            <Text style={styles.sheetCancelLabel}>Cancel</Text>
-          </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
   );
 }
 
@@ -601,30 +511,6 @@ function makeStyles(c: ThemeColors) {
     color: c.primary,
     fontWeight: '700',
   },
-  pickerField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: radii.md,
-    paddingHorizontal: spacing.md,
-    minHeight: 44,
-  },
-  pickerFieldError: {
-    borderColor: c.danger,
-    borderWidth: 1.5,
-  },
-  pickerFieldDisabled: {
-    backgroundColor: c.subtle,
-    opacity: 0.7,
-  },
-  pickerValue: { ...typography.body, color: c.ink, flex: 1 },
-  pickerPlaceholder: {
-    ...typography.body,
-    color: c.inkFaded,
-    flex: 1,
-  },
   deputyRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -641,56 +527,6 @@ function makeStyles(c: ThemeColors) {
   errorLine: {
     ...typography.meta,
     color: c.danger,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(10,10,15,0.5)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: c.card,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
-    paddingTop: spacing.md,
-    gap: spacing.md,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.inkGhost,
-    alignSelf: 'center',
-  },
-  sheetTitle: {
-    ...typography.cardTitle,
-    color: c.ink,
-  },
-  sheetOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: c.divider,
-  },
-  sheetOptionActive: {
-    backgroundColor: 'rgba(93,63,211,0.06)',
-  },
-  sheetOptionLabel: { ...typography.body, color: c.ink },
-  sheetOptionLabelActive: {
-    color: c.primary,
-    fontWeight: '600',
-  },
-  sheetCancel: {
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-  },
-  sheetCancelLabel: {
-    ...typography.button,
-    color: c.primary,
   },
 });
 }

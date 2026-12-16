@@ -45,6 +45,14 @@
         "simulator": false
       },
       "autoIncrement": true
+    },
+    "preview-android": {
+      "extends": "preview",
+      "distribution": "store",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "autoIncrement": true
     }
   },
   "submit": {
@@ -55,6 +63,12 @@
     "preview-ios": {
       "ios": {
         "ascAppId": "6822593007"
+      }
+    },
+    "preview-android": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "completed"
       }
     }
   }

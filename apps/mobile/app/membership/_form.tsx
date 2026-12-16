@@ -4,24 +4,20 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  Pressable,
   KeyboardAvoidingView,
   Platform,
-  Modal,
   Switch,
 } from 'react-native';
-import { ChevronRight, Check } from 'lucide-react-native';
 import {
   Button,
   Card,
   Input,
   DatePicker,
-  radii,
+  Select,
   spacing,
   typography,
   useThemedStyles,
   type ThemeColors,
-  useColors,
 } from '@kairos/ui-native';
 import type { CreateMembershipCohortRequest, MembershipCohortStatus } from '@kairos/types';
 
@@ -31,6 +27,9 @@ const STATUS_OPTIONS: MembershipCohortStatus[] = [
   'completed',
   'cancelled',
 ];
+// Built once: a fresh array per render would hand `Select` a new `options`
+// identity on every keystroke elsewhere in the form.
+const STATUS_PICKER_OPTIONS = STATUS_OPTIONS.map((status) => ({ id: status, label: status }));
 
 export interface CohortFormValues {
   name: string;
@@ -118,7 +117,6 @@ export function CohortForm({
   );
   const [notes, setNotes] = useState(initial?.notes ?? EMPTY_COHORT_FORM.notes);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [statusOpen, setStatusOpen] = useState(false);
 
   function clearError(key: string) {
     setErrors((p) => {
@@ -233,10 +231,13 @@ export function CohortForm({
           {showStatus ? (
             <>
               <FieldLabel label="Status" />
-              <PickerField
+              <Select
                 value={status}
+                options={STATUS_PICKER_OPTIONS}
+                onChange={(value) => setStatus(value as MembershipCohortStatus)}
                 placeholder="Choose a status"
-                onPress={() => setStatusOpen(true)}
+                sheetTitle="Status"
+                testID="cohort-status"
               />
             </>
           ) : null}
@@ -315,14 +316,6 @@ export function CohortForm({
         {footer}
       </ScrollView>
 
-      <PickerSheet
-        open={statusOpen}
-        title="Status"
-        onClose={() => setStatusOpen(false)}
-        options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))}
-        selected={status}
-        onSelect={(v) => setStatus(v as MembershipCohortStatus)}
-      />
     </KeyboardAvoidingView>
   );
 }
@@ -334,92 +327,6 @@ function FieldLabel({ label, required }: { label: string; required?: boolean }) 
       <Text style={styles.fieldLabel}>{label}</Text>
       {required ? <Text style={styles.requiredMark}>*</Text> : null}
     </View>
-  );
-}
-
-function PickerField({
-  value,
-  placeholder,
-  onPress,
-  error,
-}: {
-  value: string;
-  placeholder: string;
-  onPress: () => void;
-  error?: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <View style={{ gap: 4 }}>
-      <Pressable
-        style={[styles.pickerField, error ? styles.pickerFieldError : null]}
-        onPress={onPress}
-      >
-        <Text style={value ? styles.pickerValue : styles.pickerPlaceholder}>
-          {value || placeholder}
-        </Text>
-        <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-      </Pressable>
-      {error ? <Text style={styles.errorLine}>{error}</Text> : null}
-    </View>
-  );
-}
-
-export function PickerSheet({
-  open,
-  title,
-  onClose,
-  options,
-  selected,
-  onSelect,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  options: { value: string; label: string }[];
-  selected: string;
-  onSelect: (value: string) => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Modal visible={open} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>{title}</Text>
-          <ScrollView style={{ maxHeight: 380 }}>
-            {options.map((opt) => {
-              const isSelected = opt.value === selected;
-              return (
-                <Pressable
-                  key={opt.value}
-                  style={[styles.sheetOption, isSelected && styles.sheetOptionActive]}
-                  onPress={() => {
-                    onSelect(opt.value);
-                    onClose();
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.sheetOptionLabel,
-                      isSelected && styles.sheetOptionLabelActive,
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                  {isSelected ? <Check color={c.primary} size={16} strokeWidth={2} /> : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <Pressable style={styles.sheetCancel} onPress={onClose}>
-            <Text style={styles.sheetCancelLabel}>Cancel</Text>
-          </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
   );
 }
 
@@ -441,50 +348,6 @@ function makeStyles(c: ThemeColors) {
       alignItems: 'center',
       gap: spacing.sm,
     },
-    pickerField: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      borderWidth: 1,
-      borderColor: c.divider,
-      borderRadius: radii.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm + 2,
-      backgroundColor: c.card,
-    },
-    pickerFieldError: { borderColor: c.danger },
-    pickerValue: { ...typography.body, color: c.ink, textTransform: 'capitalize' },
-    pickerPlaceholder: { ...typography.body, color: c.inkFaded },
-    errorLine: { ...typography.meta, color: c.danger },
     serverError: { ...typography.meta, color: c.danger, textAlign: 'center' },
-    modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-    sheet: {
-      backgroundColor: c.card,
-      borderTopLeftRadius: radii.lg,
-      borderTopRightRadius: radii.lg,
-      padding: spacing.lg,
-      gap: spacing.sm,
-    },
-    sheetHandle: {
-      alignSelf: 'center',
-      width: 36,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: c.divider,
-      marginBottom: spacing.sm,
-    },
-    sheetTitle: { ...typography.cardTitle, color: c.ink, marginBottom: spacing.xs },
-    sheetOption: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingVertical: spacing.sm + 2,
-      paddingHorizontal: spacing.xs,
-    },
-    sheetOptionActive: {},
-    sheetOptionLabel: { ...typography.body, color: c.ink, textTransform: 'capitalize' },
-    sheetOptionLabelActive: { color: c.primary, fontWeight: '600' },
-    sheetCancel: { alignItems: 'center', paddingVertical: spacing.sm },
-    sheetCancelLabel: { ...typography.body, color: c.inkMuted },
   });
 }

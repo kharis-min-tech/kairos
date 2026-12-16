@@ -3,7 +3,12 @@ name: Mobile build
 # Queues an EAS build and returns; EAS does the work and emails or shows the
 # result. Runs from the Actions tab (choose a platform and profile) and is
 # called by Deploy staging after a merge that changed the app. With `submit`
-# on, EAS uploads the finished iOS build to TestFlight by itself.
+# on, EAS uploads the finished build by itself: iOS to TestFlight, Android to
+# the Play internal testing track.
+#
+# Pair `submit` with a store profile or it does nothing useful. `preview-ios`
+# and `preview-android` are the two; plain `preview` builds an APK and an
+# internal-distribution iOS build, which no store track will accept.
 
 on:
   workflow_call:
@@ -25,12 +30,12 @@ on:
         options: [android, ios, all]
         default: android
       profile:
-        description: EAS build profile (use preview-ios for iOS TestFlight)
+        description: EAS build profile (preview-ios for TestFlight, preview-android for Play internal testing)
         type: choice
-        options: [preview, preview-ios, production]
+        options: [preview, preview-ios, preview-android, production]
         default: preview
       submit:
-        description: Upload the finished iOS build to TestFlight
+        description: Upload the finished build to TestFlight or Play internal testing
         type: boolean
         default: false
 

@@ -4,25 +4,23 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  Pressable,
   KeyboardAvoidingView,
   Platform,
-  Modal,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Check } from 'lucide-react-native';
+
 import {
   AddressAutofillInput,
   Button,
   Card,
   Input,
   TimePicker,
+  Select,
   radii,
   spacing,
   typography,
   useThemedStyles,
   type ThemeColors,
-  useColors,
 } from '@kairos/ui-native';
 import type { CreateFellowshipRequest, FellowshipType } from '@kairos/types';
 import { FellowshipType as FellowshipTypeEnum } from '@kairos/types';
@@ -40,6 +38,13 @@ const DAY_OPTIONS = [
 ] as const;
 
 const SCHEDULE_OPTIONS = ['Weekly', 'Fortnightly', 'Monthly'] as const;
+
+// Built once at module scope: these sets are fixed, and a fresh array per
+// render would hand each `Select` a new `options` identity on every keystroke
+// elsewhere in the form.
+const DAY_PICKER_OPTIONS = DAY_OPTIONS.map((day) => ({ id: day, label: day }));
+const SCHEDULE_PICKER_OPTIONS = SCHEDULE_OPTIONS.map((s) => ({ id: s, label: s }));
+const TYPE_PICKER_OPTIONS = Object.values(FellowshipTypeEnum).map((t) => ({ id: t, label: t }));
 
 export interface FellowshipFormValues {
   fellowshipName: string;
@@ -100,7 +105,6 @@ export function FellowshipForm({
   branchLocked = false,
 }: FellowshipFormProps) {
   const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   const branches = useQuery({
     queryKey: ['branches', 'writable'],
     queryFn: async () => (await api.branches.listWritable()).data ?? [],
@@ -123,17 +127,16 @@ export function FellowshipForm({
   const [longitude, setLongitude] = useState<number | null>(initial?.longitude ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const [openPicker, setOpenPicker] = useState<
-    'branch' | 'type' | 'day' | 'schedule' | null
-  >(null);
-
   const branchOptions = useMemo(
-    () => (branches.data ?? []).map((b) => ({ value: b.id, label: b.branchName })),
+    () => (branches.data ?? []).map((b) => ({ id: b.id, label: b.branchName })),
     [branches.data],
   );
 
+  // Still needed for the locked case, which renders the name as plain text
+  // rather than a field: a fellowship cannot be moved to another branch, so
+  // there is nothing to pick.
   const branchLabel = useMemo(
-    () => branchOptions.find((b) => b.value === branchId)?.label ?? '',
+    () => branchOptions.find((b) => b.id === branchId)?.label ?? '',
     [branchOptions, branchId],
   );
 
@@ -204,20 +207,35 @@ export function FellowshipForm({
               </Text>
             </>
           ) : (
-            <PickerField
-              value={branchLabel}
+            <Select
+              value={branchId || null}
+              options={branchOptions}
+              onChange={(id) => {
+                setBranchId(id);
+                clearError('branchId');
+              }}
               placeholder="Choose a branch"
-              onPress={() => setOpenPicker('branch')}
+              sheetTitle="Branch"
+              searchable
+              searchPlaceholder="Search branches"
+              loading={branches.isLoading}
               error={errors['branchId']}
+              testID="fellowship-branch"
             />
           )}
 
           <FieldLabel label="Type" required />
-          <PickerField
-            value={fellowshipType}
+          <Select
+            value={fellowshipType || null}
+            options={TYPE_PICKER_OPTIONS}
+            onChange={(type) => {
+              setFellowshipType(type as FellowshipType);
+              clearError('fellowshipType');
+            }}
             placeholder="Choose a fellowship type"
-            onPress={() => setOpenPicker('type')}
+            sheetTitle="Fellowship type"
             error={errors['fellowshipType']}
+            testID="fellowship-type"
           />
 
           <FieldLabel label="Description" />
@@ -236,10 +254,13 @@ export function FellowshipForm({
           <Text style={styles.sectionEyebrow}>MEETING</Text>
 
           <FieldLabel label="Meeting day" />
-          <PickerField
-            value={meetingDay}
+          <Select
+            value={meetingDay || null}
+            options={DAY_PICKER_OPTIONS}
+            onChange={setMeetingDay}
             placeholder="Choose a day"
-            onPress={() => setOpenPicker('day')}
+            sheetTitle="Meeting day"
+            testID="fellowship-day"
           />
 
           <FieldLabel label="Meeting time" />
@@ -250,10 +271,13 @@ export function FellowshipForm({
           />
 
           <FieldLabel label="Schedule" />
-          <PickerField
-            value={meetingSchedule}
+          <Select
+            value={meetingSchedule || null}
+            options={SCHEDULE_PICKER_OPTIONS}
+            onChange={setMeetingSchedule}
             placeholder="Choose a cadence"
-            onPress={() => setOpenPicker('schedule')}
+            sheetTitle="Schedule"
+            testID="fellowship-schedule"
           />
         </Card>
 
@@ -296,147 +320,17 @@ export function FellowshipForm({
         {footer}
       </ScrollView>
 
-      <PickerSheet
-        open={openPicker === 'branch'}
-        title="Branch"
-        onClose={() => setOpenPicker(null)}
-        options={branchOptions}
-        selected={branchId}
-        onSelect={(v) => {
-          setBranchId(v);
-          clearError('branchId');
-        }}
-      />
-
-      <PickerSheet
-        open={openPicker === 'type'}
-        title="Fellowship type"
-        onClose={() => setOpenPicker(null)}
-        options={Object.values(FellowshipTypeEnum).map((t) => ({ value: t, label: t }))}
-        selected={fellowshipType}
-        onSelect={(v) => {
-          setFellowshipType(v as FellowshipType);
-          clearError('fellowshipType');
-        }}
-      />
-
-      <PickerSheet
-        open={openPicker === 'day'}
-        title="Meeting day"
-        onClose={() => setOpenPicker(null)}
-        options={DAY_OPTIONS.map((d) => ({ value: d, label: d }))}
-        selected={meetingDay}
-        onSelect={setMeetingDay}
-      />
-
-      <PickerSheet
-        open={openPicker === 'schedule'}
-        title="Schedule"
-        onClose={() => setOpenPicker(null)}
-        options={SCHEDULE_OPTIONS.map((s) => ({ value: s, label: s }))}
-        selected={meetingSchedule}
-        onSelect={setMeetingSchedule}
-      />
     </KeyboardAvoidingView>
   );
 }
 
 function FieldLabel({ label, required }: { label: string; required?: boolean }) {
   const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   return (
     <View style={styles.fieldLabelRow}>
       <Text style={styles.fieldLabel}>{label}</Text>
       {required ? <Text style={styles.requiredMark}>*</Text> : null}
     </View>
-  );
-}
-
-function PickerField({
-  value,
-  placeholder,
-  onPress,
-  error,
-}: {
-  value: string;
-  placeholder: string;
-  onPress: () => void;
-  error?: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <View style={{ gap: 4 }}>
-      <Pressable
-        style={[styles.pickerField, error ? styles.pickerFieldError : null]}
-        onPress={onPress}
-      >
-        <Text style={value ? styles.pickerValue : styles.pickerPlaceholder}>
-          {value || placeholder}
-        </Text>
-        <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-      </Pressable>
-      {error ? <Text style={styles.errorLine}>{error}</Text> : null}
-    </View>
-  );
-}
-
-function PickerSheet({
-  open,
-  title,
-  onClose,
-  options,
-  selected,
-  onSelect,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  options: { value: string; label: string }[];
-  selected: string;
-  onSelect: (value: string) => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Modal visible={open} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>{title}</Text>
-          <ScrollView style={{ maxHeight: 380 }}>
-            {options.map((opt) => {
-              const isSelected = opt.value === selected;
-              return (
-                <Pressable
-                  key={opt.value}
-                  style={[styles.sheetOption, isSelected && styles.sheetOptionActive]}
-                  onPress={() => {
-                    onSelect(opt.value);
-                    onClose();
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.sheetOptionLabel,
-                      isSelected && styles.sheetOptionLabelActive,
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                  {isSelected ? (
-                    <Check color={c.primary} size={16} strokeWidth={2} />
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <Pressable style={styles.sheetCancel} onPress={onClose}>
-            <Text style={styles.sheetCancelLabel}>Cancel</Text>
-          </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
   );
 }
 
@@ -465,20 +359,6 @@ function makeStyles(c: ThemeColors) {
     ...typography.eyebrow,
     color: c.danger,
   },
-  pickerField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: radii.md,
-    paddingHorizontal: spacing.md,
-    minHeight: 44,
-  },
-  pickerFieldError: {
-    borderColor: c.danger,
-    borderWidth: 1.5,
-  },
   // Same frame as `pickerField` but muted and inert, so a locked field reads
   // as "this is the value" rather than as a control that failed to respond.
   readOnlyValue: {
@@ -492,12 +372,6 @@ function makeStyles(c: ThemeColors) {
     paddingVertical: spacing.sm,
     minHeight: 44,
   },
-  pickerValue: { ...typography.body, color: c.ink, flex: 1 },
-  pickerPlaceholder: {
-    ...typography.body,
-    color: c.inkFaded,
-    flex: 1,
-  },
   errorLine: {
     ...typography.meta,
     color: c.danger,
@@ -506,56 +380,6 @@ function makeStyles(c: ThemeColors) {
     ...typography.meta,
     color: c.inkFaded,
     lineHeight: 16,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(10,10,15,0.5)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: c.card,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
-    paddingTop: spacing.md,
-    gap: spacing.md,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.inkGhost,
-    alignSelf: 'center',
-  },
-  sheetTitle: {
-    ...typography.cardTitle,
-    color: c.ink,
-  },
-  sheetOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: c.divider,
-  },
-  sheetOptionActive: {
-    backgroundColor: 'rgba(93,63,211,0.06)',
-  },
-  sheetOptionLabel: { ...typography.body, color: c.ink },
-  sheetOptionLabelActive: {
-    color: c.primary,
-    fontWeight: '600',
-  },
-  sheetCancel: {
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-  },
-  sheetCancelLabel: {
-    ...typography.button,
-    color: c.primary,
   },
 });
 }

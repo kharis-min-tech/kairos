@@ -14,7 +14,7 @@ import { ChevronLeft, Bell, Lock } from 'lucide-react-native';
 import {
   Badge,
   Card,
-  radii,
+  SegmentedControl,
   spacing,
   typography,
   useThemedStyles,
@@ -146,40 +146,25 @@ export default function NotificationPreferences() {
                     {NOTIFICATION_CATEGORY_DESCRIPTION[category]}
                   </Text>
 
-                  <View style={styles.segmentedControl}>
-                    {OPTIONS.map((opt) => {
-                      const selected = selectValue === opt.value;
-                      const disabled = isSecurity || update.isPending;
-                      return (
-                        <Pressable
-                          key={opt.value}
-                          onPress={() => {
-                            if (disabled || selected) return;
-                            const next = fromSelect(opt.value);
-                            update.mutate({
-                              category,
-                              enabled: next.enabled,
-                              cadence: next.cadence,
-                            });
-                          }}
-                          style={[
-                            styles.segment,
-                            selected && styles.segmentActive,
-                            disabled && !selected && styles.segmentDisabled,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.segmentLabel,
-                              selected && styles.segmentLabelActive,
-                            ]}
-                          >
-                            {opt.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                  <SegmentedControl
+                    options={OPTIONS}
+                    value={selectValue}
+                    // A security category cannot be turned off, so its row is
+                    // dimmed rather than hidden: the reason has to stay
+                    // readable. The primitive keeps it a disabled tab for a
+                    // screen reader instead of dropping it.
+                    disabled={isSecurity || update.isPending}
+                    onChange={(value) => {
+                      const next = fromSelect(value);
+                      update.mutate({
+                        category,
+                        enabled: next.enabled,
+                        cadence: next.cadence,
+                      });
+                    }}
+                    accessibilityLabel={`How often to be told about ${NOTIFICATION_CATEGORY_LABEL[category]}`}
+                    style={styles.segmented}
+                  />
                 </View>
               );
             })}
@@ -250,42 +235,7 @@ function makeStyles(c: ThemeColors) {
     color: c.inkMuted,
     lineHeight: 15,
   },
-  segmentedControl: {
-    flexDirection: 'row',
-    backgroundColor: c.subtle,
-    borderRadius: radii.md,
-    padding: 3,
-    gap: 3,
-    marginTop: spacing.sm,
-  },
-  segment: {
-    flex: 1,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentActive: {
-    backgroundColor: c.card,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
-  segmentDisabled: {
-    opacity: 0.5,
-  },
-  segmentLabel: {
-    ...typography.body,
-    fontSize: 13,
-    color: c.inkMuted,
-    fontWeight: '500',
-  },
-  segmentLabelActive: {
-    color: c.primary,
-    fontWeight: '700',
-  },
+  segmented: { marginTop: spacing.sm },
   footnote: {
     ...typography.meta,
     color: c.inkFaded,
