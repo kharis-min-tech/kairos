@@ -25,6 +25,10 @@ import {
   paginatedResponse,
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
+import {
+  endBranchAssignmentsOnGroupJoin,
+  endFellowshipAssignmentsOnLeave,
+} from '../followups/handoff-service';
 import { syncFellowshipLeaderGrants } from '../lib/role-sync';
 import { authHasAnyCapability, directoryBranch, holdsBranchGrant, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
@@ -341,6 +345,8 @@ export async function createFellowship(
       fellowshipId: fellowship!.id,
       memberId: data.leaderId,
     });
+    // A new leader is in a group now, same as anybody else the queue handed on.
+    await endBranchAssignmentsOnGroupJoin(db, auth, data.leaderId);
   }
 
   // RBAC Phase 3c: mirror leader/co-leader FKs into member_roles. The
@@ -622,6 +628,12 @@ export async function addFellowshipMember(
     })
     .returning();
 
+  // The branch follow-up queue is the people in NO group, so joining one takes
+  // them off it: the Follow-Up Team's job on them is done and their assignees
+  // are told. The history stays. Awaited rather than floated because CF
+  // Workers cancel un-awaited promises the moment the response returns.
+  await endBranchAssignmentsOnGroupJoin(db, auth, data.memberId);
+
   return record!;
 }
 
@@ -647,6 +659,12 @@ export async function removeFellowshipMember(
     .returning();
 
   if (!record) throw new NotFoundError('Fellowship member not found');
+
+  // An assignment that outlived membership would be a dangling grant: the
+  // follow-up service already refuses to log on a non-member, so it would
+  // confer the contact details and nothing else.
+  await endFellowshipAssignmentsOnLeave(db, auth, fellowshipId, memberId);
+
   return record;
 }
 
@@ -1206,6 +1224,7 @@ export async function reviewJoinRequest(
         .insert(fellowshipMembers)
         .values({ fellowshipId, memberId: request.memberId });
     }
+    await endBranchAssignmentsOnGroupJoin(db, auth, request.memberId);
   }
 
   // Fire outcome email — non-blocking, transactional

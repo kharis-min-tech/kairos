@@ -26,6 +26,10 @@ import {
   logger,
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
+import {
+  endBranchAssignmentsOnGroupJoin,
+  endDepartmentAssignmentsOnLeave,
+} from '../followups/handoff-service';
 import { syncDepartmentLeadGrants, syncDepartmentDeputyGrants } from '../lib/role-sync';
 import { authHasAnyCapability, directoryBranch, holdsBranchGrant, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
@@ -559,11 +563,16 @@ export async function createBranchDepartment(
     branchDepartmentId: created!.id,
     memberId: data.leadMemberId,
   });
+  // A new lead is in a group now, same as anybody else the branch queue handed
+  // on. Awaited rather than floated: CF Workers cancel un-awaited promises the
+  // moment the response returns.
+  await endBranchAssignmentsOnGroupJoin(db, auth, data.leadMemberId);
   if (data.deputyMemberId) {
     await db.insert(departmentMembers).values({
       branchDepartmentId: created!.id,
       memberId: data.deputyMemberId,
     });
+    await endBranchAssignmentsOnGroupJoin(db, auth, data.deputyMemberId);
   }
 
   // RBAC Phase 3d: mirror lead + deputy FKs into member_roles.
@@ -791,6 +800,8 @@ export async function addDepartmentMember(
       })
       .where(eq(departmentMembers.id, prior.id))
       .returning();
+    // Reactivating a lapsed membership is still joining a group.
+    await endBranchAssignmentsOnGroupJoin(db, auth, data.memberId);
     return reactivated!;
   }
 
@@ -802,6 +813,11 @@ export async function addDepartmentMember(
       notes: data.notes,
     })
     .returning();
+
+  // The branch follow-up queue is the people in NO group, so joining one takes
+  // them off it and their assignees are told. The history stays.
+  await endBranchAssignmentsOnGroupJoin(db, auth, data.memberId);
+
   return record!;
 }
 
@@ -831,6 +847,12 @@ export async function removeDepartmentMember(
     .returning();
 
   if (!record) throw new NotFoundError('Department member not found');
+
+  // An assignment that outlived membership would be a dangling grant: the
+  // follow-up service already refuses to log on a non-member, so it would
+  // confer the contact details and nothing else.
+  await endDepartmentAssignmentsOnLeave(db, auth, branchDepartmentId, memberId);
+
   return record;
 }
 
@@ -1340,6 +1362,10 @@ export async function respondToJoinRequestOffer(
       probationEndDate: endDate as unknown as string,
     });
   }
+
+  // Probation is membership: they are in the department from today, so the
+  // branch queue hands them on now rather than when probation ends.
+  await endBranchAssignmentsOnGroupJoin(db, auth, auth.memberId);
 
   await fireRequesterEmail(
     db,

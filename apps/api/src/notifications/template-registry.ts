@@ -9,6 +9,10 @@
 
 import { NotificationCategory, NotificationEventType } from '@kairos/types';
 import {
+  renderFollowupAssignmentEnded,
+  digestFollowupAssignmentEnded,
+} from './templates/followup-assignments';
+import {
   renderPasswordResetRequested,
   renderPasswordChanged,
   renderRoleGranted,
@@ -221,6 +225,11 @@ export const TEMPLATE_REGISTRY: Record<string, TemplateEntry> = {
     category: NotificationCategory.Uniform,
     render: renderUniformScheduleSet,
     digestLine: digestUniformScheduleSet,
+  },
+  [NotificationEventType.WorkflowFollowupAssignmentEnded]: {
+    category: NotificationCategory.Workflow,
+    render: renderFollowupAssignmentEnded,
+    digestLine: digestFollowupAssignmentEnded,
   },
   [NotificationEventType.ConcernsWelfareRaised]: {
     category: NotificationCategory.Concerns,

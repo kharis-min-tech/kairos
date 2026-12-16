@@ -41,6 +41,14 @@ jobs:
 
       - run: npm ci
 
+      # Before the build, because it needs nothing built and it is the one
+      # failure the rest of this job cannot see. `drizzle-kit migrate` applies
+      # the journal, not the folder, so a migration file with no journal entry
+      # is skipped while the migrator still prints success. Four were lost that
+      # way before anyone noticed.
+      - name: Migration journal
+        run: npm run db:check-journal --workspace=@kairos/database
+
       # Build first, then the rest. Run together, the web typecheck reads
       # .next/types while `next build` is still rewriting it and fails with
       # TS6053 "file not found" — a race, not a real error.

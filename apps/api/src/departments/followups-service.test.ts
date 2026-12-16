@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
-import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
+import { boundValues, grantedElsewhere, groupGrant, referencedColumns, testAuth } from '../test-helpers';
 
 vi.mock('../notifications/concerns', () => ({ dispatchConcernsRaised: vi.fn() }));
 
@@ -36,6 +36,20 @@ function setupSelectSequence(...results: unknown[]) {
     selectIdx++;
     return createChain(r);
   });
+}
+
+/**
+ * The department row, then no assignment.
+ *
+ * Every refusal test needs both halves now: a caller with no branch grant and
+ * who is not the lead is refused only if they also hold no assignment. The
+ * sequence helper repeats its LAST result forever, so a bare
+ * `setupSelectSequence([sampleBd])` made the assignment lookup return the
+ * department row and the caller read as an assignee. Stating the empty second
+ * result is the test saying "nobody handed this person anyone".
+ */
+function setupNoAssignment(bd: unknown) {
+  setupSelectSequence([bd], []);
 }
 
 function setupInsert(result: unknown) {
@@ -97,13 +111,13 @@ describe('createFollowup', () => {
     expect(result.id).toBe(followupId);
   });
   it('throws ForbiddenError for regular member', async () => {
-    setupSelectSequence([sampleBd]);
+    setupNoAssignment(sampleBd);
     await expect(
       createFollowup(mockDb, memberAuth, branchDeptId, memberAId, {
         contactMethod: 'Phone Call',
         contactStatus: 'Successful',
       }),
-    ).rejects.toThrow('Only department leads or above');
+    ).rejects.toThrow(/Only department leads, or someone assigned/);
   });
 
   it('throws NotFoundError when dept missing', async () => {
@@ -186,10 +200,10 @@ describe('updateFollowup', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
-    setupSelectSequence([sampleBd]);
+    setupNoAssignment(sampleBd);
     await expect(
       updateFollowup(mockDb, memberAuth, branchDeptId, followupId, { notes: 'x' }),
-    ).rejects.toThrow('Only department leads or above');
+    ).rejects.toThrow(/Only department leads, or someone assigned/);
   });
 });
 
@@ -210,10 +224,10 @@ describe('a follow-up cannot be deleted', () => {
 
 describe('listFollowupsForMember', () => {
   it('throws ForbiddenError for member', async () => {
-    setupSelectSequence([sampleBd]);
+    setupNoAssignment(sampleBd);
     await expect(
       listFollowupsForMember(mockDb, memberAuth, branchDeptId, memberAId),
-    ).rejects.toThrow('Only department leads or above');
+    ).rejects.toThrow(/Only department leads, or someone assigned/);
   });
 });
 
@@ -269,10 +283,10 @@ describe('listOverdueFollowups', () => {
     expect(result).toEqual([]);
   });
   it('throws ForbiddenError for regular member', async () => {
-    setupSelectSequence([sampleBd]);
+    setupNoAssignment(sampleBd);
     await expect(
       listOverdueFollowups(mockDb, memberAuth, branchDeptId),
-    ).rejects.toThrow('Only department leads or above');
+    ).rejects.toThrow(/Only department leads, or someone assigned/);
   });
 });
 
@@ -302,7 +316,10 @@ const grantElsewhereAuth = grantedElsewhere({
 });
 
 const BRANCH_REFUSAL = 'You can only access departments in your branch';
-const LEAD_REFUSAL = 'Only department leads or above can perform this action';
+// The refusal now names both doors, because there are two: being the
+// leadership, or holding an assignment to the member in question.
+const LEAD_REFUSAL =
+  'Only department leads, or someone assigned this member, can perform this action';
 
 /** The department row as it loads from a given branch, led by someone else. */
 function bdIn(branch: string) {
@@ -503,5 +520,185 @@ describe('updateFollowup — the fields that were silently dropped', () => {
       welfare: false,
       safeguarding: false,
     });
+  });
+});
+
+// ── The assignment tier ────────────────────────────────────
+//
+// Being assigned a person is what confers the right to follow them up (ruled
+// 09/12/2026). Before this the guard admitted the lead and the deputy and
+// nobody else, so a 50-person department had two people carrying 50 and no way
+// to share the load: assigning somebody granted them nothing, because
+// `member_followups.assigned_to_id` is written at 26 sites and read at none.
+//
+// These tests exist to stop the tier becoming the same kind of decoration.
+
+describe('the assignment tier', () => {
+  /** A plain usher: no grants, not the lead, not the deputy. */
+  const estherAuth = {
+    memberId: 'esther-1',
+    email: 'e@x',
+    systemRole: 'member' as const,
+    branchId,
+    homeBranchId: branchId,
+    branchSystemAdminBranchIds: [],
+    branchDataAdminBranchIds: [],
+    grants: [],
+  };
+
+  /** Chains handed out in order, so a test can inspect what a query bound. */
+  let chains: Array<Record<string, ReturnType<typeof vi.fn>>>;
+
+  function setupTrackedSelects(...results: unknown[]) {
+    chains = [];
+    let idx = 0;
+    (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      const r = results[idx] ?? results[results.length - 1];
+      idx++;
+      const chain = createChain(r) as Record<string, ReturnType<typeof vi.fn>>;
+      chains.push(chain);
+      return chain;
+    });
+  }
+
+  function whereOf(i: number) {
+    return chains[i]!['where']!.mock.calls[0]![0];
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('lets an assignee log on the member they hold', async () => {
+    // department row, then the assignment lookup finds one, then the
+    // department-membership check finds the member.
+    setupTrackedSelects([sampleBd], [{ id: 'assignment-1' }], [{ id: 'dm-1' }]);
+    setupInsert([{ id: followupId }]);
+
+    await expect(
+      createFollowup(mockDb, estherAuth, branchDeptId, memberAId, {
+        contactMethod: 'Phone Call',
+        contactStatus: 'Reached',
+      }),
+    ).resolves.toBeTruthy();
+  });
+
+  it('refuses an assignee on a member they do not hold', async () => {
+    setupTrackedSelects([sampleBd], []);
+
+    // This is the assertion that proves assignment is doing the work rather
+    // than department membership: Esther is in the department, and still
+    // cannot log on somebody nobody gave her.
+    await expect(
+      createFollowup(mockDb, estherAuth, branchDeptId, memberBId, {
+        contactMethod: 'Phone Call',
+        contactStatus: 'Reached',
+      }),
+    ).rejects.toThrow(/Only department leads, or someone assigned/);
+  });
+
+  it('asks about the SUBJECT, not merely whether the caller holds anybody', async () => {
+    setupTrackedSelects([sampleBd], [{ id: 'assignment-1' }], [{ id: 'dm-1' }]);
+    setupInsert([{ id: followupId }]);
+
+    await createFollowup(mockDb, estherAuth, branchDeptId, memberBId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Reached',
+    });
+
+    // The mock never evaluates a WHERE, so "holds Grace but not Michael"
+    // cannot be expressed as a result. What CAN be checked is that the
+    // question named Michael: drop the subject from the tier call and the
+    // lookup becomes "do you hold anyone here", which would let an usher
+    // holding Grace log on all fifty.
+    expect(boundValues(whereOf(1))).toContain(memberBId);
+  });
+
+  it('narrows an assignee’s read of a member to the rows they recorded', async () => {
+    setupTrackedSelects([sampleBd], [{ id: 'assignment-1' }], []);
+
+    await listFollowupsForMember(mockDb, estherAuth, branchDeptId, memberAId);
+
+    // chains[2] is the follow-up query. The recorder condition is what stops
+    // one usher reading the lead's notes, or another usher's, on the same
+    // person. Without it the tier would be decoration.
+    expect(boundValues(whereOf(2))).toContain(estherAuth.memberId);
+    expect(referencedColumns(whereOf(2))).toContain('recorded_by_id');
+  });
+
+  it('does not narrow a lead’s read', async () => {
+    setupTrackedSelects([sampleBd], []);
+
+    await listFollowupsForMember(mockDb, adminAuth, branchDeptId, memberAId);
+
+    // A lead sees everything, as before. chains[1] is the follow-up query:
+    // resolving the tier costs the lead no assignment lookup at all.
+    expect(referencedColumns(whereOf(1))).not.toContain('recorded_by_id');
+  });
+
+  it('narrows an assignee’s group-wide list without refusing it', async () => {
+    // No subject on a group-wide list, so the tier comes from "do you hold
+    // anybody here", and the narrowing decides what comes back.
+    setupTrackedSelects([sampleBd], [{ memberId: memberAId }], []);
+
+    await listFollowupsForDepartment(mockDb, estherAuth, branchDeptId, {});
+
+    expect(referencedColumns(whereOf(2))).toContain('recorded_by_id');
+  });
+
+  it('refuses the group-wide list to someone who holds nobody', async () => {
+    setupTrackedSelects([sampleBd], []);
+    await expect(
+      listFollowupsForDepartment(mockDb, estherAuth, branchDeptId, {}),
+    ).rejects.toThrow(/Only department leads, or someone assigned/);
+  });
+
+  it('shows an assignee only their own people on the overdue list', async () => {
+    setupTrackedSelects(
+      [sampleBd],
+      [{ memberId: memberAId }],                       // the tier lookup
+      [                                                 // the roster
+        { memberId: memberAId, firstName: 'Grace', lastName: 'M', photoUrl: null, email: null },
+        { memberId: memberBId, firstName: 'Michael', lastName: 'A', photoUrl: null, email: null },
+      ],
+      [{ memberId: memberAId }],                        // assignedSubjectIds
+      [],                                               // last follow-ups
+    );
+
+    const rows = await listOverdueFollowups(mockDb, estherAuth, branchDeptId);
+
+    // The narrowing is on the ROSTER, not the follow-ups: an overdue row is
+    // produced by the ABSENCE of a follow-up, so filtering the follow-ups
+    // would leave every unheld member looking overdue to everybody.
+    expect(rows.map((r) => r.memberId)).toEqual([memberAId]);
+  });
+
+  it('refuses an assignee editing a follow-up somebody else recorded', async () => {
+    setupTrackedSelects(
+      [sampleBd],
+      [{ memberId: memberAId }],
+      [{ id: followupId, branchDepartmentId: branchDeptId, recordedById: 'the-lead', welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId }]);
+
+    // A follow-up is never deletable and editing is the only fix, so letting
+    // an assignee edit the lead's notes would hand them the only mutation path
+    // there is over somebody else's account of a conversation.
+    await expect(
+      updateFollowup(mockDb, estherAuth, branchDeptId, followupId, { notes: 'x' }),
+    ).rejects.toThrow(/only edit follow-ups you recorded/i);
+  });
+
+  it('lets an assignee correct their own follow-up', async () => {
+    setupTrackedSelects(
+      [sampleBd],
+      [{ memberId: memberAId }],
+      [{ id: followupId, branchDepartmentId: branchDeptId, recordedById: estherAuth.memberId, welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId }]);
+
+    await expect(
+      updateFollowup(mockDb, estherAuth, branchDeptId, followupId, { notes: 'x' }),
+    ).resolves.toBeTruthy();
   });
 });

@@ -217,6 +217,35 @@ export function sqlChunks(node: unknown, out: string[] = []): string[] {
  * artefact there is. A column appears in the tree as an object carrying both a
  * `name` and a `table`, which is what this looks for.
  */
+/**
+ * The literal SQL fragments a condition tree is built from, lowercased.
+ *
+ * `referencedColumns` answers which columns a WHERE touches and `boundValues`
+ * answers what it compares them to, but neither can tell `IS NOT NULL` from
+ * `=`, and sometimes the operator is the thing under test. Drizzle keeps those
+ * fragments as plain strings among the query chunks, so this collects them.
+ *
+ * Do not reach for it when a column or a bound value would do: the fragments
+ * are Drizzle's internal spelling and a version bump can reword them.
+ */
+export function sqlFragments(node: unknown, out: string[] = []): string[] {
+  if (node === null || node === undefined) return out;
+  if (typeof node === 'string') {
+    if (node.trim()) out.push(node.toLowerCase());
+    return out;
+  }
+  if (Array.isArray(node)) {
+    for (const n of node) sqlFragments(n, out);
+    return out;
+  }
+  if (typeof node !== 'object') return out;
+  const o = node as Record<string, unknown>;
+  if (typeof o['value'] === 'string') out.push(o['value'].toLowerCase());
+  if (Array.isArray(o['queryChunks'])) sqlFragments(o['queryChunks'], out);
+  if (Array.isArray(o['value'])) sqlFragments(o['value'], out);
+  return out;
+}
+
 export function referencedColumns(node: unknown, out: string[] = []): string[] {
   if (node === null || node === undefined) return out;
   if (Array.isArray(node)) {

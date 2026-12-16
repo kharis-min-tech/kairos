@@ -52,5 +52,5 @@ promo-video/
 # Persona screenshot output (scripts/persona-shots.sh)
 scripts/.out/
 
-# Local design-hook cache (impeccable skill)
+# Impeccable design-hook state, written into the repo root by the hook itself.
 .impeccable/

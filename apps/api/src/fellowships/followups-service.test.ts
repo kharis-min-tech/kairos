@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthContext } from '@kairos/types';
-import { grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
+import {
+  boundValues,
+  grantedElsewhere,
+  groupGrant,
+  referencedColumns,
+  testAuth,
+} from '../test-helpers';
 
 vi.mock('../notifications/concerns', () => ({ dispatchConcernsRaised: vi.fn() }));
 
@@ -36,6 +42,14 @@ function setupSelectSequence(...results: unknown[]) {
     selectIndex++;
     return createChain(result);
   });
+}
+
+function setupNoAssignment(fellowship: unknown) {
+  // The fellowship row, then an EMPTY assignment lookup. Spelling the second
+  // result out is the point: the sequence helper repeats its last result
+  // forever, so a bare [fellowship] would hand the assignment query the
+  // fellowship row back and the caller would read as an assignee.
+  setupSelectSequence([fellowship], []);
 }
 
 function setupInsert(result: unknown) {
@@ -98,25 +112,25 @@ describe('createFellowshipFollowup', () => {
     expect(result.id).toBe(followupId);
   });
   it('throws ForbiddenError for a regular member', async () => {
-    setupSelectSequence([sampleFellowship]);
+    setupNoAssignment(sampleFellowship);
 
     await expect(
       createFellowshipFollowup(mockDb, memberAuth, fellowshipId, memberAId, {
         contactMethod: 'Phone Call',
         contactStatus: 'Successful',
       }),
-    ).rejects.toThrow('Only fellowship leaders or above');
+    ).rejects.toThrow(/Only fellowship leaders, or someone assigned/);
   });
 
   it('throws ForbiddenError for a branch leader who does not lead the fellowship', async () => {
-    setupSelectSequence([sampleFellowship]);
+    setupNoAssignment(sampleFellowship);
 
     await expect(
       createFellowshipFollowup(mockDb, nonFellowshipLeaderAuth, fellowshipId, memberAId, {
         contactMethod: 'Phone Call',
         contactStatus: 'Successful',
       }),
-    ).rejects.toThrow('Only fellowship leaders or above');
+    ).rejects.toThrow(/Only fellowship leaders, or someone assigned/);
   });
 
   it('throws NotFoundError when fellowship missing', async () => {
@@ -183,11 +197,11 @@ describe('updateFellowshipFollowup', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
-    setupSelectSequence([sampleFellowship]);
+    setupNoAssignment(sampleFellowship);
 
     await expect(
       updateFellowshipFollowup(mockDb, memberAuth, fellowshipId, followupId, { notes: 'x' }),
-    ).rejects.toThrow('Only fellowship leaders or above');
+    ).rejects.toThrow(/Only fellowship leaders, or someone assigned/);
   });
 });
 
@@ -202,11 +216,11 @@ describe('a follow-up cannot be deleted', () => {
 
 describe('listFellowshipFollowupsForMember', () => {
   it('throws ForbiddenError for regular member', async () => {
-    setupSelectSequence([sampleFellowship]);
+    setupNoAssignment(sampleFellowship);
 
     await expect(
       listFellowshipFollowupsForMember(mockDb, memberAuth, fellowshipId, memberAId),
-    ).rejects.toThrow('Only fellowship leaders or above');
+    ).rejects.toThrow(/Only fellowship leaders, or someone assigned/);
   });
 });
 
@@ -263,11 +277,11 @@ describe('listOverdueFellowshipFollowups', () => {
     expect(result).toEqual([]);
   });
   it('throws ForbiddenError for regular member', async () => {
-    setupSelectSequence([sampleFellowship]);
+    setupNoAssignment(sampleFellowship);
 
     await expect(
       listOverdueFellowshipFollowups(mockDb, memberAuth, fellowshipId),
-    ).rejects.toThrow('Only fellowship leaders or above');
+    ).rejects.toThrow(/Only fellowship leaders, or someone assigned/);
   });
 });
 
@@ -302,7 +316,8 @@ const grantElsewhereAuth = grantedElsewhere({
 });
 
 const BRANCH_REFUSAL = 'You can only access fellowships in your branch';
-const LEAD_REFUSAL = 'Only fellowship leaders or above can perform this action';
+const LEAD_REFUSAL =
+  'Only fellowship leaders, or someone assigned this member, can perform this action';
 
 function fellowshipIn(branch: string) {
   return { ...sampleFellowship, branchId: branch, leaderId: NOT_THE_CALLER, coLeaderId: null };
@@ -493,5 +508,179 @@ describe('updateFellowshipFollowup — the fields that were silently dropped', (
       welfare: false,
       safeguarding: false,
     });
+  });
+});
+
+
+// ── The assignment tier ────────────────────────────────────────────────────
+//
+// Deliberately the same shape as the department twin, which carries the full
+// reasoning. The two services are near-identical and a divergence in what
+// their tests pin would be a difference nobody intended.
+describe('the assignment tier', () => {
+  /** A plain fellowship member: no grants, not the leader, not the co-leader. */
+  const estherAuth = {
+    memberId: 'esther-1',
+    email: 'e@x',
+    systemRole: 'member' as const,
+    branchId,
+    homeBranchId: branchId,
+    branchSystemAdminBranchIds: [],
+    branchDataAdminBranchIds: [],
+    grants: [],
+  };
+
+  /** Chains handed out in order, so a test can inspect what a query bound. */
+  let chains: Array<Record<string, ReturnType<typeof vi.fn>>>;
+
+  function setupTrackedSelects(...results: unknown[]) {
+    chains = [];
+    let idx = 0;
+    (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      const r = results[idx] ?? results[results.length - 1];
+      idx++;
+      const chain = createChain(r) as Record<string, ReturnType<typeof vi.fn>>;
+      chains.push(chain);
+      return chain;
+    });
+  }
+
+  function whereOf(i: number) {
+    return chains[i]!['where']!.mock.calls[0]![0];
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('lets an assignee log on the member they hold', async () => {
+    // fellowship row, then the assignment lookup finds one, then the
+    // fellowship-membership check finds the member.
+    setupTrackedSelects([sampleFellowship], [{ id: 'assignment-1' }], [{ id: 'fm-1' }]);
+    setupInsert([{ id: followupId }]);
+
+    await expect(
+      createFellowshipFollowup(mockDb, estherAuth, fellowshipId, memberAId, {
+        contactMethod: 'Phone Call',
+        contactStatus: 'Successful',
+      }),
+    ).resolves.toBeTruthy();
+  });
+
+  it('refuses an assignee on a member they do not hold', async () => {
+    setupTrackedSelects([sampleFellowship], []);
+
+    // Assignment is doing the work, not fellowship membership: Esther is in
+    // the fellowship and still cannot log on somebody nobody gave her.
+    await expect(
+      createFellowshipFollowup(mockDb, estherAuth, fellowshipId, memberBId, {
+        contactMethod: 'Phone Call',
+        contactStatus: 'Successful',
+      }),
+    ).rejects.toThrow(/Only fellowship leaders, or someone assigned/);
+  });
+
+  it('asks about the SUBJECT, not merely whether the caller holds anybody', async () => {
+    setupTrackedSelects([sampleFellowship], [{ id: 'assignment-1' }], [{ id: 'fm-1' }]);
+    setupInsert([{ id: followupId }]);
+
+    await createFellowshipFollowup(mockDb, estherAuth, fellowshipId, memberBId, {
+      contactMethod: 'Phone Call',
+      contactStatus: 'Successful',
+    });
+
+    // The mock never evaluates a WHERE, so "holds Grace but not Michael"
+    // cannot be expressed as a result. What CAN be checked is that the
+    // question named Michael: drop the subject from the tier call and the
+    // lookup becomes "do you hold anyone here".
+    expect(boundValues(whereOf(1))).toContain(memberBId);
+  });
+
+  it('narrows an assignee read of a member to the rows they recorded', async () => {
+    setupTrackedSelects([sampleFellowship], [{ id: 'assignment-1' }], []);
+
+    await listFellowshipFollowupsForMember(mockDb, estherAuth, fellowshipId, memberAId);
+
+    // chains[2] is the follow-up query. The recorder condition is what stops
+    // one member reading the leader's notes, or another assignee's, on the
+    // same person. Without it the tier would be decoration.
+    expect(boundValues(whereOf(2))).toContain(estherAuth.memberId);
+    expect(referencedColumns(whereOf(2))).toContain('recorded_by_id');
+  });
+
+  it('does not narrow a lead read', async () => {
+    setupTrackedSelects([sampleFellowship], []);
+
+    await listFellowshipFollowupsForMember(mockDb, adminAuth, fellowshipId, memberAId);
+
+    // chains[1] is the follow-up query: resolving the tier costs a lead no
+    // assignment lookup at all.
+    expect(referencedColumns(whereOf(1))).not.toContain('recorded_by_id');
+  });
+
+  it('narrows an assignee group-wide list without refusing it', async () => {
+    // No subject on a group-wide list, so the tier comes from "do you hold
+    // anybody here", and the narrowing decides what comes back.
+    setupTrackedSelects([sampleFellowship], [{ memberId: memberAId }], []);
+
+    await listFellowshipFollowups(mockDb, estherAuth, fellowshipId, {});
+
+    expect(referencedColumns(whereOf(2))).toContain('recorded_by_id');
+  });
+
+  it('refuses the group-wide list to someone who holds nobody', async () => {
+    setupTrackedSelects([sampleFellowship], []);
+    await expect(
+      listFellowshipFollowups(mockDb, estherAuth, fellowshipId, {}),
+    ).rejects.toThrow(/Only fellowship leaders, or someone assigned/);
+  });
+
+  it('shows an assignee only their own people on the overdue list', async () => {
+    setupTrackedSelects(
+      [sampleFellowship],
+      [{ memberId: memberAId }],                        // the tier lookup
+      [                                                 // the roster
+        { memberId: memberAId, firstName: 'Grace', lastName: 'M', photoUrl: null, email: null },
+        { memberId: memberBId, firstName: 'Michael', lastName: 'A', photoUrl: null, email: null },
+      ],
+      [{ memberId: memberAId }],                        // assignedSubjectIds
+      [],                                               // last follow-ups
+    );
+
+    const rows = await listOverdueFellowshipFollowups(mockDb, estherAuth, fellowshipId);
+
+    // The narrowing is on the ROSTER, not the follow-ups: an overdue row is
+    // produced by the ABSENCE of a follow-up, so filtering the follow-ups
+    // would leave every unheld member looking overdue to everybody.
+    expect(rows.map((r) => r.memberId)).toEqual([memberAId]);
+  });
+
+  it('refuses an assignee editing a follow-up somebody else recorded', async () => {
+    setupTrackedSelects(
+      [sampleFellowship],
+      [{ memberId: memberAId }],
+      [{ id: followupId, fellowshipId, recordedById: 'the-leader', welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId }]);
+
+    // A follow-up is never deletable and editing is the only fix, so letting
+    // an assignee edit the leader's notes would hand them the only mutation
+    // path there is over somebody else's account of a conversation.
+    await expect(
+      updateFellowshipFollowup(mockDb, estherAuth, fellowshipId, followupId, { notes: 'x' }),
+    ).rejects.toThrow(/only edit follow-ups you recorded/i);
+  });
+
+  it('lets an assignee correct their own follow-up', async () => {
+    setupTrackedSelects(
+      [sampleFellowship],
+      [{ memberId: memberAId }],
+      [{ id: followupId, fellowshipId, recordedById: estherAuth.memberId, welfareConcern: false, safeguardingConcern: false }],
+    );
+    setupUpdate([{ id: followupId }]);
+
+    await expect(
+      updateFellowshipFollowup(mockDb, estherAuth, fellowshipId, followupId, { notes: 'x' }),
+    ).resolves.toBeTruthy();
   });
 });

@@ -15,6 +15,7 @@ import {
   StatusText,
 } from '@kairos/ui';
 import { MemberAvatar } from '@/components/member-avatar';
+import { FollowupAssignmentsPanel } from '@/components/followup-assignments';
 import { formatDate, formatShortDateTime } from '@kairos/core';
 import {
   useCreateFellowshipFollowup,
@@ -45,6 +46,7 @@ export function FellowshipFollowupsTab({
   canManage,
 }: FellowshipFollowupsTabProps) {
   const [overdueBucket, setOverdueBucket] = useState<'never' | '7' | '14' | null>(null);
+  const [showAssignments, setShowAssignments] = useState(false);
   const [memberFilter, setMemberFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
   // The row being corrected. Correction is the only way a mistake is fixed:
@@ -171,6 +173,47 @@ export function FellowshipFollowupsTab({
                 ))}
               </div>
             )}
+          </CardContent>
+        )}
+      </Card>
+
+      {/*
+        Who is following up whom. Collapsed by default: a lead opens this when
+        they are dividing the list up, not every time they log a call.
+
+        Assigning is what GRANTS the right to follow somebody up, which is why
+        it sits in its own card with its own explanation rather than as a
+        dropdown on the log form. The server refuses anyone but the lead, the
+        deputy and the branch Main Pastor, so a Branch Data Admin who reaches
+        this tab sees the panel and gets a refusal, which is the honest
+        outcome: the capability they hold is not the authority this needs.
+      */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">Who is following up whom</CardTitle>
+              <CardDescription>
+                Share the list out so no one person carries everybody.
+              </CardDescription>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowAssignments((v) => !v)}
+              aria-expanded={showAssignments}
+            >
+              {showAssignments ? 'Hide' : 'Manage'}
+            </Button>
+          </div>
+        </CardHeader>
+        {showAssignments && (
+          <CardContent className="pt-0">
+            <FollowupAssignmentsPanel
+              context={{ kind: 'fellowship', fellowshipId }}
+              rosterNoun="members in this fellowship"
+              enabled={showAssignments}
+            />
           </CardContent>
         )}
       </Card>

@@ -196,6 +196,82 @@ No onward delegation by the people assigned, and no branch admin.
 **Why the Main Pastor is on both rows:** they carry pastoral responsibility for
 everybody in the branch, which is exactly who the branch queue is for.
 
+### You can only be assigned somebody from your own group
+
+> Decided 14/12/2026
+
+The person doing the following up has to belong to the group the assignment is
+made in. An ushers lead divides the ushers between ushers. They cannot hand one
+to somebody in the choir.
+
+In the user's words: *how can an usher head assign choir follow up?*
+
+| Context | Who can be given work in it |
+|---|---|
+| A fellowship | An active member of that fellowship |
+| A department | An active member of that department |
+| The branch queue | **Anyone active in that branch.** See below |
+
+**What it does not change.** Nothing about who the follow-up is *for*. The
+subject is already the group's own roster, because the follow-up services refuse
+to log on somebody who is not a member. This constrains who *receives* the work.
+
+### A campaign assignment can be given an end date
+
+> Decided 15/12/2026
+
+A campaign runs a few days, so an assignment made for one can be given the date
+it stops. Leave the date empty and the assignment runs until somebody ends it,
+which is every assignment the Follow-Up Team makes week to week.
+
+**Why it was needed.** Before this, two hundred campaign assignments stayed live
+until somebody ended them one at a time, so each campaign left its residue on
+top of the last one's. An assignment is what widens visibility past name, photo
+and branch, and a permanent widening created by a three-day event is hard to
+defend on data minimisation.
+
+**What was not built, and why.** Nothing bulk. Campaigns happen one to five
+times a year, so setting up a campaign is still one assignment at a time. At
+that rate a "campaign" concept in the software would cost more than it saves. If
+campaigns become monthly, revisit it.
+
+**What the assignee is told when it ends.** Nothing. Being handed off is a
+surprise and is notified; running out on the date the assigner chose is not, and
+a campaign would otherwise close with two hundred emails.
+
+**Still open.** The date is set when the assignment is made and cannot be
+changed afterwards. Extending or cutting short a running campaign would need an
+edit path, and nobody has asked for one.
+
+### The branch queue is wide on purpose, and mass campaigns are why
+
+> Decided 14/12/2026, correcting a reading made the same day
+
+The branch runs **mass follow-up campaigns**: for a few days, anyone can be
+assigned to anyone. The branch queue is therefore deliberately NOT narrowed to
+the Follow-Up Team.
+
+The rule above was first extended to the branch queue by reading the Follow-Up
+Team as its group. That reading was wrong, and it would have made a campaign
+impossible to set up. Week to week the branch queue is still the Follow-Up
+Team's work, but **that is who assigns, not who may receive.**
+
+| | The branch queue |
+|---|---|
+| Who assigns | The Follow-Up Team lead, and the branch's Main Pastor. Nobody else |
+| Who may be assigned | Anyone active in that branch, home branch or secondary |
+| Who may be assigned from another branch | Nobody. Wide is not unbounded |
+
+**Where the safety sits.** On the assigner, not on the assignee. A wide campaign
+still passes through two trusted hands, and the software says so: the branch
+check asks only whether the assignee belongs to the branch.
+
+**What this does not need.** Nothing. The Main Pastor and the branch's admins
+can already log a follow-up on anybody in the branch from that member's own
+profile page, with no assignment at all, because logging a branch follow-up is
+gated on branch authority. Assignment is what lets somebody *without* that
+authority act, which is exactly what a campaign hands out.
+
 ### What somebody who is assigned can see
 
 > Decided 09/12/2026
@@ -224,6 +300,19 @@ When somebody who was on the Follow-Up Team queue joins a fellowship or a
 department, the assignment ends automatically, they come off the queue, the
 person who had them is told, and everything already recorded stays on the
 profile, visible to exactly who could see it before.
+
+### Leaving a group ends that group's assignments
+
+> Follows from 09/12/2026, not a separate ruling
+
+The other direction of the same handoff. When somebody leaves a fellowship or a
+department, any assignment made inside it ends, with the same notification and
+the same kept history.
+
+**Why it is not a choice:** the follow-up services already refuse to log on
+somebody who is not a member of the group, so an assignment that outlived
+membership would grant the contact details and nothing else. That is a dangling
+grant rather than a policy.
 
 ### Follow-ups are corrected, never deleted
 
@@ -439,8 +528,7 @@ paste panel asks which one.
 ## What is still open
 
 Both of the questions this section used to hold were answered on 14 December
-2026 and have moved into the record above. One practical arrangement and one
-church-process question are left.
+2026 and have moved into the record above. One church-process question is left.
 
 1. **Who may confirm a class completion somebody claims for themselves.** The
    backfill is admin-only for now because of this. A member saying "I did the

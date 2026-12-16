@@ -211,6 +211,11 @@ describe('createFellowship', () => {
       return createChain(insertCount === 1 ? [insertedFellowship] : [{ id: 'fm-1' }]);
     });
 
+    // The leader is in a group now, so the branch follow-up queue hands them
+    // on: `endBranchAssignmentsOnGroupJoin` ends any active branch assignment.
+    // No rows come back here, so nobody is notified.
+    setupUpdate([]);
+
     const result = await createFellowship(mockDb, adminAuth, createData);
     expect(result.id).toBe(fellowshipId);
     expect(mockDb.insert).toHaveBeenCalledTimes(2); // fellowship + leader auto-join
@@ -721,8 +726,10 @@ describe('reviewJoinRequest', () => {
 
     const result = await reviewJoinRequest(mockDb, adminAuth, fellowshipId, requestId, { status: 'approved' });
     expect(result.status).toBe('approved');
-    // update called twice: once for request status, once to re-activate membership
-    expect(mockDb.update).toHaveBeenCalledTimes(2);
+    // update called three times: the request status, re-activating the
+    // membership, and the branch follow-up queue handing them on now that they
+    // are in a group.
+    expect(mockDb.update).toHaveBeenCalledTimes(3);
   });
 
   it('rejects a join request without modifying membership', async () => {

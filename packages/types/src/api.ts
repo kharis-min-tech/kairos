@@ -1808,6 +1808,36 @@ export type MeFollowupItem =
       subjectName: string;
       /** ISO string; null when the mentor has not logged any followup yet. */
       lastContactedAt: string | null;
+    }
+  | {
+      /**
+       * Somebody the caller has been assigned to follow up.
+       *
+       * Unlike every other kind here, this item is not produced by a
+       * follow-up row: it is produced by the ASSIGNMENT, so a person who has
+       * never been contacted still appears. That is the point — the queue
+       * exists so people in no group do not go missing.
+       *
+       * It carries `phone` and `email` because an active assignment widens the
+       * directory for that one person: everybody else in the branch still
+       * shows name, photo and branch. The assignee has to be able to ring
+       * them.
+       */
+      kind: 'assigned_member';
+      /** The assignment id, not a follow-up id. */
+      id: string;
+      memberId: string;
+      subjectName: string;
+      photoUrl: string | null;
+      phone: string | null;
+      email: string | null;
+      /** Which relationship the assignment was made under. */
+      contextKind: 'branch' | 'fellowship' | 'department';
+      /** The container's name, or null for a branch-context assignment. */
+      contextName: string | null;
+      assignedAt: string;
+      /** ISO string; null when nobody has logged a follow-up on them yet. */
+      lastContactedAt: string | null;
     };
 
 // ── Follow-up history (0046) ────────────────────────────────
@@ -2098,6 +2128,124 @@ export interface FollowupQueueRow {
   since: string | null;
   /** Who brought them, where the first-timer form recorded it. */
   invitedByName: string | null;
+}
+
+// ── Follow-up assignments ──────────────────────────────────
+//
+// Being assigned a person is what confers the right to follow them up (ruled
+// 09/12/2026). Before this, a group's lead and deputy could act and nobody
+// else could, so a 50-person ushers department had two people for 50.
+//
+// The context is explicit on every shape here rather than implied by a route,
+// because an assignment made in one relationship must not grant reach in
+// another: a fellowship leader checking on somebody pastorally and a
+// department lead checking on their serving are two different jobs.
+
+export type FollowupAssignmentContextKind = 'branch' | 'fellowship' | 'department';
+
+/** Who holds one member, as the assigner's queue shows it. */
+export interface FollowupAssignmentSummary {
+  id: string;
+  memberId: string;
+  assignedToId: string;
+  assignedToFirstName: string | null;
+  assignedToLastName: string | null;
+  assignedAt: string;
+  /**
+   * When it stops, for a campaign that runs a few days. Null, the common case,
+   * means it runs until somebody ends it.
+   */
+  expiresAt: string | null;
+  notes: string | null;
+}
+
+/**
+ * One row of the assigner's queue: somebody the context is responsible for,
+ * and who is holding them.
+ *
+ * `isUnassigned` is named rather than left for the client to derive, because
+ * "nobody holds this person" is the thing the screen exists to show and it has
+ * to mean the same on web and on mobile.
+ */
+export interface FollowupAssignmentQueueRow {
+  memberId: string;
+  firstName: string;
+  lastName: string;
+  photoUrl: string | null;
+  assignments: FollowupAssignmentSummary[];
+  isUnassigned: boolean;
+}
+
+/**
+ * Somebody who may be given follow-up work in a context. For a group this is
+ * the group's own roster; for the branch queue it is the branch's Follow-Up
+ * Team, which is a different set from the queue itself, so a client cannot
+ * derive it from `FollowupAssignmentQueueRow`.
+ */
+export interface FollowupAssignmentCandidate {
+  memberId: string;
+  firstName: string;
+  lastName: string;
+  photoUrl: string | null;
+}
+
+export interface AssignFollowupRequest {
+  contextKind: FollowupAssignmentContextKind;
+  fellowshipId?: string | null;
+  departmentId?: string | null;
+  /** Branch context only. Absent means the caller's own branch. */
+  branchId?: string | null;
+  /** The subject: who is being followed up. */
+  memberId: string;
+  /** The follower-upper. Their assignment is what lets them log and read. */
+  assignedToId: string;
+  notes?: string | null;
+  /**
+   * When the assignment stops, ISO. For the mass campaigns that run a few days.
+   *
+   * Absent means it runs until somebody ends it, which is every assignment the
+   * Follow-Up Team makes week to week. Must be in the future: the server
+   * refuses a date already past, because such a row would grant nothing from
+   * the moment it was written.
+   */
+  expiresAt?: string | null;
+}
+
+export interface FollowupAssignmentQueueParams {
+  contextKind: FollowupAssignmentContextKind;
+  fellowshipId?: string;
+  departmentId?: string;
+  branchId?: string;
+}
+
+/**
+ * An assignment row as stored. Ended, never deleted: who was responsible for
+ * whom is the same kind of record as a follow-up itself.
+ */
+export interface FollowupAssignment {
+  id: string;
+  branchId: string;
+  contextKind: FollowupAssignmentContextKind;
+  fellowshipId: string | null;
+  departmentId: string | null;
+  memberId: string;
+  assignedToId: string;
+  assignedById: string;
+  assignedAt: string;
+  expiresAt: string | null;
+  isActive: boolean;
+  endedAt: string | null;
+  endedReason:
+    | 'unassigned'
+    | 'joined_group'
+    | 'left_group'
+    | 'assignee_left'
+    | 'subject_inactive'
+    // Written only by the nightly sweep, never by a client.
+    | 'expired'
+    | null;
+  endedById: string | null;
+  notes: string | null;
 }
 
 export interface DueFollowupRow {

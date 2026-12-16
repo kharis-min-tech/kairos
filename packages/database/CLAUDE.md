@@ -59,11 +59,18 @@ export const xsRelations = relations(xs, ({ one }) => ({
 
 1. **Add or modify the Drizzle table** in `src/schema/`.
 2. **Write the SQL migration by hand** in `drizzle/NNNN_short_description.sql` — `drizzle-kit generate` is OK as a starting point but always review and edit, especially for additive changes on existing tables. Use `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` for idempotency.
-3. **Add the table to `src/index.ts`** if it's new.
-4. **Run `npx turbo db:fresh`** locally to validate the schema + migration agree.
-5. **Test seeds still work** — if you add a non-nullable column without a default, the seed will break.
+3. **Add a journal entry** to `drizzle/meta/_journal.json`. **This is the step people forget**, and forgetting it is silent: `drizzle-kit migrate` applies the journal, not the folder, so an unlisted `.sql` file is skipped and the migrator still prints `[✓] migrations applied successfully!`. Four migrations were lost that way. The entry is `{ "idx": <array position>, "version": "7", "when": <epoch ms>, "tag": "<file name without .sql>", "breakpoints": true }`, inserted in migration-number order (not appended), with `idx` equal to its position. `npm run db:check-journal` proves it, `db:migrate` and `db:fresh` run it first, and CI runs it as its own step.
+4. **Add the table to `src/index.ts`** if it's new.
+5. **Run `npx turbo db:fresh`** locally to validate the schema + migration agree.
+6. **Test seeds still work** — if you add a non-nullable column without a default, the seed will break.
 
-Migrations are numbered sequentially (0001, 0002, ...). Never reuse a number, never reorder. The `updated_at` trigger is created in `0001_initial.sql` — new tables that need it call `CREATE TRIGGER set_xxx_updated_at BEFORE UPDATE ON xxx FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();`.
+Migrations are numbered sequentially (0001, 0002, ...). Never reuse a number, never reorder.
+
+**`when` must be larger than every entry before it.** The migrator reads the highest `created_at` in `drizzle.__drizzle_migrations` once, before it starts, then applies only migrations dated above it. A fresh database has no such row, so everything applies and the fault is invisible; on a database that has already been migrated, anything dated lower is skipped while the migrator prints success. Entries 0034 to 0053 were hand-stamped on a ladder that overshot into 2027 and sat above everything after them, so `drizzle-kit migrate` applied nothing at all on an existing database. They were lowered back into sequence, and `db:check-journal` now enforces the ordering.
+
+Note the deploy path is not the same: `src/bootstrap.ts`, which `deploy-staging.yml` and `deploy-production.yml` run, reads the folder and applies by file hash, ignoring the journal. So a journal gap breaks local `db:fresh` while staging and production stay correct, which is why these gaps survive so long.
+
+The `updated_at` trigger is created in `0001_initial.sql` — new tables that need it call `CREATE TRIGGER set_xxx_updated_at BEFORE UPDATE ON xxx FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();`.
 
 ## Indexes
 
