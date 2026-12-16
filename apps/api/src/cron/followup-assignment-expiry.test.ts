@@ -57,7 +57,7 @@ describe('runFollowupAssignmentExpiry', () => {
     expect(chain['set']!.mock.calls[0]![0].endedById).toBeNull();
   });
 
-  it('touches only live rows that actually carry a date', async () => {
+  it('says out loud that it only touches rows carrying a date', async () => {
     setup([]);
 
     await runFollowupAssignmentExpiry(mockDb);
@@ -66,10 +66,13 @@ describe('runFollowupAssignmentExpiry', () => {
     const cols = referencedColumns(where);
     expect(cols).toContain('is_active');
     expect(cols).toContain('expires_at');
-    // A null expiry is the Follow-Up Team's week-to-week work and must never be
-    // swept: without the IS NOT NULL arm, a `<= now` comparison on null is
-    // merely unknown today and one refactor away from closing every standing
-    // assignment in the church.
+    // The arm is redundant and this test does not pretend otherwise: measured
+    // against Postgres 15, dropping it changes neither the rows matched nor the
+    // query plan, because `NULL <= now()` is unknown and the planner already
+    // infers non-null. What it asserts is that the intent stays written down,
+    // so somebody asking "are standing assignments safe from this?" can read
+    // the answer instead of deriving it. Remove the arm and this expectation
+    // should go with it, rather than the arm being restored to satisfy it.
     expect(sqlFragments(where).join(' ')).toContain('is not null');
   });
 

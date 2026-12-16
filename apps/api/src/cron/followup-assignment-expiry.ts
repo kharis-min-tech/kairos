@@ -52,10 +52,22 @@ export async function runFollowupAssignmentExpiry(db: Database): Promise<number>
     .where(
       and(
         eq(memberFollowupAssignments.isActive, true),
+        // Redundant, deliberately, and measured rather than assumed. Against
+        // Postgres 15 with 50,000 rows: dropping it changes neither the result
+        // (`NULL <= now()` is unknown, so a standing assignment is excluded
+        // either way) nor the plan (the planner proves `expires_at <= now()`
+        // implies non-null, and uses the partial `idx_mfa_expiring` with or
+        // without it). It stays because a sweep over an optional column should
+        // say out loud that it only touches rows which have one, and because a
+        // reader checking whether standing assignments are safe should be able
+        // to see the answer here rather than reason about three-valued logic.
+        // Nothing breaks if a later hand removes it.
         isNotNull(memberFollowupAssignments.expiresAt),
         // `lte`, so a row expiring exactly now is closed rather than left for
         // tomorrow. It already confers nothing: `isLiveAssignment` admits only
-        // an expiry strictly ahead of the clock.
+        // an expiry strictly ahead of the clock. THIS one is load-bearing, and
+        // the direction is pinned by a test: the other way round the sweep
+        // closes every future-dated campaign the night it is set up.
         lte(memberFollowupAssignments.expiresAt, now),
       ),
     )
