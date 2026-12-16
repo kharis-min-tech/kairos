@@ -7,14 +7,15 @@ import {
   Pressable,
   KeyboardAvoidingView,
   Platform,
-  Modal,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Check, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import {
   Button,
   Card,
   Input,
+  Select,
+  SelectField,
   radii,
   spacing,
   typography,
@@ -83,26 +84,19 @@ export function DepartmentForm({
   const [description, setDescription] = useState(initial?.description ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const [openPicker, setOpenPicker] = useState<
-    'branch' | 'department' | 'lead' | 'deputy' | null
-  >(null);
+  // Only the two member pickers still need this. Branch and department type
+  // are lists this screen already holds, so their `Select` owns its own sheet.
+  const [openPicker, setOpenPicker] = useState<'lead' | 'deputy' | null>(null);
 
   const branchOptions = useMemo(
-    () => (branches.data ?? []).map((b) => ({ value: b.id, label: b.branchName })),
+    () => (branches.data ?? []).map((b) => ({ id: b.id, label: b.branchName })),
     [branches.data],
   );
 
-  const branchLabel =
-    branchOptions.find((b) => b.value === branchId)?.label ?? '';
-
   const departmentOptions = useMemo(
-    () =>
-      (globalDepts.data ?? []).map((d) => ({ value: d.id, label: d.departmentName })),
+    () => (globalDepts.data ?? []).map((d) => ({ id: d.id, label: d.departmentName })),
     [globalDepts.data],
   );
-
-  const departmentLabel =
-    departmentOptions.find((d) => d.value === departmentId)?.label ?? '';
 
   // For lead / deputy labels, we fetch the member records once we have ids
   // so the picker button shows the name, not the UUID.
@@ -163,21 +157,42 @@ export function DepartmentForm({
           <Text style={styles.sectionEyebrow}>DEPARTMENT</Text>
 
           <FieldLabel label="Branch" required={mode === 'create'} />
-          <PickerField
-            value={branchLabel}
+          <Select
+            value={branchId || null}
+            options={branchOptions}
+            onChange={(id) => {
+              setBranchId(id);
+              clearError('branchId');
+              // Lead and deputy have to come from the new branch.
+              setLeadMemberId('');
+              setDeputyMemberId(null);
+            }}
             placeholder="Choose a branch"
-            onPress={mode === 'create' ? () => setOpenPicker('branch') : undefined}
+            sheetTitle="Branch"
+            searchable
+            searchPlaceholder="Search branches"
+            loading={branches.isLoading}
             disabled={mode !== 'create'}
             error={errors['branchId']}
+            testID="department-branch"
           />
 
           <FieldLabel label="Department type" required={mode === 'create'} />
-          <PickerField
-            value={departmentLabel}
+          <Select
+            value={departmentId || null}
+            options={departmentOptions}
+            onChange={(id) => {
+              setDepartmentId(id);
+              clearError('departmentId');
+            }}
             placeholder="Choose a department type"
-            onPress={mode === 'create' ? () => setOpenPicker('department') : undefined}
+            sheetTitle="Department type"
+            searchable
+            searchPlaceholder="Search department types"
+            loading={globalDepts.isLoading}
             disabled={mode !== 'create'}
             error={errors['departmentId']}
+            testID="department-type"
           />
 
           <FieldLabel label="Description" />
@@ -196,22 +211,26 @@ export function DepartmentForm({
           <Text style={styles.sectionEyebrow}>LEADERSHIP</Text>
 
           <FieldLabel label="Lead" required />
-          <PickerField
+          <SelectField
             value={leadName}
             placeholder={branchId ? 'Choose a lead' : 'Choose a branch first'}
             onPress={branchId ? () => setOpenPicker('lead') : undefined}
             disabled={!branchId}
+            expanded={openPicker === 'lead'}
             error={errors['leadMemberId']}
+            testID="department-lead"
           />
 
           <FieldLabel label="Deputy" />
           <View style={styles.deputyRow}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <PickerField
+              <SelectField
                 value={deputyName}
                 placeholder={branchId ? 'Choose a deputy (optional)' : 'Choose a branch first'}
                 onPress={branchId ? () => setOpenPicker('deputy') : undefined}
                 disabled={!branchId}
+                expanded={openPicker === 'deputy'}
+                testID="department-deputy"
               />
             </View>
             {deputyMemberId ? (
@@ -241,32 +260,6 @@ export function DepartmentForm({
         {footer}
       </ScrollView>
 
-      <ValuePickerSheet
-        open={openPicker === 'branch'}
-        title="Branch"
-        onClose={() => setOpenPicker(null)}
-        options={branchOptions}
-        selected={branchId}
-        onSelect={(v) => {
-          setBranchId(v);
-          clearError('branchId');
-          // Clearing lead/deputy when branch changes — they must be from the new branch.
-          setLeadMemberId('');
-          setDeputyMemberId(null);
-        }}
-      />
-
-      <ValuePickerSheet
-        open={openPicker === 'department'}
-        title="Department type"
-        onClose={() => setOpenPicker(null)}
-        options={departmentOptions}
-        selected={departmentId}
-        onSelect={(v) => {
-          setDepartmentId(v);
-          clearError('departmentId');
-        }}
-      />
 
       <MemberPickerSheet
         open={openPicker === 'lead' && !!branchId}
@@ -312,109 +305,11 @@ function useMemberName(memberId: string | null): string {
 
 function FieldLabel({ label, required }: { label: string; required?: boolean }) {
   const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   return (
     <View style={styles.fieldLabelRow}>
       <Text style={styles.fieldLabel}>{label}</Text>
       {required ? <Text style={styles.requiredMark}>*</Text> : null}
     </View>
-  );
-}
-
-function PickerField({
-  value,
-  placeholder,
-  onPress,
-  error,
-  disabled,
-}: {
-  value: string;
-  placeholder: string;
-  onPress?: () => void;
-  error?: string;
-  disabled?: boolean;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <View style={{ gap: 4 }}>
-      <Pressable
-        style={[
-          styles.pickerField,
-          error ? styles.pickerFieldError : null,
-          disabled ? styles.pickerFieldDisabled : null,
-        ]}
-        onPress={onPress}
-        disabled={disabled || !onPress}
-      >
-        <Text style={value ? styles.pickerValue : styles.pickerPlaceholder}>
-          {value || placeholder}
-        </Text>
-        {!disabled ? (
-          <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-        ) : null}
-      </Pressable>
-      {error ? <Text style={styles.errorLine}>{error}</Text> : null}
-    </View>
-  );
-}
-
-function ValuePickerSheet({
-  open,
-  title,
-  onClose,
-  options,
-  selected,
-  onSelect,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  options: { value: string; label: string }[];
-  selected: string;
-  onSelect: (value: string) => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Modal visible={open} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>{title}</Text>
-          <ScrollView style={{ maxHeight: 380 }}>
-            {options.map((opt) => {
-              const isSelected = opt.value === selected;
-              return (
-                <Pressable
-                  key={opt.value}
-                  style={[styles.sheetOption, isSelected && styles.sheetOptionActive]}
-                  onPress={() => {
-                    onSelect(opt.value);
-                    onClose();
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.sheetOptionLabel,
-                      isSelected && styles.sheetOptionLabelActive,
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                  {isSelected ? (
-                    <Check color={c.primary} size={16} strokeWidth={2} />
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <Pressable style={styles.sheetCancel} onPress={onClose}>
-            <Text style={styles.sheetCancelLabel}>Cancel</Text>
-          </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
   );
 }
 
@@ -443,30 +338,6 @@ function makeStyles(c: ThemeColors) {
     ...typography.eyebrow,
     color: c.danger,
   },
-  pickerField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: radii.md,
-    paddingHorizontal: spacing.md,
-    minHeight: 44,
-  },
-  pickerFieldError: {
-    borderColor: c.danger,
-    borderWidth: 1.5,
-  },
-  pickerFieldDisabled: {
-    backgroundColor: c.subtle,
-    opacity: 0.7,
-  },
-  pickerValue: { ...typography.body, color: c.ink, flex: 1 },
-  pickerPlaceholder: {
-    ...typography.body,
-    color: c.inkFaded,
-    flex: 1,
-  },
   deputyRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -483,56 +354,6 @@ function makeStyles(c: ThemeColors) {
   errorLine: {
     ...typography.meta,
     color: c.danger,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(10,10,15,0.5)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: c.card,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
-    paddingTop: spacing.md,
-    gap: spacing.md,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.inkGhost,
-    alignSelf: 'center',
-  },
-  sheetTitle: {
-    ...typography.cardTitle,
-    color: c.ink,
-  },
-  sheetOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: c.divider,
-  },
-  sheetOptionActive: {
-    backgroundColor: 'rgba(93,63,211,0.06)',
-  },
-  sheetOptionLabel: { ...typography.body, color: c.ink },
-  sheetOptionLabelActive: {
-    color: c.primary,
-    fontWeight: '600',
-  },
-  sheetCancel: {
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-  },
-  sheetCancelLabel: {
-    ...typography.button,
-    color: c.primary,
   },
 });
 }

@@ -5,18 +5,18 @@ import {
   ScrollView,
   StyleSheet,
   Pressable,
-  Modal,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Check, Sparkles } from 'lucide-react-native';
+import { ChevronLeft, Sparkles } from 'lucide-react-native';
 import {
   Button,
   Card,
   Input,
+  Select,
   radii,
   spacing,
   typography,
@@ -30,6 +30,27 @@ import { useAuthStore } from '@/store/auth';
 
 const GENDER_OPTIONS = ['Male', 'Female'] as const;
 const AGE_OPTIONS = ['18-25', '26-35', '36-50', '51+'] as const;
+
+/**
+ * The id of the row that clears a field. Every picker on this screen is
+ * optional, and the sheet it used to open had a Clear button; the shared
+ * `PickerSheet` has none, so the clear becomes a row you can choose. It is a
+ * sentinel rather than '' because an empty-string id is falsy and every
+ * `if (outreachId)` on this screen reads it as unset.
+ *
+ * Nothing here is required. Capturing a soul at the door should not stall on a
+ * field the person did not say.
+ */
+const NOT_RECORDED = 'not-recorded';
+
+const GENDER_PICKER_OPTIONS = [
+  { id: NOT_RECORDED, label: 'Not recorded' },
+  ...GENDER_OPTIONS.map((g) => ({ id: g, label: g })),
+];
+const AGE_PICKER_OPTIONS = [
+  { id: NOT_RECORDED, label: 'Not recorded' },
+  ...AGE_OPTIONS.map((r) => ({ id: r, label: r })),
+];
 
 /**
  * Ad-hoc soul capture — evangelism entry, mirrors the web capture page.
@@ -56,9 +77,6 @@ export default function CaptureSoul() {
   const [fellowshipId, setFellowshipId] = useState('');
   const [branchDeptId, setBranchDeptId] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [picker, setPicker] = useState<
-    'gender' | 'ageRange' | 'program' | 'fellowship' | 'department' | null
-  >(null);
 
   const programs = useQuery({
     queryKey: ['outreach', 'programs', 'active'],
@@ -82,23 +100,29 @@ export default function CaptureSoul() {
     queryFn: async () => (await api.departments.mine()).data ?? [],
   });
 
-  const programLabel = useMemo(() => {
-    if (!outreachId) return '';
-    const p = (programs.data ?? []).find((x) => x.id === outreachId);
-    return p?.programName ?? '';
-  }, [outreachId, programs.data]);
+  const programOptions = useMemo(
+    () => [
+      { id: NOT_RECORDED, label: 'Ad-hoc / solo evangelism' },
+      ...(programs.data ?? []).map((x) => ({ id: x.id, label: x.programName })),
+    ],
+    [programs.data],
+  );
 
-  const fellowshipLabel = useMemo(() => {
-    if (!fellowshipId) return '';
-    const f = (myFellowships.data ?? []).find((x) => x.id === fellowshipId);
-    return f?.fellowshipName ?? '';
-  }, [fellowshipId, myFellowships.data]);
+  const fellowshipOptions = useMemo(
+    () => [
+      { id: NOT_RECORDED, label: 'Not recorded' },
+      ...(myFellowships.data ?? []).map((x) => ({ id: x.id, label: x.fellowshipName })),
+    ],
+    [myFellowships.data],
+  );
 
-  const deptLabel = useMemo(() => {
-    if (!branchDeptId) return '';
-    const d = (myDepartments.data ?? []).find((x) => x.id === branchDeptId);
-    return d?.departmentName ?? '';
-  }, [branchDeptId, myDepartments.data]);
+  const departmentOptions = useMemo(
+    () => [
+      { id: NOT_RECORDED, label: 'Not recorded' },
+      ...(myDepartments.data ?? []).map((x) => ({ id: x.id, label: x.departmentName })),
+    ],
+    [myDepartments.data],
+  );
 
   function validate(): boolean {
     const next: Record<string, string> = {};
@@ -216,18 +240,28 @@ export default function CaptureSoul() {
             <View style={styles.pairRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.fieldLabel}>Gender</Text>
-                <PickerField
-                  value={gender}
+                <Select
+                  value={gender || NOT_RECORDED}
+                  options={GENDER_PICKER_OPTIONS}
+                  onChange={(v) =>
+                    setGender(v === NOT_RECORDED ? '' : (v as 'Male' | 'Female'))
+                  }
                   placeholder="—"
-                  onPress={() => setPicker('gender')}
+                  sheetTitle="Gender"
+                  testID="soul-gender"
                 />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.fieldLabel}>Age range</Text>
-                <PickerField
-                  value={ageRange}
+                <Select
+                  value={ageRange || NOT_RECORDED}
+                  options={AGE_PICKER_OPTIONS}
+                  onChange={(v) =>
+                    setAgeRange(v === NOT_RECORDED ? '' : (v as (typeof AGE_OPTIONS)[number]))
+                  }
                   placeholder="—"
-                  onPress={() => setPicker('ageRange')}
+                  sheetTitle="Age range"
+                  testID="soul-age-range"
                 />
               </View>
             </View>
@@ -253,10 +287,16 @@ export default function CaptureSoul() {
             <Text style={styles.section}>Attribution</Text>
             <View style={{ gap: 4 }}>
               <Text style={styles.fieldLabel}>Outreach program</Text>
-              <PickerField
-                value={programLabel}
+              <Select
+                value={outreachId || NOT_RECORDED}
+                options={programOptions}
+                onChange={(v) => setOutreachId(v === NOT_RECORDED ? '' : v)}
                 placeholder="Ad-hoc / solo evangelism"
-                onPress={() => setPicker('program')}
+                sheetTitle="Outreach program"
+                searchable
+                searchPlaceholder="Search programmes"
+                loading={programs.isLoading}
+                testID="soul-program"
               />
               <Text style={styles.hint}>
                 Leave blank if this was a personal/solo encounter.
@@ -266,10 +306,13 @@ export default function CaptureSoul() {
             {(myFellowships.data?.length ?? 0) > 0 ? (
               <View style={{ gap: 4 }}>
                 <Text style={styles.fieldLabel}>On behalf of a fellowship</Text>
-                <PickerField
-                  value={fellowshipLabel}
+                <Select
+                  value={fellowshipId || NOT_RECORDED}
+                  options={fellowshipOptions}
+                  onChange={(v) => setFellowshipId(v === NOT_RECORDED ? '' : v)}
                   placeholder="—"
-                  onPress={() => setPicker('fellowship')}
+                  sheetTitle="Fellowship"
+                  testID="soul-fellowship"
                 />
               </View>
             ) : null}
@@ -277,10 +320,13 @@ export default function CaptureSoul() {
             {(myDepartments.data?.length ?? 0) > 0 ? (
               <View style={{ gap: 4 }}>
                 <Text style={styles.fieldLabel}>On behalf of a department</Text>
-                <PickerField
-                  value={deptLabel}
+                <Select
+                  value={branchDeptId || NOT_RECORDED}
+                  options={departmentOptions}
+                  onChange={(v) => setBranchDeptId(v === NOT_RECORDED ? '' : v)}
                   placeholder="—"
-                  onPress={() => setPicker('department')}
+                  sheetTitle="Department"
+                  testID="soul-department"
                 />
               </View>
             ) : null}
@@ -311,165 +357,7 @@ export default function CaptureSoul() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Picker sheets */}
-      <ChoiceSheet
-        open={picker === 'gender'}
-        title="Gender"
-        options={GENDER_OPTIONS.map((g) => ({ value: g, label: g }))}
-        selected={gender}
-        onPick={(v) => {
-          setGender(v as '' | 'Male' | 'Female');
-          setPicker(null);
-        }}
-        onClose={() => setPicker(null)}
-        showClear
-      />
-      <ChoiceSheet
-        open={picker === 'ageRange'}
-        title="Age range"
-        options={AGE_OPTIONS.map((r) => ({ value: r, label: r }))}
-        selected={ageRange}
-        onPick={(v) => {
-          setAgeRange(v as '' | (typeof AGE_OPTIONS)[number]);
-          setPicker(null);
-        }}
-        onClose={() => setPicker(null)}
-        showClear
-      />
-      <ChoiceSheet
-        open={picker === 'program'}
-        title="Outreach program"
-        options={(programs.data ?? []).map((p) => ({
-          value: p.id,
-          label: p.programName,
-        }))}
-        selected={outreachId}
-        onPick={(v) => {
-          setOutreachId(v);
-          setPicker(null);
-        }}
-        onClose={() => setPicker(null)}
-        showClear
-      />
-      <ChoiceSheet
-        open={picker === 'fellowship'}
-        title="Fellowship"
-        options={(myFellowships.data ?? []).map((f) => ({
-          value: f.id,
-          label: f.fellowshipName,
-        }))}
-        selected={fellowshipId}
-        onPick={(v) => {
-          setFellowshipId(v);
-          setPicker(null);
-        }}
-        onClose={() => setPicker(null)}
-        showClear
-      />
-      <ChoiceSheet
-        open={picker === 'department'}
-        title="Department"
-        options={(myDepartments.data ?? []).map((d) => ({
-          value: d.id,
-          label: d.departmentName,
-        }))}
-        selected={branchDeptId}
-        onPick={(v) => {
-          setBranchDeptId(v);
-          setPicker(null);
-        }}
-        onClose={() => setPicker(null)}
-        showClear
-      />
     </SafeAreaView>
-  );
-}
-
-function PickerField({
-  value,
-  placeholder,
-  onPress,
-}: {
-  value: string;
-  placeholder: string;
-  onPress: () => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable onPress={onPress} style={styles.pickerField}>
-      <Text style={value ? styles.pickerValue : styles.pickerPlaceholder}>
-        {value || placeholder}
-      </Text>
-      <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-    </Pressable>
-  );
-}
-
-function ChoiceSheet({
-  open,
-  title,
-  options,
-  selected,
-  onPick,
-  onClose,
-  showClear,
-}: {
-  open: boolean;
-  title: string;
-  options: { value: string; label: string }[];
-  selected: string;
-  onPick: (value: string) => void;
-  onClose: () => void;
-  showClear?: boolean;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>{title}</Text>
-          <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
-            {showClear ? (
-              <Pressable
-                onPress={() => onPick('')}
-                style={[styles.sheetRow, !selected && styles.sheetRowActive]}
-              >
-                <Text style={styles.sheetRowLabel}>None</Text>
-              </Pressable>
-            ) : null}
-            {options.length === 0 ? (
-              <Text style={styles.sheetEmpty}>Nothing to pick.</Text>
-            ) : (
-              options.map((opt) => {
-                const active = selected === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    onPress={() => onPick(opt.value)}
-                    style={[styles.sheetRow, active && styles.sheetRowActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.sheetRowLabel,
-                        active && styles.sheetRowLabelActive,
-                      ]}
-                    >
-                      {opt.label}
-                    </Text>
-                    {active ? (
-                      <Check color={c.primary} size={16} strokeWidth={2} />
-                    ) : null}
-                  </Pressable>
-                );
-              })
-            )}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
   );
 }
 
@@ -510,57 +398,6 @@ function makeStyles(c: ThemeColors) {
     },
     hint: { ...typography.meta, color: c.inkFaded, lineHeight: 15 },
     pairRow: { flexDirection: 'row', gap: spacing.md },
-    pickerField: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      backgroundColor: c.card,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radii.md,
-      paddingHorizontal: spacing.md,
-      minHeight: 44,
-    },
-    pickerValue: { ...typography.body, color: c.ink, flex: 1 },
-    pickerPlaceholder: { ...typography.body, color: c.inkFaded, flex: 1 },
 
-    backdrop: {
-      flex: 1,
-      justifyContent: 'flex-end',
-      backgroundColor: c.scrim,
-    },
-    sheet: {
-      backgroundColor: c.card,
-      borderTopLeftRadius: radii.lg,
-      borderTopRightRadius: radii.lg,
-      padding: spacing.lg,
-      gap: spacing.xs,
-    },
-    sheetHandle: {
-      alignSelf: 'center',
-      width: 40,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: c.inkGhost,
-      marginBottom: spacing.sm,
-    },
-    sheetTitle: { ...typography.cardTitle, color: c.ink, marginBottom: spacing.xs },
-    sheetRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingVertical: spacing.md,
-      paddingHorizontal: spacing.sm,
-      borderRadius: radii.md,
-    },
-    sheetRowActive: { backgroundColor: c.primaryTint },
-    sheetRowLabel: { ...typography.body, color: c.ink },
-    sheetRowLabelActive: { color: c.primary, fontWeight: '600' },
-    sheetEmpty: {
-      ...typography.body,
-      color: c.inkMuted,
-      textAlign: 'center',
-      paddingVertical: spacing.md,
-    },
   });
 }

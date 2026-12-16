@@ -7,10 +7,9 @@ import {
   Pressable,
   KeyboardAvoidingView,
   Platform,
-  Modal,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Check, Plus, Trash2 } from 'lucide-react-native';
+import { Plus, Trash2 } from 'lucide-react-native';
 import {
   AddressAutofillInput,
   Button,
@@ -19,6 +18,7 @@ import {
   EmptyState,
   Input,
   TimePicker,
+  Select,
   radii,
   spacing,
   typography,
@@ -45,6 +45,9 @@ const DAY_OPTIONS = [
   'Friday',
   'Saturday',
 ] as const;
+// Built once: seven fixed days, and a fresh array per render would hand every
+// schedule row's `Select` a new `options` identity on each keystroke.
+const DAY_PICKER_OPTIONS = DAY_OPTIONS.map((day) => ({ id: day, label: day }));
 
 export interface BranchFormValues {
   branchName: string;
@@ -111,15 +114,11 @@ export function BranchForm({
     initial?.serviceSchedule ?? [],
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [openPicker, setOpenPicker] = useState<'region' | number | null>(null);
 
   const regionOptions = useMemo(
-    () => (regions.data ?? []).map((r) => ({ value: r.id, label: r.regionName })),
+    () => (regions.data ?? []).map((r) => ({ id: r.id, label: r.regionName })),
     [regions.data],
   );
-
-  const regionLabel =
-    regionOptions.find((r) => r.value === regionId)?.label ?? '';
 
   function clearError(key: string) {
     setErrors((p) => {
@@ -190,11 +189,20 @@ export function BranchForm({
           />
 
           <FieldLabel label="Region" required />
-          <PickerField
-            value={regionLabel}
+          <Select
+            value={regionId || null}
+            options={regionOptions}
+            onChange={(id) => {
+              setRegionId(id);
+              clearError('regionId');
+            }}
             placeholder="Choose a region"
-            onPress={() => setOpenPicker('region')}
+            sheetTitle="Region"
+            searchable
+            searchPlaceholder="Search regions"
+            loading={regions.isLoading}
             error={errors['regionId']}
+            testID="branch-region"
           />
 
           <FieldLabel label="Type" />
@@ -285,10 +293,13 @@ export function BranchForm({
                 <View style={styles.scheduleFields}>
                   <View style={{ flex: 1 }}>
                     <FieldLabel label="Day" />
-                    <PickerField
-                      value={row.day}
+                    <Select
+                      value={row.day || null}
+                      options={DAY_PICKER_OPTIONS}
+                      onChange={(day) => updateServiceRow(idx, { day })}
                       placeholder="Day"
-                      onPress={() => setOpenPicker(idx)}
+                      sheetTitle="Meeting day"
+                      testID={`service-day-${idx}`}
                     />
                   </View>
                   <View style={{ flex: 1 }}>
@@ -334,28 +345,6 @@ export function BranchForm({
         {footer}
       </ScrollView>
 
-      <ValuePickerSheet
-        open={openPicker === 'region'}
-        title="Region"
-        onClose={() => setOpenPicker(null)}
-        options={regionOptions}
-        selected={regionId}
-        onSelect={(v) => {
-          setRegionId(v);
-          clearError('regionId');
-        }}
-      />
-
-      <ValuePickerSheet
-        open={typeof openPicker === 'number'}
-        title="Meeting day"
-        onClose={() => setOpenPicker(null)}
-        options={DAY_OPTIONS.map((d) => ({ value: d, label: d }))}
-        selected={typeof openPicker === 'number' ? serviceSchedule[openPicker]?.day ?? '' : ''}
-        onSelect={(v) => {
-          if (typeof openPicker === 'number') updateServiceRow(openPicker, { day: v });
-        }}
-      />
 
       {/* Guard the mode-narrowing here so a future contributor doesn't lose
           the fact that create+edit accept the SAME payload shape. */}
@@ -370,100 +359,11 @@ function ModeNoop(_: { mode: 'create' | 'edit' }) {
 
 function FieldLabel({ label, required }: { label: string; required?: boolean }) {
   const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   return (
     <View style={styles.fieldLabelRow}>
       <Text style={styles.fieldLabel}>{label}</Text>
       {required ? <Text style={styles.requiredMark}>*</Text> : null}
     </View>
-  );
-}
-
-function PickerField({
-  value,
-  placeholder,
-  onPress,
-  error,
-}: {
-  value: string;
-  placeholder: string;
-  onPress: () => void;
-  error?: string;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <View style={{ gap: 4 }}>
-      <Pressable
-        style={[styles.pickerField, error ? styles.pickerFieldError : null]}
-        onPress={onPress}
-      >
-        <Text style={value ? styles.pickerValue : styles.pickerPlaceholder}>
-          {value || placeholder}
-        </Text>
-        <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-      </Pressable>
-      {error ? <Text style={styles.errorLine}>{error}</Text> : null}
-    </View>
-  );
-}
-
-function ValuePickerSheet({
-  open,
-  title,
-  onClose,
-  options,
-  selected,
-  onSelect,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  options: { value: string; label: string }[];
-  selected: string;
-  onSelect: (value: string) => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Modal visible={open} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>{title}</Text>
-          <ScrollView style={{ maxHeight: 380 }}>
-            {options.map((opt) => {
-              const isSelected = opt.value === selected;
-              return (
-                <Pressable
-                  key={opt.value}
-                  style={[styles.sheetOption, isSelected && styles.sheetOptionActive]}
-                  onPress={() => {
-                    onSelect(opt.value);
-                    onClose();
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.sheetOptionLabel,
-                      isSelected && styles.sheetOptionLabelActive,
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                  {isSelected ? (
-                    <Check color={c.primary} size={16} strokeWidth={2} />
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <Pressable style={styles.sheetCancel} onPress={onClose}>
-            <Text style={styles.sheetCancelLabel}>Cancel</Text>
-          </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
   );
 }
 
@@ -519,26 +419,6 @@ function makeStyles(c: ThemeColors) {
     color: c.primary,
     fontWeight: '700',
   },
-  pickerField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: radii.md,
-    paddingHorizontal: spacing.md,
-    minHeight: 44,
-  },
-  pickerFieldError: {
-    borderColor: c.danger,
-    borderWidth: 1.5,
-  },
-  pickerValue: { ...typography.body, color: c.ink, flex: 1 },
-  pickerPlaceholder: {
-    ...typography.body,
-    color: c.inkFaded,
-    flex: 1,
-  },
   scheduleHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -577,56 +457,6 @@ function makeStyles(c: ThemeColors) {
   errorLine: {
     ...typography.meta,
     color: c.danger,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(10,10,15,0.5)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: c.card,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
-    paddingTop: spacing.md,
-    gap: spacing.md,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.inkGhost,
-    alignSelf: 'center',
-  },
-  sheetTitle: {
-    ...typography.cardTitle,
-    color: c.ink,
-  },
-  sheetOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: c.divider,
-  },
-  sheetOptionActive: {
-    backgroundColor: 'rgba(93,63,211,0.06)',
-  },
-  sheetOptionLabel: { ...typography.body, color: c.ink },
-  sheetOptionLabelActive: {
-    color: c.primary,
-    fontWeight: '600',
-  },
-  sheetCancel: {
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-  },
-  sheetCancelLabel: {
-    ...typography.button,
-    color: c.primary,
   },
 });
 }

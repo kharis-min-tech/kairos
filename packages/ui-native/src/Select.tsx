@@ -49,6 +49,69 @@ export interface SelectProps {
   testID?: string;
 }
 
+/**
+ * The field half of `Select`, without a sheet.
+ *
+ * Exported because a handful of forms pair the same field with
+ * `MemberPickerSheet` instead, which searches the member directory rather than
+ * a loaded list and so cannot be driven by `Select`. Those sites had each
+ * defined this field locally; now they press the shared one and open their own
+ * sheet. If you are picking from a list you already hold, use `Select` and let
+ * it own the sheet.
+ */
+export interface SelectFieldProps {
+  /** The label of whatever is selected. Empty shows the placeholder. */
+  value: string;
+  placeholder: string;
+  /** Omit, or pass `disabled`, to make the field inert. */
+  onPress?: () => void;
+  error?: string;
+  disabled?: boolean;
+  /** Replaces the chevron. Used for a clear button on an optional value. */
+  accessory?: React.ReactNode;
+  accessibilityLabel?: string;
+  /** Defaults to false. The sheet-backed `Select` sets it while open. */
+  expanded?: boolean;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}
+
+export function SelectField({
+  value,
+  placeholder,
+  onPress,
+  error,
+  disabled = false,
+  accessory,
+  accessibilityLabel,
+  expanded = false,
+  style,
+  testID,
+}: SelectFieldProps) {
+  const styles = useThemedStyles(makeStyles);
+  const c = useColors();
+  const inert = disabled || !onPress;
+  return (
+    <View style={[{ gap: spacing.xs }, style]}>
+      <Pressable
+        onPress={onPress}
+        disabled={inert}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: inert, expanded }}
+        accessibilityLabel={accessibilityLabel ?? (value ? `${placeholder}: ${value}` : placeholder)}
+        style={[styles.field, !!error && styles.fieldError, disabled && styles.fieldDisabled]}
+        testID={testID}
+      >
+        <Text style={value ? styles.value : styles.placeholder} numberOfLines={1}>
+          {value || placeholder}
+        </Text>
+        {accessory ?? (inert ? null : <ChevronDown color={c.inkFaded} size={16} strokeWidth={1.5} />)}
+      </Pressable>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
 export function Select({
   value,
   options,
@@ -65,8 +128,6 @@ export function Select({
   style,
   testID,
 }: SelectProps) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
   const [open, setOpen] = useState(false);
 
   const selected = value ? options.find((o) => o.id === value) : undefined;
@@ -76,23 +137,16 @@ export function Select({
   const shown = selected?.label ?? '';
 
   return (
-    <View style={[{ gap: spacing.xs }, style]}>
-      <Pressable
+    <View style={style}>
+      <SelectField
+        value={shown}
+        placeholder={placeholder}
         onPress={() => setOpen(true)}
+        error={error}
         disabled={disabled}
-        accessibilityRole="button"
-        accessibilityState={{ disabled, expanded: open }}
-        accessibilityLabel={shown ? `${placeholder}: ${shown}` : placeholder}
-        style={[styles.field, !!error && styles.fieldError, disabled && styles.fieldDisabled]}
+        expanded={open}
         testID={testID}
-      >
-        <Text style={shown ? styles.value : styles.placeholder} numberOfLines={1}>
-          {shown || placeholder}
-        </Text>
-        {!disabled ? <ChevronDown color={c.inkFaded} size={16} strokeWidth={1.5} /> : null}
-      </Pressable>
-
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      />
 
       <PickerSheet
         open={open}
