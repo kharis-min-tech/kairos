@@ -37,6 +37,10 @@ export type {
 } from './FilterSheet';
 export { PickerSheet } from './PickerSheet';
 export type { PickerSheetProps, PickerOption } from './PickerSheet';
+export { Select } from './Select';
+export type { SelectProps } from './Select';
+export { SegmentedControl, SEGMENTED_MAX_SEGMENTS } from './SegmentedControl';
+export type { SegmentedControlProps, SegmentedOption } from './SegmentedControl';
 
 export { useDebounced } from './use-debounced';
 
