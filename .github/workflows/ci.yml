@@ -89,3 +89,37 @@ jobs:
 
       - name: next-on-pages build
         run: npm run pages:build --workspace=@kairos/web
+
+  # The `check` job runs a full `turbo build`, which builds every workspace
+  # package whether or not anything declares it. The deploy does not: it runs
+  # `turbo build --filter=@kairos/api^...`, which builds only what the API
+  # declares as a dependency. So an import of an undeclared workspace package
+  # passes every test and then fails at `wrangler deploy` with "Could not
+  # resolve". That is what happened to `@kairos/core`, which `backfill/service.ts`
+  # imported without `apps/api/package.json` listing it: green CI, broken
+  # staging deploy, and nothing in between to catch it.
+  #
+  # This job reproduces the deploy's build and bundles the Worker. `--dry-run`
+  # needs no Cloudflare credentials, so it runs on pull requests like the rest.
+  worker:
+    name: Worker bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Deliberately the deploy's filter, not a full build. A full build here
+      # would defeat the purpose of the job.
+      - name: Build the Worker's dependencies
+        run: npx turbo build --filter=@kairos/api^...
+
+      - name: Bundle the Worker
+        working-directory: apps/api
+        run: npx wrangler deploy --env staging --dry-run
