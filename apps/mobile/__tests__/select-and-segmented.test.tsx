@@ -110,6 +110,24 @@ describe('Select', () => {
     expect(screen.getByLabelText('Choose a branch: Chatham')).toBeTruthy();
   });
 
+  it('passes an empty-string id through, because that is a real choice', () => {
+    // `membership/[id]/sessions.tsx` offers "No teacher assigned" as a row.
+    // Guarding on truthiness rather than length would drop it silently.
+    const onChange = jest.fn();
+    render(
+      <Select
+        value="b1"
+        options={[{ id: '', label: 'No branch' }, ...BRANCHES]}
+        onChange={onChange}
+        placeholder="Choose a branch"
+        testID="branch"
+      />,
+    );
+    fireEvent.press(screen.getByTestId('branch'));
+    fireEvent.press(screen.getByText('No branch'));
+    expect(onChange).toHaveBeenCalledWith('');
+  });
+
   it('shows an error under the field', () => {
     render(
       <Select

@@ -5,19 +5,19 @@ import {
   ScrollView,
   StyleSheet,
   Pressable,
-  Modal,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Check, X } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import {
   Button,
   Card,
   DatePicker,
   Input,
+  Select,
   TimePicker,
   radii,
   spacing,
@@ -33,6 +33,9 @@ import { useAuthStore } from '@/store/auth';
 import { MemberPickerSheet } from '@/components/member-picker-sheet';
 
 const TYPE_OPTIONS: ServiceType[] = ['Sunday', 'Midweek', 'Special'];
+// Built once at module scope: the set is fixed, and a fresh array per render
+// would give `Select` a new `options` identity on every keystroke in the form.
+const TYPE_PICKER_OPTIONS = TYPE_OPTIONS.map((t) => ({ id: t, label: t }));
 
 export default function CreateService() {
   const styles = useThemedStyles(makeStyles);
@@ -52,7 +55,6 @@ export default function CreateService() {
   const [topic, setTopic] = useState('');
   const [preacherId, setPreacherId] = useState('');
   const [expectedAttendance, setExpectedAttendance] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [preacherPickerOpen, setPreacherPickerOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -127,9 +129,13 @@ export default function CreateService() {
         >
           <Card padding="md" style={{ gap: spacing.md }}>
             <Text style={styles.fieldLabel}>Service type</Text>
-            <PickerField
+            <Select
               value={serviceType}
-              onPress={() => setPickerOpen(true)}
+              options={TYPE_PICKER_OPTIONS}
+              onChange={(value) => setServiceType(value as ServiceType)}
+              placeholder="Choose a service type"
+              sheetTitle="Service type"
+              testID="service-type"
             />
 
             <View style={styles.rowFields}>
@@ -236,60 +242,7 @@ export default function CreateService() {
         }}
       />
 
-      <Modal
-        visible={pickerOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setPickerOpen(false)}
-      >
-        <Pressable style={styles.backdrop} onPress={() => setPickerOpen(false)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>Service type</Text>
-            {TYPE_OPTIONS.map((t) => {
-              const active = t === serviceType;
-              return (
-                <Pressable
-                  key={t}
-                  onPress={() => {
-                    setServiceType(t);
-                    setPickerOpen(false);
-                  }}
-                  style={[styles.sheetRow, active && styles.sheetRowActive]}
-                >
-                  <Text
-                    style={[
-                      styles.sheetRowLabel,
-                      active && styles.sheetRowLabelActive,
-                    ]}
-                  >
-                    {t}
-                  </Text>
-                  {active ? <Check color={c.primary} size={16} strokeWidth={2} /> : null}
-                </Pressable>
-              );
-            })}
-          </Pressable>
-        </Pressable>
-      </Modal>
     </SafeAreaView>
-  );
-}
-
-function PickerField({
-  value,
-  onPress,
-}: {
-  value: string;
-  onPress: () => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const c = useColors();
-  return (
-    <Pressable onPress={onPress} style={styles.pickerField}>
-      <Text style={styles.pickerValue}>{value}</Text>
-      <ChevronRight color={c.inkFaded} size={16} strokeWidth={1.5} />
-    </Pressable>
   );
 }
 
@@ -328,38 +281,6 @@ function makeStyles(c: ThemeColors) {
     minHeight: 44,
   },
   pickerValue: { ...typography.body, color: c.ink, flex: 1 },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  sheet: {
-    backgroundColor: c.card,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    padding: spacing.lg,
-    gap: spacing.xs,
-  },
-  sheetHandle: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.inkGhost,
-    marginBottom: spacing.sm,
-  },
-  sheetTitle: { ...typography.cardTitle, color: c.ink, marginBottom: spacing.xs },
-  sheetRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.md,
-  },
-  sheetRowActive: { backgroundColor: 'rgba(93,63,211,0.08)' },
-  sheetRowLabel: { ...typography.body, color: c.ink },
-  sheetRowLabelActive: { color: c.primary, fontWeight: '600' },
 });
 }
 

@@ -101,15 +101,19 @@ export function Select({
         subtitle={sheetSubtitle}
         options={options}
         selectedIds={value ? [value] : []}
-        onChange={(ids) => {
+        onChange={([first]) => {
+          // Checked against undefined, NOT for truthiness. An empty string is
+          // a legitimate id: `membership/[id]/sessions.tsx` offers "No teacher
+          // assigned" as a choosable row, and `if (first)` would drop that
+          // selection without a sound.
+          //
+          // `noUncheckedIndexedAccess` is on in this package, so the check is
+          // also what the compiler requires rather than only belt and braces.
           // Single-select `PickerSheet` always hands back exactly one id and
-          // closes itself, and it does not fire at all when the sheet is
-          // dismissed, so this branch is not reachable today. It is kept
-          // because `ids[0]` types as `string` rather than `string | undefined`
-          // without `noUncheckedIndexedAccess`, so if `PickerSheet` ever
-          // emitted an empty array the form would silently take `undefined`.
-          // Do not read it as handling dismissal: dismissal never gets here.
-          if (ids[0]) onChange(ids[0]);
+          // does not fire at all when the sheet is dismissed, so an empty
+          // array is not reachable today; do not read this as handling
+          // dismissal, because dismissal never gets here.
+          if (first !== undefined) onChange(first);
         }}
         searchable={searchable}
         searchPlaceholder={searchPlaceholder}
