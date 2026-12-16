@@ -98,11 +98,14 @@ jobs:
       submit: true
 
   android:
-    name: Android preview build
+    name: Android build to Play internal testing
     needs: [deploy, changes]
     if: needs.changes.outputs.mobile == 'true'
     uses: ./.github/workflows/mobile-build.yml
     secrets: inherit
     with:
       platform: android
-      profile: preview
+      # Not `preview`, which builds an APK. Play release tracks only take an
+      # AAB, so a `preview` build can never be submitted; it just sits in EAS.
+      profile: preview-android
+      submit: true
