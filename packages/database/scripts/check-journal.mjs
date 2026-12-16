@@ -108,6 +108,34 @@ for (const entry of entries) {
   }
 }
 
+// 6. `when` must ascend. The migrator reads the highest `created_at` already
+//    in `drizzle.__drizzle_migrations` ONCE, before the loop, then applies only
+//    migrations dated above it. On a fresh database there is no such row, so
+//    everything applies and the problem is invisible; on a database that has
+//    already been migrated, anything dated below the high-water mark is
+//    skipped and the migrator still prints success. Twenty entries (0034 to
+//    0053) were hand-stamped on a ladder that overshot into 2027 and sat above
+//    everything after them, which made `drizzle-kit migrate` apply nothing at
+//    all on an existing database. Proved on a scratch database: 0 of 76
+//    applied, "[✓] migrations applied successfully!".
+let highestWhen = -1;
+let highestWhenTag = '';
+for (const entry of entries) {
+  if (typeof entry.when !== 'number') {
+    problems.push(`"${entry.tag}" has no numeric "when".`);
+    continue;
+  }
+  if (entry.when <= highestWhen) {
+    problems.push(
+      `"${entry.tag}" is dated ${entry.when}, at or below "${highestWhenTag}" at ${highestWhen}. ` +
+        `\`drizzle-kit migrate\` will skip it on any database already migrated past that date, and still report success.`,
+    );
+  } else {
+    highestWhen = entry.when;
+    highestWhenTag = entry.tag;
+  }
+}
+
 if (problems.length > 0) {
   console.error(`Migration journal check failed (${problems.length}):\n`);
   for (const problem of problems) console.error(`  - ${problem}`);

@@ -66,6 +66,8 @@ export const xsRelations = relations(xs, ({ one }) => ({
 
 Migrations are numbered sequentially (0001, 0002, ...). Never reuse a number, never reorder.
 
+**`when` must be larger than every entry before it.** The migrator reads the highest `created_at` in `drizzle.__drizzle_migrations` once, before it starts, then applies only migrations dated above it. A fresh database has no such row, so everything applies and the fault is invisible; on a database that has already been migrated, anything dated lower is skipped while the migrator prints success. Entries 0034 to 0053 were hand-stamped on a ladder that overshot into 2027 and sat above everything after them, so `drizzle-kit migrate` applied nothing at all on an existing database. They were lowered back into sequence, and `db:check-journal` now enforces the ordering.
+
 Note the deploy path is not the same: `src/bootstrap.ts`, which `deploy-staging.yml` and `deploy-production.yml` run, reads the folder and applies by file hash, ignoring the journal. So a journal gap breaks local `db:fresh` while staging and production stay correct, which is why these gaps survive so long.
 
 The `updated_at` trigger is created in `0001_initial.sql` — new tables that need it call `CREATE TRIGGER set_xxx_updated_at BEFORE UPDATE ON xxx FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();`.
