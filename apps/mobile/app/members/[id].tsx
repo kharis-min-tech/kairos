@@ -52,6 +52,7 @@ import {
   ChipRow,
   EmptyState,
   Input,
+  Select,
   gradients,
   radii,
   spacing,
@@ -1241,36 +1242,24 @@ function RolePickerSheet({
           {pickedRoleId && !pickedRoleIsChurchWide ? (
             <View style={styles.branchPickerRow}>
               <Text style={styles.branchPickerLabel}>Branch</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={{ flexGrow: 0, flexShrink: 0 }}
-                contentContainerStyle={{ flexDirection: 'row', gap: spacing.xs }}
-              >
-                {offeredBranches.map((b) => {
-                  const active = branchId === b.id;
-                  return (
-                    <Pressable
-                      key={b.id}
-                      onPress={() => setBranchId(b.id)}
-                      style={[
-                        styles.branchChip,
-                        active && styles.branchChipActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.branchChipLabel,
-                          active && styles.branchChipLabelActive,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {b.branchName}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+              {/* A horizontal row of chips used to carry this. It reads fine
+                  against the five seeded branches and stops reading at all
+                  once a church has fifty: every branch past the third is off
+                  screen behind a sideways scroll with no affordance, and
+                  there is nothing to search. A searchable Select is the same
+                  control the web member page already uses here. */}
+              <Select
+                value={branchId || null}
+                options={offeredBranches.map((b) => ({ id: b.id, label: b.branchName }))}
+                onChange={setBranchId}
+                placeholder="Choose a branch"
+                sheetTitle="Branch"
+                sheetSubtitle="The branch this role applies to."
+                searchable
+                loading={branches.isLoading}
+                emptyMessage="You cannot assign roles in any branch."
+                testID="role-branch-select"
+              />
             </View>
           ) : null}
 
@@ -1879,23 +1868,6 @@ function makeStyles(c: ThemeColors) {
   branchPickerLabel: {
     ...typography.eyebrow,
     color: c.inkMuted,
-  },
-  branchChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: c.subtle,
-  },
-  branchChipActive: {
-    backgroundColor: c.primary,
-  },
-  branchChipLabel: {
-    ...typography.meta,
-    color: c.ink,
-    fontWeight: '600',
-  },
-  branchChipLabelActive: {
-    color: '#ffffff',
   },
   rolePickerActions: {
     flexDirection: 'row',
