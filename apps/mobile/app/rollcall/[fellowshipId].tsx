@@ -86,7 +86,7 @@ export default function RollcallFellowship() {
   const meetings = useQuery({
     queryKey: ['fellowships', fellowshipId, 'meetings'],
     enabled: !!fellowshipId,
-    queryFn: async () => (await api.fellowships.meetings.list(fellowshipId)).data ?? [],
+    queryFn: async () => (await api.fellowships.meetings.list(fellowshipId, { page: 1, limit: 100 })).data?.data ?? [],
   });
 
   const createMeeting = useMutation({
@@ -98,7 +98,7 @@ export default function RollcallFellowship() {
     },
   });
 
-  const rows = (meetings.data ?? []) as FellowshipMeeting[];
+  const rows = meetings.data ?? [];
   // Narrows before the upcoming/past split, so neither group quietly
   // ignores the filter.
   const dateFilter = useDateFilter(rows, (m) => localDay(m.meetingDate));
