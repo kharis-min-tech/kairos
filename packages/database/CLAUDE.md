@@ -65,6 +65,18 @@ export const xsRelations = relations(xs, ({ one }) => ({
 
 Migrations are numbered sequentially (0001, 0002, ...). Never reuse a number, never reorder. The `updated_at` trigger is created in `0001_initial.sql` — new tables that need it call `CREATE TRIGGER set_xxx_updated_at BEFORE UPDATE ON xxx FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();`.
 
+## Branch onboarding
+
+Leadership data for each branch is captured in Google Sheets, exported to CSV and loaded with `npm run onboard:validate` / `npm run onboard:load` (`src/onboard.ts`, `src/onboarding/`). See `database/onboarding/README.md`. The loader reproduces the API's write-through for fellowship and department leaders (membership rows plus scoped `member_roles` grants). If you change those rules in `apps/api` (`lib/role-sync.ts`, fellowship/department services), mirror the change in `src/onboarding/load.ts`.
+
+## Row-level security and auditing
+
+RLS policies, the `app.member_id` helper functions and the trigger-based `row_audit_log` live outside Drizzle in `database/migrations/` (`09_row_level_security.sql`, `11_audit_trail.sql`, `12_pgaudit.sql`; see `database/migrations/README.md`).
+
+- `db:fresh` / `db:drop` drop the `public` schema, which removes them. Re-run those scripts afterwards.
+- A new table that holds personal or authority data needs policies in `09_row_level_security.sql` and an entry (plus any credential columns to redact) in the `11_audit_trail.sql` allowlist.
+- Changes to `member_roles` role names, `scope_kind` values or `members.system_role` must be mirrored in the helper functions in `09_row_level_security.sql`.
+
 ## Indexes
 
 - All foreign-key columns should be indexed (Postgres does NOT auto-index FKs).

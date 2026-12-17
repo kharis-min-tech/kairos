@@ -22,7 +22,11 @@
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/seed.ts",
     "db:seed-souls": "tsx src/seed-souls.ts",
-    "db:seed-admin": "tsx src/seed-admin.ts"
+    "db:seed-admin": "tsx src/seed-admin.ts",
+    "onboard:validate": "tsx src/onboard.ts validate",
+    "onboard:load": "tsx src/onboard.ts load",
+    "onboard:build-template": "tsx src/build-onboarding-template.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@kairos/utils": "*",
@@ -33,6 +37,7 @@
   },
   "devDependencies": {
     "drizzle-kit": "^0.30.4",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
   }
 }

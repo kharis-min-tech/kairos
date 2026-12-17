@@ -1,0 +1,5 @@
+app_access,db_role_name,meaning
+None,,No special access in the Kairos app (default)
+Branch System Admin,Branch System Admin,Runs the branch in the app and can give or remove other people's access
+Branch Data Admin,Branch Data Admin,Manages the branch's people and records but cannot change who has access
+Safeguarding Lead,Safeguarding Lead,Can view the safeguarding and health records of children in the branch

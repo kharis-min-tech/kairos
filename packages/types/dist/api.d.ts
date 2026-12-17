@@ -1,0 +1,986 @@
+import type { Grant } from './rbac';
+import type { SystemRole, FormType, FormSubmissionStatus, MemberType, ServiceType, ServiceAttendanceStatus } from './enums';
+import type { Member, MemberWithBranch, MemberHealthRecord, FormSubmission, FormSubmissionPayload } from './entities';
+export interface SignupRequest {
+    firstName: string;
+    lastName: string;
+    middleName?: string;
+    dateOfBirth?: string;
+    gender?: 'Male' | 'Female';
+    email: string;
+    phone?: string;
+    address?: string;
+    city?: string;
+    postalCode?: string;
+    homeBranchId: string;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    emergencyContactRelationship?: string;
+    password: string;
+}
+export interface LoginRequest {
+    email: string;
+    password: string;
+}
+export interface AuthTokens {
+    accessToken: string;
+    refreshToken: string;
+}
+export type RoleScope = {
+    kind: 'branch';
+    id: string;
+} | {
+    kind: 'fellowship';
+    id: string;
+} | {
+    kind: 'department';
+    id: string;
+};
+export interface LoginResponse {
+    tokens: AuthTokens;
+    member: MemberProfile;
+    isFirstLogin: boolean;
+}
+export interface RefreshRequest {
+    refreshToken: string;
+}
+export interface ForgotPasswordRequest {
+    email: string;
+}
+export interface ResetPasswordRequest {
+    token: string;
+    newPassword: string;
+}
+export interface VerifyEmailRequest {
+    token: string;
+}
+export interface AuthContext {
+    memberId: string;
+    email: string;
+    systemRole: SystemRole;
+    branchId: string;
+    activeRole?: SystemRole;
+    /**
+     * Optional scope tying the chosen activeRole to a specific entity. Encoded
+     * in the access-token JWT at login/finalize-role/switch-role. Phase 4 will
+     * use this to narrow the authority of branch-scoped admins, fellowship
+     * leaders and department leads. Absent on legacy tokens.
+     */
+    scope?: RoleScope;
+    /**
+     * Branch IDs where the caller holds the Branch System Admin role (via
+     * `member_roles` JOIN `roles` WHERE roleName = 'Branch System Admin').
+     * Populated at login/refresh. System admins get `[]` — their authority flows
+     * from `systemRole === 'admin'`, not this list. Required at the type level:
+     * legacy tokens that lack the field are normalised to `[]` by the auth
+     * middleware so consumers don't have to defend against `undefined`.
+     */
+    branchSystemAdminBranchIds: string[];
+    /**
+     * Branch IDs where the caller holds Branch Data Admin authority (derived
+     * from `branch_departments` for the 'Admin' global department where the
+     * caller is the lead or deputy). Populated at login/refresh. Legacy tokens
+     * are normalised to `[]` by the auth middleware.
+     */
+    branchDataAdminBranchIds: string[];
+    /**
+     * Functional role grants (Phase 1 of the RBAC rebuild). Each entry pairs a
+     * named role bundle (FellowshipLeader, BranchAdmin, ...) with the scoped
+     * entity it applies to. Computed at JWT-validation time by
+     * `authMiddleware` via `resolveGrants(db, memberId)`. Old tokens that
+     * predate this field are normalised to `[]` so consumers don't have to
+     * defend against `undefined`.
+     *
+     * Until Phase 2 swaps gates over, this field coexists with the legacy
+     * `systemRole` / `requireRole(...)` checks and changes no behavior.
+     */
+    grants: Grant[];
+}
+export type MemberProfile = Omit<Member, 'createdAt' | 'updatedAt'>;
+export interface PaginationParams {
+    page?: number;
+    limit?: number;
+    search?: string;
+}
+export interface PaginatedResponse<T> {
+    data: T[];
+    meta: {
+        page: number;
+        limit: number;
+        total: number;
+        totalPages: number;
+    };
+}
+export interface ApiResponse<T = void> {
+    success: boolean;
+    data?: T;
+    message?: string;
+}
+export interface ApiError {
+    success: false;
+    message: string;
+    code?: string;
+}
+export interface CreateBranchRequest {
+    branchName: string;
+    regionId: string;
+    branchType?: 'Main' | 'Satellite' | 'Cell' | 'Campus' | 'Online';
+    address?: string;
+    city?: string;
+    postalCode?: string;
+    phone?: string;
+    email?: string;
+    establishedDate?: string;
+    serviceSchedule?: {
+        day: string;
+        time: string;
+        type: string;
+    }[];
+}
+export interface UpdateBranchRequest extends Partial<CreateBranchRequest> {
+}
+export interface UpdateMemberRequest {
+    firstName?: string;
+    lastName?: string;
+    middleName?: string;
+    dateOfBirth?: string;
+    gender?: 'Male' | 'Female';
+    phone?: string;
+    address?: string;
+    city?: string;
+    postalCode?: string;
+    secondaryBranchId?: string | null;
+    secondaryAddress?: string;
+    secondaryCity?: string;
+    secondaryPostalCode?: string;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    emergencyContactRelationship?: string;
+    photoUrl?: string;
+}
+export interface SwitchActiveBranchResponse {
+    tokens: AuthTokens;
+    isAtSecondaryBranch: boolean;
+    activeBranchId: string;
+}
+export interface ApproveMemberRequest {
+    approved: boolean;
+}
+export interface AssignRoleRequest {
+    roleId: string;
+    branchId: string;
+    notes?: string;
+}
+export interface CreateMemberRequest {
+    firstName: string;
+    lastName: string;
+    email: string;
+    homeBranchId: string;
+    phone?: string;
+    gender?: 'Male' | 'Female';
+    dateOfBirth?: string;
+    middleName?: string;
+    address?: string;
+    city?: string;
+    postalCode?: string;
+    secondaryBranchId?: string | null;
+    secondaryAddress?: string;
+    secondaryCity?: string;
+    secondaryPostalCode?: string;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    emergencyContactRelationship?: string;
+    systemRole?: SystemRole;
+}
+export interface CreateMemberResponse {
+    member: MemberProfile;
+    generatedPassword: string;
+}
+export interface ChangePasswordRequest {
+    currentPassword: string;
+    newPassword: string;
+}
+export type MemberStatsResponse = MemberDashboardStats;
+export interface MemberListParams {
+    page?: number;
+    limit?: number;
+    search?: string;
+    branchId?: string;
+    approvalStatus?: 'pending' | 'approved' | 'rejected';
+    fellowshipId?: string;
+}
+/** Fields that get nulled out when a minor record is redacted. */
+export type RedactableMemberField = 'dateOfBirth' | 'email' | 'phone' | 'address' | 'city' | 'postalCode' | 'emergencyContactName' | 'emergencyContactPhone' | 'emergencyContactRelationship';
+/** Minor-protection flags threaded onto every member read response. */
+export interface MinorProtectionFlags {
+    isMinor: boolean;
+    redacted: boolean;
+}
+/** A member list row (with branch name) carrying minor-protection flags. */
+export type MemberWithBranchProtected = MemberWithBranch & MinorProtectionFlags;
+/** A member detail object carrying minor-protection flags. */
+export type MemberDetailProtected = MemberWithBranch & MinorProtectionFlags;
+export interface UpsertHealthRecordRequest {
+    medicalConditions?: string | null;
+    allergies?: string | null;
+    medications?: string | null;
+    dietaryNeeds?: string | null;
+    additionalNotes?: string | null;
+    photoMediaConsent?: boolean | null;
+    medicalTreatmentConsent?: boolean | null;
+    dataProcessingConsent?: boolean | null;
+}
+export type HealthRecordResponse = MemberHealthRecord | null;
+export interface UnguardedMinor {
+    id: string;
+    firstName: string;
+    lastName: string;
+    dateOfBirth: string | null;
+    branchName: string;
+    guardianStatus: 'none' | 'inactive';
+    guardianName: string | null;
+}
+export interface DormantMinor {
+    id: string;
+    firstName: string;
+    lastName: string;
+    dateOfBirth: string | null;
+    createdAt: string;
+    lastReviewedAt: string | null;
+    lastDecision: 'active' | 'archived' | null;
+    lastReviewerName: string | null;
+}
+export interface ReviewMinorRequest {
+    decision: 'active' | 'archived';
+}
+export interface CreateFellowshipRequest {
+    fellowshipName: string;
+    branchId: string;
+    fellowshipType: string;
+    description?: string;
+    leaderId?: string;
+    coLeaderId?: string;
+    meetingSchedule?: string;
+    meetingDay?: string;
+    meetingTime?: string;
+    latitude?: number;
+    longitude?: number;
+    country?: string;
+}
+export interface UpdateFellowshipRequest extends Partial<CreateFellowshipRequest> {
+}
+export interface FellowshipListParams {
+    page?: number;
+    limit?: number;
+    fellowshipType?: string;
+    branchId?: string;
+    memberId?: string;
+}
+export interface AddFellowshipMemberRequest {
+    memberId: string;
+    notes?: string;
+}
+export interface CreateJoinRequestRequest {
+    notes?: string;
+}
+export interface ReviewJoinRequestRequest {
+    status: 'approved' | 'rejected';
+    notes?: string;
+}
+export interface CreateFellowshipMeetingRequest {
+    meetingDate: string;
+    meetingTitle?: string;
+    meetingTopic?: string;
+    meetingNotes?: string;
+    location?: string;
+    durationMinutes?: number;
+}
+export interface RecordAttendanceRequest {
+    records: {
+        memberId: string;
+        attendanceStatus: 'Present' | 'Absent' | 'Excused' | 'Late';
+        notes?: string;
+    }[];
+}
+export interface ListFellowshipFollowupsParams {
+    limit?: number;
+    days?: number;
+    memberId?: string;
+}
+export interface CreateFellowshipFollowupRequest {
+    contactedAt?: string;
+    contactMethod: string;
+    contactStatus: string;
+    durationMinutes?: number | null;
+    notes?: string | null;
+    nextFollowUpDate?: string | null;
+    assignedToId?: string | null;
+}
+export interface UpdateFellowshipFollowupRequest extends Partial<CreateFellowshipFollowupRequest> {
+}
+export interface CreateRegionRequest {
+    regionName: string;
+    country: string;
+}
+export interface UpdateRegionRequest extends Partial<CreateRegionRequest> {
+}
+export interface GetLeadershipParams {
+    includeHistory?: boolean;
+}
+export interface AssignLeadershipRequest {
+    memberId: string;
+    role: 'Main Pastor' | 'Elder';
+    startDate?: string;
+}
+/**
+ * Task #33 Phase 2 follow-up: the four real categories the church tracks.
+ * Sums to MemberRollBreakdown's parent totalRoll.
+ *  - members:   completed the 4-week membership class
+ *  - returners: attend regularly, no class yet (memberType='attendee')
+ *  - visitors:  occasional attenders (memberType='visitor')
+ *  - children:  under-16 (memberType='child')
+ */
+export interface MemberRollBreakdown {
+    members: number;
+    returners: number;
+    visitors: number;
+    children: number;
+}
+export interface AdminDashboardStats {
+    totalBranches: number;
+    /** Total active people on the church roll (sum of memberBreakdown). */
+    totalRoll: number;
+    memberBreakdown: MemberRollBreakdown;
+    /** @deprecated read memberBreakdown.members. Kept for back-compat. */
+    totalMembers: number;
+    totalFellowships: number;
+    membersByApproval: {
+        status: string;
+        count: number;
+    }[];
+    fellowshipsByType: {
+        type: string;
+        count: number;
+    }[];
+}
+export interface BranchDashboardStats {
+    /** Total active people in this branch (sum of memberBreakdown). */
+    totalRoll: number;
+    memberBreakdown: MemberRollBreakdown;
+    /** @deprecated read memberBreakdown.members. Kept for back-compat. */
+    totalMembers: number;
+    totalFellowships: number;
+    recentMeetings: number;
+    pendingApprovals: number;
+    attendanceTrend: {
+        week: string;
+        rate: number;
+    }[];
+}
+export interface MemberDashboardStats {
+    fellowshipsJoined: number;
+    fellowships: {
+        fellowshipId: string;
+        fellowshipName: string;
+        fellowshipType: string;
+    }[];
+    branchCount: number;
+    branches: {
+        branchId: string;
+        branchName: string;
+        isHome: boolean;
+    }[];
+    recentAttendance: {
+        total: number;
+        present: number;
+        late: number;
+        absent: number;
+        rate: number;
+    };
+}
+export interface FellowshipDashboardStats {
+    totalBranches: number;
+    /** Total active people in scope (sum of memberBreakdown). */
+    totalRoll: number;
+    memberBreakdown: MemberRollBreakdown;
+    /** @deprecated read memberBreakdown.members. Kept for back-compat. */
+    totalMembers: number;
+    totalFellowships: number;
+    attendanceRate: number;
+    attendanceBreakdown: {
+        present: number;
+        late: number;
+        absent: number;
+        excused: number;
+        total: number;
+    };
+    engagement: 'High' | 'Medium' | 'Low';
+}
+export interface ReportsMemberGrowth {
+    month: string;
+    newSignups: number;
+}
+export interface ReportsAttendanceTrend {
+    week: string;
+    rate: number;
+}
+export interface ReportsFellowshipActivity {
+    fellowshipName: string;
+    meetingCount: number;
+    avgAttendees: number;
+}
+export interface CreateProgramRequest {
+    branchId?: string;
+    programName: string;
+    programDate: string;
+    location: string;
+    address?: string;
+    city?: string;
+    description?: string;
+    coordinatorId?: string;
+    fellowshipId?: string | null;
+    branchDepartmentId?: string | null;
+}
+export interface UpdateProgramRequest {
+    programName?: string;
+    location?: string;
+    address?: string;
+    city?: string;
+    description?: string;
+    coordinatorId?: string;
+    fellowshipId?: string | null;
+    branchDepartmentId?: string | null;
+    notes?: string;
+    isCompleted?: boolean;
+}
+export interface ListProgramsParams {
+    page?: number;
+    limit?: number;
+    isCompleted?: 'true' | 'false' | 'all';
+    dateFrom?: string;
+    dateTo?: string;
+    coordinatorId?: string;
+    search?: string;
+}
+export interface RegisterWorkerRequest {
+    memberId?: string;
+    role?: string;
+    notes?: string;
+}
+export interface CaptureSoulRequest {
+    outreachId?: string;
+    firstName: string;
+    lastName: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    city?: string;
+    gender?: 'Male' | 'Female';
+    ageRange?: string;
+    notes?: string;
+    fellowshipId?: string | null;
+    branchDepartmentId?: string | null;
+}
+export interface UpdateSoulStatusRequest {
+    status: 'New' | 'Following Up' | 'Interested' | 'Not Interested' | 'Converted' | 'Lost Contact';
+    convertedToMemberId?: string;
+}
+export interface ReassignSoulRequest {
+    assignedMemberId: string;
+}
+export interface LogFollowUpRequest {
+    contactMethod?: 'Phone Call' | 'Text Message' | 'Email' | 'WhatsApp' | 'In-Person Visit' | 'Other';
+    contactStatus: 'Successful' | 'No Answer' | 'Wrong Number' | 'Call Back Later' | 'Not Interested' | 'Interested';
+    durationMinutes?: number;
+    notes?: string;
+    nextFollowUpDate?: string;
+}
+export interface ListSoulsParams {
+    page?: number;
+    limit?: number;
+    status?: 'New' | 'Following Up' | 'Interested' | 'Not Interested' | 'Converted' | 'Lost Contact';
+    assignedMemberId?: string;
+    outreachId?: string;
+    search?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    overdueOnly?: 'true' | 'false';
+    branchId?: string;
+    fellowshipId?: string;
+    branchDepartmentId?: string;
+}
+export interface ConversionResult {
+    soul: import('./entities').Soul;
+    member: import('./entities').Member;
+}
+export interface ProgramStatistics {
+    totalWorkers: number;
+    totalSouls: number;
+    statusDistribution: Record<string, number>;
+    averageFollowUpsPerSoul: number;
+    conversionRate: number;
+    averageDaysToConversion: number;
+}
+export interface FollowUpStatistics {
+    totalFollowUps: number;
+    lastFollowUpDate?: string;
+    daysSinceLastFollowUp: number;
+    averageDuration: number;
+}
+export interface CreateEnrollmentRequest {
+    memberId: string;
+    branchId: string;
+    teacherId?: string;
+    mentorId?: string;
+    notes?: string;
+}
+export interface UpdateEnrollmentRequest {
+    stage?: string;
+    teacherId?: string | null;
+    mentorId?: string | null;
+    notes?: string | null;
+    completedAt?: string | null;
+    isActive?: boolean;
+    sessionCompletedAt?: Record<string, string> | null;
+    sessionFeedback?: Record<string, string> | null;
+    joinedDepartmentId?: string | null;
+}
+export interface EnrollmentListParams {
+    branchId?: string;
+    stage?: string;
+    teacherId?: string;
+    mentorId?: string;
+    stale?: boolean;
+    sortBy?: 'date-added' | 'name' | 'last-activity';
+    page?: number;
+    limit?: number;
+}
+export declare const NB_REMOVAL_REASONS: readonly ["awol", "withdrew", "moved_away", "stopped_attending", "other"];
+export type NBRemovalReason = (typeof NB_REMOVAL_REASONS)[number];
+export declare const NB_REMOVAL_REASON_LABEL: Record<NBRemovalReason, string>;
+export interface RemoveEnrollmentRequest {
+    reason: NBRemovalReason;
+    notes?: string;
+}
+export interface MentorFollowupItem {
+    id: string;
+    enrollmentId: string;
+    mentorMemberId: string;
+    note: string;
+    contactedAt: string;
+    createdBy: string | null;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+    mentorFirstName: string | null;
+    mentorLastName: string | null;
+}
+export interface CreateMentorFollowupRequest {
+    note: string;
+    contactedAt?: string;
+}
+export interface NewBelieverHats {
+    isNbLeader: boolean;
+    hasTeacherRole: boolean;
+    taughtEnrollmentIds: string[];
+    mentoredEnrollmentIds: string[];
+    ownEnrollmentIds: string[];
+}
+export interface BulkAdvanceEnrollmentsRequest {
+    enrollmentIds: string[];
+    targetStage: string;
+}
+export interface BulkAdvanceEnrollmentsResult {
+    advanced: number;
+    failed: number;
+}
+export interface CreateNewBelieverSessionRequest {
+    branchId: string;
+    sessionStage: string;
+    sessionDate: string;
+    topic?: string;
+    location: string;
+    teacherId: string;
+    notes?: string;
+    feedback?: string;
+}
+export interface UpdateNewBelieverSessionRequest {
+    sessionStage?: string;
+    topic?: string;
+    sessionDate?: string;
+    location?: string | null;
+    notes?: string;
+    feedback?: string;
+    teacherId?: string | null;
+}
+export interface RecordNewBelieverAttendanceRequest {
+    records: {
+        enrollmentId: string;
+        attended: boolean;
+        notes?: string;
+    }[];
+}
+export interface SessionListParams {
+    branchId?: string;
+    upcoming?: boolean;
+}
+export interface SubmitFormRequest {
+    /** Set when the altar-call UI search-and-select picked an existing member/attendee. */
+    subjectMemberId?: string;
+    /** Ignored by the server — branch is forced to auth.branchId. */
+    branchId?: string;
+    payload: FormSubmissionPayload | Record<string, unknown>;
+    /**
+     * GDPR / safeguarding consent — REQUIRED in production. Marked optional on the
+     * TypeScript type so existing unit tests that don't construct consent envelopes
+     * keep compiling; the Zod schema (submitFormSchema) enforces presence at the
+     * route boundary.
+     */
+    consentGivenAt?: string;
+    consentPolicyVersion?: string;
+}
+export interface FormMemberSearchParams {
+    q: string;
+    branchId?: string;
+}
+export interface FormMemberSearchResult {
+    id: string;
+    firstName: string;
+    lastName: string;
+    phone: string | null;
+    memberType: MemberType;
+}
+export interface ListFormSubmissionsParams {
+    branchId?: string;
+    formType?: FormType;
+    status?: FormSubmissionStatus;
+    from?: string;
+    to?: string;
+}
+export interface UpdateFormSubmissionRequest {
+    status?: FormSubmissionStatus;
+    notes?: string | null;
+}
+export interface ExportFormSubmissionsParams {
+    branchId?: string;
+    formType: FormType;
+    status?: FormSubmissionStatus;
+    from?: string;
+    to?: string;
+}
+export interface DormantAttendee {
+    id: string;
+    firstName: string;
+    lastName: string;
+    phone: string | null;
+    createdAt: string;
+    hasEnrollment: boolean;
+}
+export interface ListDormantAttendeesParams {
+    branchId?: string;
+}
+export interface ArchiveAttendeesRequest {
+    memberIds: string[];
+}
+export interface ArchiveAttendeesResult {
+    archived: number;
+}
+/** #4 Phase A: dormant visitor — no enrollment field because visitors don't
+ *  enter the New Believers pipeline by default. */
+export interface DormantVisitor {
+    id: string;
+    firstName: string;
+    lastName: string;
+    phone: string | null;
+    createdAt: string;
+}
+export interface ListDormantVisitorsParams {
+    branchId?: string;
+}
+export interface CreateServiceRequest {
+    branchId?: string;
+    serviceDate: string;
+    serviceType: ServiceType;
+    serviceTitle?: string;
+    topic?: string;
+    preacherId?: string;
+    expectedAttendance?: number;
+}
+export type UpdateServiceRequest = Partial<CreateServiceRequest>;
+export interface ServiceListParams {
+    page?: number;
+    limit?: number;
+    branchId?: string;
+    type?: ServiceType;
+    dateFrom?: string;
+    dateTo?: string;
+}
+export interface ServiceSummary {
+    id: string;
+    branchId: string;
+    branchName: string | null;
+    serviceDate: string;
+    serviceType: ServiceType;
+    serviceTitle: string | null;
+    topic: string | null;
+    preacherId: string | null;
+    expectedAttendance: number | null;
+    createdBy: string;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+}
+export interface ServiceWithDetail extends ServiceSummary {
+    preacherName: string | null;
+    recordedCount: number;
+    /**
+     * Task #33 follow-up: per-service category breakdown of who was recorded
+     * present. The four counts always sum to recordedCount.
+     */
+    categoryBreakdown: MemberRollBreakdown;
+}
+export interface RosterParams {
+    page?: number;
+    limit?: number;
+    search?: string;
+}
+export interface RosterEntry {
+    memberId: string;
+    firstName: string;
+    lastName: string;
+    photoUrl: string | null;
+    status: ServiceAttendanceStatus | null;
+}
+export interface RecordAttendanceExistingEntry {
+    memberId: string;
+    status: ServiceAttendanceStatus;
+    arrivalTime?: string;
+}
+export interface RecordAttendanceVisitorEntry {
+    visitor: {
+        firstName: string;
+        lastName: string;
+        phone?: string;
+    };
+    status: ServiceAttendanceStatus;
+    arrivalTime?: string;
+}
+export type RecordAttendanceEntry = RecordAttendanceExistingEntry | RecordAttendanceVisitorEntry;
+export interface RecordServiceAttendanceRequest {
+    entries: RecordAttendanceEntry[];
+}
+export interface RecordAttendanceResult {
+    recorded: number;
+}
+export interface ServiceAttendanceRow {
+    serviceId: string;
+    memberId: string;
+    memberFirstName: string;
+    memberLastName: string;
+    attendanceStatus: ServiceAttendanceStatus;
+    arrivalTime: string | null;
+    isFirstTimeVisitor: boolean;
+    recordedBy: string;
+    recordedAt: string;
+}
+export interface AttendanceTrendPoint {
+    weekStart: string;
+    attendees: number;
+    serviceCount: number;
+}
+export interface AttendanceTrendsParams {
+    branchId?: string;
+    weeks?: number;
+    departmentId?: string;
+    fellowshipId?: string;
+}
+export interface MissingMember {
+    memberId: string;
+    firstName: string;
+    lastName: string;
+    servicesConsidered: number;
+}
+export interface MissingMembersParams {
+    branchId?: string;
+    services?: number;
+    departmentId?: string;
+    fellowshipId?: string;
+}
+export interface BranchAttendanceRate {
+    branchId: string;
+    branchName: string;
+    activeMembers: number;
+    distinctAttendees: number;
+    attendanceRate: number;
+}
+export interface BranchAttendanceParams {
+    branchId?: string;
+    weeks?: number;
+}
+export interface AttendanceSummary {
+    statusBreakdown: {
+        present: number;
+        late: number;
+        virtual: number;
+        total: number;
+    };
+    rate: {
+        distinctAttendees: number;
+        activeMembers: number;
+        rate: number;
+    };
+}
+export interface AttendanceSummaryParams {
+    branchId?: string;
+    weeks?: number;
+    departmentId?: string;
+    fellowshipId?: string;
+}
+export interface CohortDiffRequest {
+    presentInServiceIds: string[];
+    absentFromServiceIds: string[];
+    presentMode: 'any' | 'all';
+    absentMode: 'any' | 'all';
+    branchId?: string;
+}
+export interface CohortDiffMember {
+    memberId: string;
+    firstName: string;
+    lastName: string;
+}
+export interface CohortDiffResult {
+    members: CohortDiffMember[];
+}
+export interface DepartmentAttendanceMember {
+    memberId: string;
+    firstName: string;
+    lastName: string;
+    attendedCount: number;
+    lateCount: number;
+    totalServices: number;
+    rate: number;
+    lastAttendedAt: string | null;
+}
+export interface DepartmentAttendanceReport {
+    department: {
+        id: string;
+        name: string;
+        branchName: string;
+    };
+    windowWeeks: number;
+    totalServices: number;
+    distinctAttendees: number;
+    activeMembers: number;
+    rate: number;
+    members: DepartmentAttendanceMember[];
+    trend: Array<{
+        weekStart: string;
+        attendees: number;
+    }>;
+}
+export interface FellowshipAttendanceMember {
+    memberId: string;
+    firstName: string;
+    lastName: string;
+    serviceAttendedCount: number;
+    serviceRate: number;
+    meetingAttendedCount: number;
+    meetingRate: number;
+}
+export interface FellowshipAttendanceReport {
+    fellowship: {
+        id: string;
+        name: string;
+        branchName: string;
+    };
+    windowWeeks: number;
+    activeMembers: number;
+    services: {
+        totalServices: number;
+        distinctAttendees: number;
+        rate: number;
+        trend: Array<{
+            weekStart: string;
+            attendees: number;
+        }>;
+    };
+    meetings: {
+        totalMeetings: number;
+        distinctAttendees: number;
+        rate: number;
+        lastMeeting: {
+            id: string;
+            date: string;
+            attended: number;
+            total: number;
+        } | null;
+    };
+    members: FellowshipAttendanceMember[];
+}
+export interface MyAttendanceSnapshot {
+    windowWeeks: number;
+    servicesInWindow: number;
+    attendedCount: number;
+    rate: number;
+    presentOnTimeCount: number;
+    lateCount: number;
+    virtualCount: number;
+    missedCount: number;
+    currentStreak: {
+        kind: 'attended' | 'missed';
+        length: number;
+    };
+    lastAttendedAt: string | null;
+    lastService: {
+        id: string;
+        serviceDate: string;
+        serviceType: string;
+        serviceTitle: string | null;
+    } | null;
+    history: Array<{
+        serviceId: string;
+        serviceDate: string;
+        serviceType: string;
+        status: string | null;
+    }>;
+}
+export type { FormSubmission };
+export interface FormsCapabilities {
+    visibleFormTypes: FormType[];
+    canSeeAttendees: boolean;
+}
+export interface MeLeadershipFellowship {
+    id: string;
+    fellowshipName: string;
+    branchId: string;
+}
+export interface MeLeadershipDepartment {
+    id: string;
+    departmentName: string;
+    branchId: string;
+}
+export interface MeLeadershipResponse {
+    branchSystemAdminBranchIds: string[];
+    branchDataAdminBranchIds: string[];
+    leadFellowships: MeLeadershipFellowship[];
+    coLeadFellowships: MeLeadershipFellowship[];
+    leadDepartments: MeLeadershipDepartment[];
+    deputyDepartments: MeLeadershipDepartment[];
+}
+export interface BranchRoleAssignment {
+    id: string;
+    memberId: string;
+    member: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        email: string;
+    };
+    roleName: string;
+    assignedDate: string;
+    isActive: boolean;
+}
+export interface AssignBranchRoleRequest {
+    memberId: string;
+}
+//# sourceMappingURL=api.d.ts.map

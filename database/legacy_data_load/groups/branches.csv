@@ -1,0 +1,23 @@
+branch_name,region_name,language_code,branch_type,address,city,postal_code,phone,email,established_date,is_active,_established_year,_phone_listed,_source_url,_review_note
+London,United Kingdom,en,Main,"Kensington Town Hall, Hornton St",London,W8 7NX,,,,TRUE,2003 (Kharis founded),,https://kharis.org/london/,Assumed headquarters; confirm branch_type and whether this maps to 'Kharis London Central' in seed data; Head pastor Rev. Dr David Antwi; Kharis founded 2003 and headquartered in London
+Kharis Phase 2 London,United Kingdom,en,Campus,"Kensington Town Hall, Hornton St",London,W8 7NX,,,,TRUE,,,https://kharis.org/kp2/,"Legacy 'KP2' groups; kharis.org/kp2 lists this as the KP2 London branch (youth/students church); KP2 = Kharis Phase Two, students/young people's church; website lists it as the 'London Branch' of KP2"
+Birmingham,United Kingdom,en,Satellite,"Anchor Point Church, Hubert Street / 58 Chester Street",Birmingham,B6 4BE,,,,TRUE,,,https://kharis.org/birmingham/,Vision: 'Bring Revival Upon the Midlands' (BRUM)
+Brighton,United Kingdom,en,Satellite,Richmond Parade,Brighton,BN2 9AA,,,,TRUE,,,https://kharis.org/brighton/,
+Bristol,United Kingdom,en,Satellite,"Abbeywood Community School (Engineering Centre), Stoke Gifford",Bristol,BS34 8SF,,,,TRUE,,,https://kharis.org/bristol/,
+Chatham,United Kingdom,en,Satellite,"Strood Academy, Carnation Rd",Rochester,ME2 2SX,,,,TRUE,,,https://kharis.org/chatham/,Sunday venue is in Rochester (Medway)
+Chelmsford,United Kingdom,en,Satellite,"YMCA, 16 Victoria Rd",Chelmsford,CM1 1NZ,,,,TRUE,,,https://kharis.org/chelmsford/,Midweek venue not published
+Coventry,United Kingdom,en,Satellite,"The Caribbean Centre, 159 Spon St",Coventry,CV1 3BB,,,,TRUE,,(+44) 074242744656,https://kharis.org/coventry/,Listed phone number is malformed (extra 0 after +44); verify before loading
+Croydon,United Kingdom,en,Satellite,"Harris City Academy, Maberley Rd (London SE19 2JH)",Croydon,SE19 2JH,,,,TRUE,2020,,https://kharis.org/croydon/,Also the name of a London Kgroup; Began in 2020 during lockdown
+Luton,United Kingdom,en,Satellite,"The Linden Academy, Osborne Road",Luton,LU1 3HJ,,,,TRUE,,,https://kharis.org/luton/,
+Northampton,United Kingdom,en,Satellite,"New Life Centre, 9 Tower Street",Northampton,NN1 2SN,,,,TRUE,,,https://kharis.org/northampton/,
+Nottingham,United Kingdom,en,Satellite,"Bluecoat Wollaton Academy, Sutton Passeys Crescent, Wollaton Park",Nottingham,NG8 1EA,,,,TRUE,2018,,https://kharis.org/nottingham/,Established 2018 (KCNG)
+Orpington,United Kingdom,en,Satellite,"Harris Academy Orpington (Community Hall), Tintagel Rd",Orpington,BR5 4LG,,,,TRUE,2022,,https://kharis.org/orpington/,Also the name of a London Kgroup; Began 2022
+Reading,United Kingdom,en,Satellite,"Queen Anne's School, 6 Henley Road",Reading,RG4 6DX,,,,TRUE,,,https://kharis.org/reading/,Page announces a move to a larger venue; address may change
+Kharis Phase 2 Romford,United Kingdom,en,Campus,"Marshalls Park Academy, Pettits Ln",Romford,RM1 4EH,,,,TRUE,,,https://kharis.org/kp2/,Listed on KP2 page; From kharis.org only; no legacy groups
+Kharis Phase 2 Peterborough,United Kingdom,en,Campus,"Thomas Deacon Academy, Queens Gardens",Peterborough,PE1 2UW,,,,TRUE,,,https://kharis.org/kp2/,Listed on KP2 page; no times published; From kharis.org only; no legacy groups
+Kharis Phase 2 Birmingham,United Kingdom,en,Campus,"Sutton Coldfield Grammar School for Girls, Jockey Rd, Sutton Coldfield",Birmingham,B73 5PT,,,,TRUE,,,https://kharis.org/kp2/,Wednesday time assumed to belong to the Sutton Coldfield venue; page layout is ambiguous; From kharis.org only; no legacy groups
+Kharis Phase 2 Southampton,United Kingdom,en,Campus,"River Church, 131A Northam Road",Southampton,SO14 0HQ,,,,TRUE,,,https://kharis.org/kp2/,Listed on KP2 page; no times published; From kharis.org only; no legacy groups
+Kharis Phase 2 Barking,United Kingdom,en,Campus,"Greatfields School, Net St",Barking,IG11 7QG,,,,TRUE,,,https://kharis.org/kp2/,Listed on KP2 page; From kharis.org only; no legacy groups
+Manchester,United Kingdom,en,Satellite,"Salford City Academy, Northfleet Road, Peel Green, Eccles",Manchester,M30 7PQ,,,,TRUE,,,https://kharis.org/manchester/,Not in legacy groups data; no pastor named on website; From kharis.org only; no legacy groups
+Accra,Greater Accra,,Satellite,"Narpo Hotels, Nsawam Road (near Mile 7 Police Station), Achimota",Accra,,,,,TRUE,,,https://kharis.org/accra/,Region name matches seed data; seed also has 'Kharis Accra'; From kharis.org only; no legacy groups
+Freetown,Western Area,,Satellite,"Robert Hall, 23 Robert Street",Freetown,,,,,TRUE,,,https://kharis.org/locations/freetown/,Seed also has 'Kharis Freetown'; From kharis.org only; no legacy groups

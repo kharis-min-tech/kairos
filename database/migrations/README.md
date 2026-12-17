@@ -1,353 +1,114 @@
-# Database Schema Initialization Guide
+# Database Security, Auditing and Staging Scripts
 
-## Overview
+The Kairos schema is managed by Drizzle (`packages/database`): TypeScript definitions in `src/schema`, raw SQL migrations in `drizzle/`, UUID primary keys, everything in the `public` schema. The scripts in this directory are applied **on top of** that schema.
 
-The Kairos Church Administration System database schema has been modularized into separate SQL files for better maintainability, version control, and dependency management. Each file serves a specific purpose and must be executed in a specific order.
-
-## File Structure
-
-```
-database/
-├── schema.sql                    # Original monolithic schema (deprecated - for reference only)
-└── migrations/
-    ├── 01_functions.sql          # Utility functions
-    ├── 02_tables.sql             # Table definitions
-    ├── 03_constraints.sql        # Foreign keys, check constraints, unique constraints
-    ├── 04_indexes.sql            # Performance indexes
-    ├── 05_triggers.sql           # Automated column update triggers
-    ├── 06_comments.sql           # Table documentation comments
-    ├── 08_powerbi_schemas_setup.sql # Optional reporting roles/schemas
-    ├── 09_row_level_security.sql # Row-level security policies for sensitive tables
-    ├── 10_rls_smoke_tests.sql    # Optional RLS smoke tests
-    ├── 11_audit_trail.sql        # Centralized audit logging triggers/table
-    ├── 12_pgaudit.sql            # Native statement logging setup (log_statement)
-    ├── 13_rls_test_users.sql     # Optional RLS test users provisioning for members table
-    └── AUDITING.md               # Hybrid auditing model and verification guide
-```
-
-## Execution Order
-
-**CRITICAL:** Scripts must be executed in numerical order to respect dependencies.
-
-### Order and Dependencies
-
-| Order | Script | Purpose | Dependencies |
-|-------|--------|---------|--------------|
-| 1 | `01_functions.sql` | Creates utility functions | None |
-| 2 | `02_tables.sql` | Creates all tables with primary keys | `01_functions.sql` |
-| 3 | `03_constraints.sql` | Adds foreign keys, check constraints, unique constraints | `02_tables.sql` |
-| 4 | `04_indexes.sql` | Creates performance indexes | `02_tables.sql`, `03_constraints.sql` |
-| 5 | `05_triggers.sql` | Creates update triggers | `01_functions.sql`, `02_tables.sql` |
-| 6 | `06_comments.sql` | Adds table documentation | `02_tables.sql` |
-| 7 | `09_row_level_security.sql` | Enables RLS and creates policies | `01-06` |
-| 8 | `11_audit_trail.sql` | Enables schema-level row-change auditing | `01-06, 09` |
-| 9 | `12_pgaudit.sql` | Configures native statement logging (`log_statement='mod'`) | `01-06, 09, 11` |
-| 10 | `07_seed_data.sql` | **Generates test data (OPTIONAL)** | All above (01-06, 09, 11, 12) |
-
-**Note**: File `07_seed_data.sql` is optional and generates realistic dummy data for testing and development. **DO NOT run in production!**
-
-**RLS Note**: `09_row_level_security.sql` expects application session settings before data access:
-`SET app.member_id = '<member_id>';` and `SET app.is_admin = 'true'|'false';`.
-
-**Audit Logging Note**: `12_pgaudit.sql` configures database-level native logging with `log_statement='mod'` and `log_duration='on'`. Reconnect sessions after applying.
-
-**Hybrid Auditing Note**: Use both `11_audit_trail.sql` and `12_pgaudit.sql` together.
-See `AUDITING.md` for detailed coverage, tradeoffs, and verification steps.
-
-**RLS Testing Note**: For login-based RLS testing on `dev.members`, run `13_rls_test_users.sql`.
-This script provisions `u_member`, `u_branch_leader`, and `u_admin` plus role-level session settings.
-
-Quick run command:
+## Setup
 
 ```bash
-psql -d kairos -f 13_rls_test_users.sql
-```
+# 1. Build the schema (and seed data) with Drizzle
+npx turbo db:fresh            # or: npm run db:migrate --workspace=@kairos/database
 
-See `RLS_TEST_USERS.md` for login examples and expected query behavior.
-## Initial Database Setup
-
-### Prerequisites
-
-- PostgreSQL 12 or higher installed
-- Database user with CREATE, ALTER, and COMMENT privileges
-- Terminal or SQL client access to PostgreSQL
-
-### Step-by-Step Instructions
-
-#### Method 1: Using psql Command Line
-
-```bash
-# 1. Create the database
-createdb kairos
-
-# 2. Navigate to the migrations directory
+# 2. Apply the security layer as the table owner (the role that ran the migrations)
 cd database/migrations
-
-# 3. Execute scripts in order
-psql -d kairos -f 01_functions.sql
-psql -d kairos -f 02_tables.sql
-psql -d kairos -f 03_constraints.sql
-psql -d kairos -f 04_indexes.sql
-psql -d kairos -f 05_triggers.sql
-psql -d kairos -f 06_comments.sql
-psql -d kairos -f 09_row_level_security.sql
-psql -d kairos -f 11_audit_trail.sql
-psql -d kairos -f 12_pgaudit.sql
-
-# 3b. OPTIONAL: Populate with test data (for development/testing only)
-psql -d kairos -f 07_seed_data.sql
-
-# 4. Verify installation
-psql -d kairos -c "\dt dev.*"  # List all tables in dev schema
-psql -d kairos -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'dev';"
+psql -d kairos -v ON_ERROR_STOP=1 -f 09_row_level_security.sql
+psql -d kairos -v ON_ERROR_STOP=1 -f 11_audit_trail.sql
+psql -d kairos -v ON_ERROR_STOP=1 -f 12_pgaudit.sql      # needs ALTER DATABASE rights
 ```
 
-#### Method 2: Using Single Command (Automated)
+`db:fresh` / `db:drop` run `DROP SCHEMA public CASCADE`, which removes the RLS functions, policies, audit table and triggers. **Re-run 09, 11 and 12 after every `db:fresh`.** All scripts are idempotent.
 
-Create a shell script for automated execution:
+## Scripts
 
-```bash
-#!/bin/bash
-# File: database/migrations/init_schema.sh
+| Script | Purpose | Required |
+|--------|---------|----------|
+| `09_row_level_security.sql` | Helper functions, RLS policies, privileged-column guard on `members` | Yes |
+| `11_audit_trail.sql` | `row_audit_log` table and trigger-based row auditing of sensitive tables | Yes |
+| `12_pgaudit.sql` | Native statement logging (`log_statement='mod'`, `log_duration`, parameters hidden) | Yes |
+| `09_staging_schema.sql` | `staging` schema mirroring every `public` table, for ETL and legacy loads | Optional |
+| `10_rls_smoke_tests.sql` | Assertions for the RLS rules (see `RLS_SMOKE_TESTS.md`) | Optional |
+| `13_rls_test_users.sql` | `u_member`, `u_branch_admin`, `u_admin` login roles (see `RLS_TEST_USERS.md`) | Optional |
+| `14_audit_members_demo.sql` | Demonstrates row auditing and credential redaction on `members` | Optional |
 
-set -e  # Exit on any error
+Order: `09_row_level_security` → `11_audit_trail` → `12_pgaudit`. Test scripts run afterwards (`13` → `10`). `09_staging_schema.sql` is independent of the others.
 
-DB_NAME="kairos"
-SCRIPTS_DIR="$(dirname "$0")"
+See [AUDITING.md](AUDITING.md) for the two audit layers.
 
-echo "Initializing Kairos database schema..."
-echo "Database: $DB_NAME"
-echo ""
+## Row-Level Security model
 
-# Create database if it doesn't exist
-if ! psql -lqt | cut -d \| -f 1 | grep -qw "$DB_NAME"; then
-    echo "Creating database $DB_NAME..."
-    createdb "$DB_NAME"
-fi
+RLS mirrors the application's authorization model (`apps/api/src/lib/grants.ts`), so the database enforces the same boundaries as the API:
 
-# Execute scripts in order
-for script in 01_functions.sql 02_tables.sql 03_constraints.sql 04_indexes.sql 05_triggers.sql 06_comments.sql 09_row_level_security.sql 11_audit_trail.sql 12_pgaudit.sql; do
-    echo "Executing $script..."
-    psql -d "$DB_NAME" -f "$SCRIPTS_DIR/$script"
-    if [ $? -eq 0 ]; then
-        echo "✓ $script completed successfully"
-    else
-        echo "✗ Error executing $script"
-        exit 1
-    fi
-    echo ""
-done
+- `members.system_role = 'admin'` is the break-glass platform admin and sees everything. It is **read from the database**, not from a session flag.
+- Authority comes from active `member_roles` grants (role + `scope_kind` + `scope_id`):
 
-echo "Schema initialization complete!"
-echo ""
-echo "Verification:"
-psql -d "$DB_NAME" -c "SELECT COUNT(*) as table_count FROM information_schema.tables WHERE table_schema = 'dev';"
-```
+  | Role name | Scope | Used as |
+  |-----------|-------|---------|
+  | Branch System Admin | `branch` | `branch:read/write/rbac` |
+  | Branch Data Admin | `branch` | `branch:read/write` |
+  | Safeguarding Lead | `branch` | minors' records and health data |
+  | Fellowship Leader | `fellowship` | that fellowship |
+  | Department Lead / Department Deputy | `department` (`branch_departments.id`) | that department |
 
-Make it executable and run:
+  A branch-tier grant also covers fellowships and departments in that branch.
+- "Pastor" is a display-only honorific (`members.honorific`, `branch_leadership`) and grants nothing.
 
-```bash
-chmod +x database/migrations/init_schema.sh
-./database/migrations/init_schema.sh
-```
+### Session context
 
-**To populate with test data after schema creation:**
-
-```bash
-chmod +x database/migrations/seed_data.sh
-./database/migrations/seed_data.sh kairos
-```
-
-The `seed_data.sh` script will:
-- Verify database and schema exist
-- Check for existing data (with confirmation)
-- Generate 550+ members across 5 branches
-- Create complete church structure with leadership, departments, fellowships
-- Generate 6 months of service history with attendance records
-- Add donations, events, outreach programs, and notifications
-- Display summary statistics
-
-**⚠️ WARNING**: Only use seed data in development/testing environments!
-
-#### Method 3: Using a SQL Client (pgAdmin, DBeaver, etc.)
-
-1. Connect to your PostgreSQL server
-2. Create a new database named `kairos`
-3. Open each script file in numerical order
-4. Execute each script completely before moving to the next
-5. Verify no errors occurred
-
-## Verification
-
-After executing all scripts, verify the installation:
+The connection must identify the acting member for each transaction:
 
 ```sql
--- Check table count (should be 29)
-SELECT COUNT(*) as table_count 
-FROM information_schema.tables 
-WHERE table_schema = 'dev';
-
--- List all tables
-SELECT table_name 
-FROM information_schema.tables 
-WHERE table_schema = 'dev' 
-ORDER BY table_name;
-
--- Check function exists
-SELECT routine_name
-FROM information_schema.routines
-WHERE routine_schema = 'public'
-  AND routine_type = 'FUNCTION';
-
--- Check trigger count
-SELECT COUNT(*) as trigger_count
-FROM information_schema.triggers
-WHERE trigger_schema = 'dev';
-
--- Check foreign key constraints
-SELECT COUNT(*) as fk_count
-FROM information_schema.table_constraints
-WHERE constraint_schema = 'dev'
-  AND constraint_type = 'FOREIGN KEY';
-
--- Check indexes
-SELECT COUNT(*) as index_count
-FROM pg_indexes
-WHERE schemaname = 'dev';
+SELECT set_config('app.member_id', '<members.id>', true);   -- true = transaction-local
 ```
 
-Expected results:
-- Tables: 29
-- Functions: 1 (update_updated_at_column)
-- Triggers: 23
-- Foreign Keys: 70+
-- Indexes: 100+
+A missing or malformed value means "no identity": no member-scoped rows are visible. Pre-identity flows (sign-in, self sign-up, password reset, sign-in-failure audit events) have no member and must run on a privileged service role (table owner or `BYPASSRLS`); the policies are written for roles acting on behalf of an identified member. Table owners and superusers bypass RLS.
+
+### Policy summary
+
+| Table(s) | Who can read | Who can write |
+|----------|--------------|---------------|
+| `members` | admin; self; guardian; branch admin (home or active secondary branch); Safeguarding Lead (minors only); fellowship/department leaders (non-minor members of their group) | admin; self; branch admin; Safeguarding Lead (minors) · insert: admin / branch admin · delete: admin |
+| `branch_leadership` | admin; self; branch admin | admin; Branch System Admin |
+| `member_roles` | admin; self; branch admin | admin; Branch System Admin (branch grants); branch admin (fellowship/department grants) |
+| `member_health_records` | admin; guardian; branch admin; Safeguarding Lead | same |
+| `consent_records` | admin; self | self insert; admin all |
+| `email_change_requests`, `notification_events` | admin; self | admin |
+| `notification_preferences` | admin; self | admin; self |
+| `audit_log` | admin; own events | insert only (append-only) |
+| `souls`, `follow_ups`, `outreach_participants` | admin; assigned member / follow-up author; outreach coordinator or creator; branch admin; fellowship/department leader of the program | same |
+| `service_attendance` | self; admin; branch admin; Admin-department volunteers | admin; branch admin; Admin-department volunteers |
+| `fellowship_meeting_attendance` | self; admin; fellowship leader / branch admin | admin; fellowship leader / branch admin |
+| `fellowship_followups`, `department_followups` | admin; recorder; assignee; group leader / branch admin (not the subject) | same |
+| `new_believer_enrollments`, `new_believer_attendance`, `mentor_followups` | admin; branch admin; assigned teacher / mentor | same |
+| `fellowship_join_requests`, `department_join_requests` | admin; requester; group leader / branch admin (department: interviewers) | requester inserts; leaders/interviewers review |
+| `form_submissions` | admin; submitter; branch admin; Admin-department volunteers | same |
+| `row_audit_log` | admin | none (written by trigger) |
+
+Not covered by RLS (reference data, no personal data): `regions`, `branches`, `roles`, `departments`, `branch_departments`, `fellowships`, `fellowship_members`, `department_members`, `services`, rota tables, uniform tables, `new_believer_sessions`, `fellowship_meetings`, `outreach_programs`.
+
+Notes:
+- RLS filters rows, not columns. The API still redacts a minor's sensitive fields for viewers without safeguarding access.
+- Because RLS cannot restrict columns, a `BEFORE UPDATE` trigger on `members` blocks non-admins from changing `system_role`, and anyone other than an admin or the member's branch admin from changing `approval_status` or `email_verified`.
+- Peers in the same branch are intentionally **not** granted read access to each other's `members` rows at database level (the API's directory view is served by a privileged connection).
+- Admin-desk volunteers get the branch-level superset of `form_submissions`; the API narrows them to front-desk form types.
+
+### Adding a table
+
+When a new Drizzle table holds personal or authority data, add RLS policies to `09_row_level_security.sql` and an entry (with any credential columns to redact) to the allowlist in `11_audit_trail.sql`.
+
+## Staging schema
+
+`09_staging_schema.sql` recreates the `staging` schema from `public` (`CREATE TABLE ... LIKE ... INCLUDING ALL`, so columns, defaults, checks and unique indexes carry over; foreign keys, triggers and RLS do not). Re-run it after schema changes. It drops `staging` first, so it destroys staged data.
+
+`database/staging_seed_legacy_groups.py` generates `database/staging_seed_legacy_groups.sql` (branches, departments, K-Groups and placeholder lead members with an unusable password hash) from the legacy groups JSON:
+
+```bash
+python3 database/staging_seed_legacy_groups.py --json-path /path/to/getAllGroups.json
+psql -d kairos -v ON_ERROR_STOP=1 -f database/migrations/09_staging_schema.sql
+psql -d kairos -v ON_ERROR_STOP=1 -f database/staging_seed_legacy_groups.sql
+```
 
 ## Troubleshooting
 
-### Common Issues
-
-#### 1. Script Executed Out of Order
-
-**Error:** `relation "table_name" does not exist`
-
-**Solution:** Drop the database and restart from script 01:
-```bash
-dropdb kairos
-createdb kairos
-# Execute scripts in correct order
-```
-
-#### 2. Permission Errors
-
-**Error:** `permission denied for schema public`
-
-**Solution:** Grant necessary privileges:
-```sql
-GRANT ALL PRIVILEGES ON DATABASE kairos TO your_username;
-GRANT ALL PRIVILEGES ON SCHEMA dev TO your_username;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA dev TO your_username;
-```
-
-#### 3. Function Not Found
-
-**Error:** `function update_updated_at_column() does not exist`
-
-**Solution:** Execute `01_functions.sql` first before other scripts.
-
-#### 4. Constraint Violations
-
-**Error:** `violates foreign key constraint`
-
-**Solution:** Ensure `02_tables.sql` completed successfully before running `03_constraints.sql`.
-
-## Schema Updates and Migrations
-
-### Adding New Tables
-
-1. Add table definition to `02_tables.sql`
-2. Add constraints to `03_constraints.sql`
-3. Add indexes to `04_indexes.sql`
-4. Add trigger to `05_triggers.sql` (if needed)
-5. Add comment to `06_comments.sql`
-
-### Modifying Existing Tables
-
-Create new migration files with timestamps:
-```
-database/migrations/
-└── updates/
-    ├── 2026-01-18_add_member_status.sql
-    ├── 2026-01-20_modify_donations_table.sql
-    └── README.md
-```
-
-Document changes in the updates directory with:
-- Purpose of change
-- Tables affected
-- Migration up script
-- Migration down script (rollback)
-
-## Backup and Restore
-
-### Creating a Backup
-
-```bash
-# Full database backup
-pg_dump -d kairos -F c -f kairos_backup_$(date +%Y%m%d).dump
-
-# Schema-only backup
-pg_dump -d kairos -s -f kairos_schema_$(date +%Y%m%d).sql
-
-# Data-only backup
-pg_dump -d kairos -a -f kairos_data_$(date +%Y%m%d).sql
-```
-
-### Restoring from Backup
-
-```bash
-# Restore from custom format
-pg_restore -d kairos -c kairos_backup_20260118.dump
-
-# Restore from SQL file
-psql -d kairos -f kairos_schema_20260118.sql
-```
-
-## Best Practices
-
-1. **Always backup before schema changes**
-2. **Test migrations on a development database first**
-3. **Use version control (Git) for all schema files**
-4. **Document all schema changes in commit messages**
-5. **Keep the original schema.sql for reference**
-6. **Execute scripts in a transaction when possible:**
-   ```bash
-   psql -d kairos -v ON_ERROR_STOP=1 -f script.sql
-   ```
-
-## Production Deployment Checklist
-
-- [ ] Backup production database
-- [ ] Test schema changes in development environment
-- [ ] Review all migration scripts for syntax errors
-- [ ] Schedule maintenance window
-- [ ] Execute scripts in correct order
-- [ ] Verify schema with test queries
-- [ ] Run application smoke tests
-- [ ] Monitor logs for errors
-- [ ] Keep backup for 30 days minimum
-
-## Support and Documentation
-
-For detailed information about the database structure:
-- See [ADMINISTRATION.md](../../ADMINISTRATION.md) - Complete entity documentation
-- See [ERD_OVERVIEW.md](../../ERD_OVERVIEW.md) - Entity relationship diagrams
-- See [.github/copilot-instructions.md](../../.github/copilot-instructions.md) - Development guidelines
-
-## Schema Version
-
-**Current Version:** 1.0.0
-**Last Updated:** January 18, 2026
-**Database:** PostgreSQL 12+
-**Tables:** 29
-**Total Script Files:** 6
+- **`function current_member_id() does not exist` / policies missing after `db:fresh`**: re-run 09, 11, 12.
+- **Everything returns zero rows for an app role**: `app.member_id` is not set for the transaction, or the role has no `GRANT` on the table (RLS filters rows; privileges still apply).
+- **`12_pgaudit.sql` permission error**: it needs rights to `ALTER DATABASE` (settings such as `log_statement` are superuser-only).
+- **RLS seems ignored**: the connecting role is the table owner, a superuser or has `BYPASSRLS`.

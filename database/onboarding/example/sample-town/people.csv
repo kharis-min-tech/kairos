@@ -1,0 +1,8 @@
+first_name,middle_name,last_name,honorific,gender,email,phone,date_of_birth
+Paul,,Example,Pastor,Male,paul.example@example.org,07700 900001,1975-04-12
+Esther,,Sample,Elder,Female,esther.sample@example.org,07700 900002,
+Daniel,,Demo,,Male,daniel.demo@example.org,07700 900003,
+Ruth,,Placeholder,,Female,ruth.placeholder@example.org,,
+Joel,,Testing,,Male,joel.testing@example.org,,
+Cora,,Choir,,Female,cora.choir@example.org,,
+Mark,,Music,,Male,mark.music@example.org,,

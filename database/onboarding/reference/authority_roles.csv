@@ -1,0 +1,9 @@
+role_name,scope_kind,description
+Branch System Admin,branch,Branch-level RBAC and access management. Can assign or revoke roles within the branch.
+Branch Data Admin,branch,Branch-level data operations. Can edit branch settings and member data but not grant roles.
+Safeguarding Lead,branch,Authorised to view and manage safeguarding and health records for minors
+Fellowship Leader,fellowship,Leads or co-leads a specific fellowship. Authority is scoped to that fellowship.
+Department Lead,department,Leads a specific branch department. Authority is scoped to that department.
+Department Deputy,department,Deputy of a specific branch department. Same write authority as the lead, scoped to that department.
+New Believers Mentor,branch,Mentors new believers in a branch. Authority is branch-scoped.
+New Believers Teacher,branch,Teaches new-believer sessions in a branch. Authority is branch-scoped.

@@ -1,0 +1,685 @@
+import type { BranchType, Gender, LeadershipRole, AttendanceStatus, FellowshipType, MemberApprovalStatus, SystemRole, SoulStatus, ContactMethod, ContactStatus, DepartmentJoinRequestStatus, UniformGenderTarget, RotaRecurrence, RotaInstanceStatus, RotaAssignmentStatus, RotaSwapRequestStatus, MemberType, FormType, FormSubmissionStatus, ServiceType, ServiceAttendanceStatus } from './enums';
+interface BaseEntity {
+    id: string;
+    createdAt: Date;
+    updatedAt: Date;
+}
+export interface Region extends BaseEntity {
+    regionName: string;
+    country: string;
+}
+export interface ServiceSchedule {
+    day: string;
+    time: string;
+    type: string;
+}
+export interface Branch extends BaseEntity {
+    branchName: string;
+    regionId: string;
+    branchType: BranchType;
+    address: string | null;
+    city: string | null;
+    postalCode: string | null;
+    phone: string | null;
+    email: string | null;
+    establishedDate: string | null;
+    isActive: boolean;
+    serviceSchedule?: ServiceSchedule[];
+}
+export interface BranchWithRegion extends Branch {
+    regionName: string;
+}
+export interface Member extends BaseEntity {
+    firstName: string;
+    lastName: string;
+    middleName: string | null;
+    dateOfBirth: string | null;
+    gender: Gender | null;
+    email: string;
+    phone: string | null;
+    address: string | null;
+    city: string | null;
+    postalCode: string | null;
+    homeBranchId: string;
+    secondaryBranchId: string | null;
+    isAtSecondaryBranch: boolean;
+    secondaryAddress: string | null;
+    secondaryCity: string | null;
+    secondaryPostalCode: string | null;
+    membershipDate: string;
+    isActive: boolean;
+    photoUrl: string | null;
+    emergencyContactName: string | null;
+    emergencyContactPhone: string | null;
+    emergencyContactRelationship: string | null;
+    approvalStatus: MemberApprovalStatus;
+    systemRole: SystemRole;
+    honorific: string | null;
+    memberType: MemberType;
+    guardianMemberId: string | null;
+    membershipClassCompletedAt: string | null;
+    emailVerified: boolean;
+    mustChangePassword: boolean;
+}
+export interface MemberWithBranch extends Member {
+    branchName: string;
+}
+export interface BranchLeadership extends BaseEntity {
+    branchId: string;
+    memberId: string;
+    role: LeadershipRole;
+    startDate: string;
+    endDate: string | null;
+    isCurrent: boolean;
+}
+export interface BranchLeadershipWithMember extends BranchLeadership {
+    memberFirstName: string;
+    memberLastName: string;
+    memberPhotoUrl?: string | null;
+}
+export interface Role extends BaseEntity {
+    roleName: string;
+    description: string | null;
+    isActive: boolean;
+}
+export interface MemberRole extends BaseEntity {
+    memberId: string;
+    roleId: string;
+    branchId: string;
+    assignedDate: string;
+    endDate: string | null;
+    isActive: boolean;
+    notes: string | null;
+}
+export interface MemberRoleWithDetails extends MemberRole {
+    roleName: string;
+    branchName: string;
+}
+export interface Fellowship extends BaseEntity {
+    fellowshipName: string;
+    branchId: string;
+    fellowshipType: FellowshipType;
+    description: string | null;
+    leaderId: string | null;
+    coLeaderId: string | null;
+    meetingSchedule: string | null;
+    meetingDay: string | null;
+    meetingTime: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    country: string | null;
+    isActive: boolean;
+}
+export interface FellowshipWithBranch extends Fellowship {
+    branchName: string;
+    leaderFirstName?: string | null;
+    leaderLastName?: string | null;
+}
+export interface FellowshipMember extends BaseEntity {
+    fellowshipId: string;
+    memberId: string;
+    joinDate: string;
+    leaveDate: string | null;
+    isActive: boolean;
+    notes: string | null;
+}
+export interface FellowshipMemberWithDetails extends FellowshipMember {
+    memberFirstName: string;
+    memberLastName: string;
+    memberPhotoUrl?: string | null;
+    /**
+     * Active New Believers enrollment stage for this member in the fellowship's branch,
+     * or null if the member is not currently enrolled / the caller is not privileged.
+     */
+    nbStage?: string | null;
+}
+export interface FellowshipMeeting extends BaseEntity {
+    fellowshipId: string;
+    meetingDate: Date;
+    meetingTitle: string | null;
+    meetingTopic: string | null;
+    meetingNotes: string | null;
+    location: string | null;
+    durationMinutes: number | null;
+    createdBy: string | null;
+}
+export interface FellowshipMeetingAttendance {
+    meetingId: string;
+    memberId: string;
+    attendanceStatus: AttendanceStatus;
+    arrivalTime: Date | null;
+    notes: string | null;
+    recordedAt: Date;
+    recordedBy: string | null;
+}
+export interface FellowshipJoinRequest extends BaseEntity {
+    fellowshipId: string;
+    memberId: string;
+    status: 'pending' | 'approved' | 'rejected';
+    notes: string | null;
+    reviewedBy: string | null;
+    reviewedAt: Date | null;
+}
+export interface FellowshipJoinRequestWithMember extends FellowshipJoinRequest {
+    memberFirstName: string;
+    memberLastName: string;
+    memberPhotoUrl?: string | null;
+}
+export interface FellowshipFollowup extends BaseEntity {
+    fellowshipId: string;
+    memberId: string;
+    recordedById: string;
+    assignedToId: string | null;
+    contactedAt: Date;
+    contactMethod: ContactMethod;
+    contactStatus: ContactStatus;
+    durationMinutes: number | null;
+    notes: string | null;
+    nextFollowUpDate: string | null;
+}
+export interface FellowshipFollowupWithDetails extends FellowshipFollowup {
+    memberFirstName: string;
+    memberLastName: string;
+    recordedByFirstName: string;
+    recordedByLastName: string;
+    assignedToFirstName?: string | null;
+    assignedToLastName?: string | null;
+    daysSinceFollowup?: number;
+    isOverdue?: boolean;
+}
+export interface OutreachProgram extends BaseEntity {
+    branchId: string;
+    programName: string;
+    programDate: string;
+    location: string;
+    address: string | null;
+    city: string | null;
+    description: string | null;
+    coordinatorId: string | null;
+    coordinatorName?: string | null;
+    createdBy?: string | null;
+    fellowshipId?: string | null;
+    branchDepartmentId?: string | null;
+    totalSoulsReached: number;
+    notes: string | null;
+    isCompleted: boolean;
+    isOpenToAllBranches?: boolean;
+}
+export interface OutreachProgramWithDetails extends OutreachProgram {
+    branchName: string;
+    coordinatorFirstName?: string | null;
+    coordinatorLastName?: string | null;
+    createdByName?: string | null;
+    creatorRole?: string | null;
+    isRegistered?: boolean;
+    participantCount?: number;
+    totalMembers?: number;
+}
+export interface Soul extends BaseEntity {
+    outreachId: string | null;
+    firstName: string;
+    lastName: string;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+    city: string | null;
+    gender: Gender | null;
+    ageRange: string | null;
+    assignedMemberId: string | null;
+    convertedToMemberId: string | null;
+    fellowshipId?: string | null;
+    branchDepartmentId?: string | null;
+    status: SoulStatus;
+    notes: string | null;
+}
+export interface SoulWithDetails extends Soul {
+    outreachProgramName?: string | null;
+    assignedMemberFirstName?: string | null;
+    assignedMemberLastName?: string | null;
+    convertedMemberFirstName?: string | null;
+    convertedMemberLastName?: string | null;
+    daysSinceLastFollowUp?: number;
+    isOverdue?: boolean;
+}
+export interface FollowUp extends BaseEntity {
+    soulId: string;
+    memberId: string;
+    followUpDate: Date;
+    contactMethod: ContactMethod | null;
+    contactStatus: ContactStatus;
+    durationMinutes: number | null;
+    notes: string | null;
+    nextFollowUpDate: string | null;
+}
+export interface FollowUpWithDetails extends FollowUp {
+    memberFirstName: string;
+    memberLastName: string;
+    soulFirstName: string;
+    soulLastName: string;
+}
+export interface OutreachParticipant {
+    outreachId: string;
+    memberId: string;
+    role: string | null;
+    notes: string | null;
+    createdAt: Date;
+}
+export interface OutreachParticipantWithMember extends OutreachParticipant {
+    memberFirstName: string;
+    memberLastName: string;
+    memberPhotoUrl?: string | null;
+}
+export interface NewBelieverEnrollment {
+    id: string;
+    memberId: string;
+    branchId: string;
+    teacherId?: string | null;
+    stage: string;
+    enrolledAt: string;
+    completedAt?: string | null;
+    sessionCompletedAt?: Record<string, string> | null;
+    sessionFeedback?: Record<string, string> | null;
+    joinedDepartmentId?: string | null;
+    notes?: string | null;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+}
+export interface NewBelieverEnrollmentWithMember extends NewBelieverEnrollment {
+    memberFirstName: string;
+    memberLastName: string;
+    teacherFirstName?: string | null;
+    teacherLastName?: string | null;
+    mentorId?: string | null;
+    mentorFirstName?: string | null;
+    mentorLastName?: string | null;
+}
+export interface NewBelieverSession {
+    id: string;
+    branchId: string;
+    teacherId?: string | null;
+    teacherFirstName?: string | null;
+    teacherLastName?: string | null;
+    sessionStage: string;
+    sessionDate: string;
+    topic: string;
+    location?: string | null;
+    notes?: string | null;
+    feedback?: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+export interface NewBelieverAttendance {
+    sessionId: string;
+    enrollmentId: string;
+    attended: boolean;
+    notes?: string | null;
+    recordedAt: string;
+}
+export interface NewBelieverAttendanceWithMember extends NewBelieverAttendance {
+    memberFirstName: string;
+    memberLastName: string;
+}
+export interface NewBelieverAttendanceTrendPoint {
+    sessionId: string;
+    sessionDate: string;
+    sessionStage: string;
+    topic: string | null;
+    attended: number;
+    eligible: number;
+    attendanceRate: number;
+}
+export type NewBelieverStageFunnel = Record<'enrolled' | 'session-1' | 'session-2' | 'session-3' | 'session-4' | 'completed' | 'integrated', number>;
+export interface NewBelieverHealthSummary {
+    attendanceTrend: NewBelieverAttendanceTrendPoint[];
+    stageFunnel: NewBelieverStageFunnel;
+    stale: {
+        count: number;
+        thresholdDays: number;
+    };
+    summary: {
+        avgAttendanceRate: number | null;
+        activeEnrollments: number;
+    };
+}
+export interface Department extends BaseEntity {
+    departmentName: string;
+    description: string | null;
+    iconKey: string | null;
+    isActive: boolean;
+}
+export interface BranchDepartment extends BaseEntity {
+    branchId: string;
+    departmentId: string;
+    leadMemberId: string;
+    deputyMemberId: string | null;
+    description: string | null;
+    startDate: string;
+    endDate: string | null;
+    isActive: boolean;
+    probationDays: number;
+}
+export interface BranchDepartmentWithDetails extends BranchDepartment {
+    departmentName: string;
+    iconKey: string | null;
+    branchName: string;
+    leadFirstName: string;
+    leadLastName: string;
+    leadPhotoUrl?: string | null;
+    deputyFirstName?: string | null;
+    deputyLastName?: string | null;
+    deputyPhotoUrl?: string | null;
+    memberCount?: number;
+    pendingJoinRequestCount?: number;
+}
+export interface DepartmentMember extends BaseEntity {
+    branchDepartmentId: string;
+    memberId: string;
+    joinDate: string;
+    leaveDate: string | null;
+    isActive: boolean;
+    notes: string | null;
+    membershipStatus: 'probation' | 'active';
+    probationEndDate: string | null;
+}
+export interface DepartmentMemberWithDetails extends DepartmentMember {
+    memberFirstName: string;
+    memberLastName: string;
+    memberPhotoUrl?: string | null;
+    memberEmail?: string | null;
+    memberPhone?: string | null;
+    /**
+     * Active New Believers enrollment stage for this member in the department's branch,
+     * or null if the member is not currently enrolled / the caller is not privileged.
+     */
+    nbStage?: string | null;
+}
+export interface DepartmentJoinRequest extends BaseEntity {
+    branchDepartmentId: string;
+    memberId: string;
+    status: DepartmentJoinRequestStatus;
+    notes: string | null;
+    reviewedBy: string | null;
+    reviewedAt: Date | null;
+    reviewNotes: string | null;
+    interviewScheduledAt: Date | null;
+    interviewFormat: 'in_person' | 'virtual' | null;
+    interviewLocation: string | null;
+    interviewerOneId: string | null;
+    interviewerTwoId: string | null;
+    interviewOutcome: 'pass' | 'fail' | 'pending' | null;
+    interviewNotes: string | null;
+    offeredAt: Date | null;
+    offerExpiresAt: Date | null;
+    offerMessage: string | null;
+    offerRespondedAt: Date | null;
+    offerResponse: 'accepted' | 'declined' | null;
+    probationDays: number | null;
+    probationStartDate: string | null;
+    probationEndDate: string | null;
+    probationOutcome: 'passed' | 'failed' | 'pending' | null;
+    probationNotes: string | null;
+}
+export interface DepartmentJoinRequestWithMember extends DepartmentJoinRequest {
+    memberFirstName: string;
+    memberLastName: string;
+    memberPhotoUrl?: string | null;
+    memberEmail?: string | null;
+    memberPhone?: string | null;
+    interviewerOneFirstName?: string | null;
+    interviewerOneLastName?: string | null;
+    interviewerTwoFirstName?: string | null;
+    interviewerTwoLastName?: string | null;
+}
+export interface MyDepartmentJoinRequest extends DepartmentJoinRequest {
+    branchId: string;
+    branchName: string;
+    departmentId: string;
+    departmentName: string;
+    iconKey: string | null;
+}
+export interface DepartmentFollowup extends BaseEntity {
+    branchDepartmentId: string;
+    memberId: string;
+    recordedById: string;
+    assignedToId: string | null;
+    contactedAt: Date;
+    contactMethod: ContactMethod;
+    contactStatus: ContactStatus;
+    durationMinutes: number | null;
+    notes: string | null;
+    nextFollowUpDate: string | null;
+}
+export interface DepartmentFollowupWithDetails extends DepartmentFollowup {
+    memberFirstName: string;
+    memberLastName: string;
+    recordedByFirstName: string;
+    recordedByLastName: string;
+    assignedToFirstName?: string | null;
+    assignedToLastName?: string | null;
+    daysSinceFollowup?: number;
+    isOverdue?: boolean;
+}
+export interface OverdueFollowupRow {
+    memberId: string;
+    firstName: string;
+    lastName: string;
+    photoUrl: string | null;
+    email: string | null;
+    lastContactedAt: string | null;
+    daysSinceFollowup: number | null;
+    isOverdue: boolean;
+}
+export interface DepartmentUniformOutfit extends BaseEntity {
+    branchDepartmentId: string;
+    name: string;
+    imageUrl: string;
+    genderTarget: UniformGenderTarget;
+    notes: string | null;
+    isActive: boolean;
+    uploadedById: string | null;
+}
+export interface DepartmentUniformSchedule extends BaseEntity {
+    branchDepartmentId: string;
+    outfitId: string;
+    serviceDate: string;
+    genderTarget: UniformGenderTarget;
+    notes: string | null;
+}
+export interface DepartmentUniformScheduleWithOutfit extends DepartmentUniformSchedule {
+    outfitName: string;
+    outfitImageUrl: string;
+    affectsCount: number;
+}
+export interface RotaTemplate extends BaseEntity {
+    branchDepartmentId: string;
+    name: string;
+    recurrence: RotaRecurrence;
+    weekday: number;
+    defaultStartTime: string | null;
+    notes: string | null;
+    isActive: boolean;
+}
+export interface RotaTemplateWithSummary extends RotaTemplate {
+    slotCount: number;
+    positionCount: number;
+    poolCount: number;
+    lastGeneratedAt: string | null;
+}
+export interface RotaTemplateSlot extends BaseEntity {
+    templateId: string;
+    roleName: string;
+    positionsRequired: number;
+    sortOrder: number | null;
+    notes: string | null;
+}
+export interface RotaPoolMember extends BaseEntity {
+    templateId: string;
+    memberId: string;
+    preferredRoleName: string | null;
+    lastScheduledAt: string | null;
+    isActive: boolean;
+    notes: string | null;
+}
+export interface RotaPoolMemberWithDetails extends RotaPoolMember {
+    memberFirstName: string;
+    memberLastName: string;
+    memberPhotoUrl?: string | null;
+}
+export interface RotaInstance extends BaseEntity {
+    templateId: string;
+    serviceDate: string;
+    status: RotaInstanceStatus;
+    publishedAt: Date | null;
+    notes: string | null;
+}
+export interface RotaInstanceAssignedMember {
+    memberId: string;
+    firstName: string;
+    lastName: string;
+    photoUrl: string | null;
+}
+export interface RotaInstanceWithSummary extends RotaInstance {
+    templateName: string | null;
+    templateStartTime: string | null;
+    totalSlots: number;
+    filledSlots: number;
+    openSlots: number;
+    assignedMembers: RotaInstanceAssignedMember[];
+}
+export interface RotaAssignment extends BaseEntity {
+    instanceId: string;
+    slotId: string;
+    memberId: string | null;
+    status: RotaAssignmentStatus;
+    notes: string | null;
+    respondedAt: Date | null;
+}
+export interface RotaAssignmentWithDetails extends RotaAssignment {
+    roleName: string;
+    sortOrder: number | null;
+    memberFirstName?: string | null;
+    memberLastName?: string | null;
+    memberPhotoUrl?: string | null;
+}
+export interface RotaSwapRequest extends BaseEntity {
+    assignmentId: string;
+    requesterId: string;
+    proposedMemberId: string | null;
+    reason: string | null;
+    status: RotaSwapRequestStatus;
+    reviewedBy: string | null;
+    reviewedAt: Date | null;
+    reviewNotes: string | null;
+}
+export interface RotaSwapRequestWithDetails extends RotaSwapRequest {
+    serviceDate: string;
+    roleName: string;
+    requesterFirstName: string;
+    requesterLastName: string;
+    proposedFirstName?: string | null;
+    proposedLastName?: string | null;
+}
+export interface AltarCallPayload {
+    todaysDate: string;
+    firstName: string;
+    lastName: string;
+    phone: string;
+}
+export interface BaptismPayload {
+    firstName: string;
+    lastName: string;
+    phone: string;
+}
+export type TestimonyCategory = 'Business' | 'Career/Job' | 'Deliverance' | 'Education' | 'Financial' | 'Health/Healing' | 'Marriage/Family' | 'Salvation' | 'Unusual Favour' | 'Other';
+export interface TestimonyPayload {
+    firstName: string;
+    lastName: string;
+    phone: string;
+    todaysDate: string;
+    dateOfTestimony: string;
+    category: TestimonyCategory;
+    details: string;
+    shareAnonymously: boolean;
+    happyToShareSunday: boolean;
+    acknowledged: boolean;
+}
+export interface BabyNamingPayload {
+    babyFullName: string;
+    dateOfBirth: string;
+    gender?: 'Male' | 'Female';
+    fathersName: string;
+    mothersName: string;
+    parentContactPhone: string;
+    parentContactEmail?: string;
+    preferredCeremonyDate?: string;
+    additionalNotes?: string;
+}
+export interface BabyDedicationPayload {
+    babyFullName: string;
+    dateOfBirth: string;
+    gender?: 'Male' | 'Female';
+    fathersName: string;
+    mothersName: string;
+    parentsAreMembers?: boolean;
+    parentContactPhone: string;
+    parentContactEmail?: string;
+    preferredDedicationDate?: string;
+    additionalNotes?: string;
+}
+export type FormSubmissionPayload = AltarCallPayload | BaptismPayload | TestimonyPayload | BabyNamingPayload | BabyDedicationPayload;
+export interface FormSubmission extends BaseEntity {
+    formType: FormType;
+    branchId: string;
+    /** Joined from branches.branchName on listSubmissions + getSubmission (Phase 4). */
+    branchName?: string;
+    submittedBy: string;
+    subjectMemberId: string | null;
+    payload: FormSubmissionPayload;
+    status: FormSubmissionStatus;
+    linkedEntityType: string | null;
+    linkedEntityId: string | null;
+    notes: string | null;
+    /** GDPR consent envelope persisted on every submission since 2026-06-v1 (Phase 2). */
+    consentGivenAt?: string | null;
+    consentBy?: string | null;
+    consentPolicyVersion?: string | null;
+}
+export interface MemberHealthRecord extends BaseEntity {
+    memberId: string;
+    branchId: string;
+    medicalConditions: string | null;
+    allergies: string | null;
+    medications: string | null;
+    dietaryNeeds: string | null;
+    additionalNotes: string | null;
+    photoMediaConsent: boolean | null;
+    medicalTreatmentConsent: boolean | null;
+    dataProcessingConsent: boolean | null;
+    consentRecordedBy: string | null;
+    consentDate: string | null;
+    isActive: boolean;
+}
+export interface Service extends BaseEntity {
+    branchId: string;
+    serviceDate: Date;
+    serviceType: ServiceType;
+    serviceTitle: string | null;
+    topic: string | null;
+    preacherId: string | null;
+    expectedAttendance: number | null;
+    createdBy: string;
+    isActive: boolean;
+}
+export interface ServiceAttendance {
+    serviceId: string;
+    memberId: string;
+    attendanceStatus: ServiceAttendanceStatus;
+    arrivalTime: Date | null;
+    isFirstTimeVisitor: boolean;
+    recordedBy: string;
+    recordedAt: Date;
+    updatedAt: Date;
+}
+export {};
+//# sourceMappingURL=entities.d.ts.map
