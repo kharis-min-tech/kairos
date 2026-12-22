@@ -126,17 +126,17 @@ Said plainly, because a document that implies otherwise is worse than useless:
 
 **"The npm audit gate is green" needs one qualification, because on its own the
 sentence is misleading.** The gate is green *against a baseline*, and that
-baseline — `.github/npm-audit-baseline.json`, regenerated 14 December 2026 —
-holds **125 accepted advisories, of which 6 are critical**. It exists so CI can
+baseline — `.github/npm-audit-baseline.json`, regenerated 22 December 2026 —
+holds **129 accepted advisories, of which 7 are critical**. It exists so CI can
 fire
 on a *new* advisory rather than on the standing backlog of a monorepo this size,
 which is the right design. But a register that records "Next.js: Unauthenticated
 Remote Code Execution, accepted" with no rationale beside it is a finding in its
 own right, and an auditor reading it should escalate.
 
-So here is the rationale, checked rather than assumed. **All six are
+So here is the rationale, checked rather than assumed. **All seven are
 unreachable in this deployment, and none of the reasoning depends on the
-advisory being wrong.** (Six advisories across five rows below: the two
+advisory being wrong.** (Seven advisories across six rows below: the two
 `tinypool` ones share a row and a rationale.)
 
 | Advisory | Package | Why it does not reach production here |
@@ -146,6 +146,39 @@ advisory being wrong.** (Six advisories across five rows below: the two
 | `GHSA-p293-qw3h-jr36` | `next` | **Windows-hosted servers only.** The API runs on Cloudflare Workers and the web app on Cloudflare Pages; there is no Windows host anywhere in the stack. |
 | `GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr` | `tinypool` | Reached only via `vitest` — the test runner. It is a dev dependency and appears in no deployed bundle. Exploiting it requires already being able to run the test suite, which means already having the repository. |
 | `GHSA-pqg4-j6r4-53mv` | `shell-quote` | Reached via `drizzle-kit → gel` (a local CLI) and `react-native → react-devtools-core` (dev only). Neither ships. |
+| `GHSA-p4f5-76q4-ffq7` | `vite` | **The dev server specifically**, which nothing here runs: the docs site is built static by `vitepress build` and the other copy belongs to `vitest`. No workspace script or config sets `--host`, `server.host` or `0.0.0.0`. Full rationale in "The December dev-toolchain batch" below. |
+
+### The December dev-toolchain batch — 22 December 2026
+
+Four advisories entered between 16 and 22 December against a lockfile nobody
+had touched, turning the gate red on a pull request that changed no dependency
+at all. The weekly schedule doing its job again.
+
+**All four are in dev tooling and none is in a deployed artefact.** Checked
+rather than assumed; the specific checks are in the rationale column.
+
+| Advisory | Package | Reached via | Why it does not reach production here |
+|---|---|---|---|
+| `GHSA-p4f5-76q4-ffq7` **critical** | `vite` | `vitepress@1.6.3` (`vite@5.4.21`) and `vitest@3.2.7` (`vite@7.3.6`) | The advisory is **the dev server specifically**: "network-exposed development server permits remote code execution", which needs `vite dev` listening on a network interface. Nothing here runs one. The docs site is built with `vitepress build` into static HTML and served by Pages, so no dev server exists in the deployment; `vitest` runs the test suite. Grepped every workspace `package.json` and the VitePress config for `--host`, `server.host` and `0.0.0.0`: **no match**, so even locally the dev server binds to loopback. |
+| `GHSA-wp8c-jm64-5g84` | `parse5` | `jsdom@25.0.1` (vitest) and `jsdom@20.0.3` (`jest-environment-jsdom`) | The test DOM. It parses fixtures the repository already contains, never member input, and ships in nothing. Exploiting it requires being able to run the test suite, which means already having the repository. |
+| `GHSA-rwwr-mcmf-whxp` | `plist` | `eas-cli@27.7.2 → @expo/config-plugins → simple-plist@1.3.1` | Build tooling, a devDependency of `apps/mobile`. It parses our own `Info.plist` during an EAS build. No attacker supplies its input, and it is absent from the app bundle. |
+| `GHSA-f27v-pv5m-c5g6` | `http-cache-semantics` | `@expo/ngrok@4.1.3 → got@11.8.6` | A devDependency reached only by `expo start --tunnel`, which is a local development convenience. It is in no build and no bundle. |
+
+**None of the four can be fixed by taking an upstream release.** `npm audit`
+reports `fixAvailable: false` for `vite`, because `vitepress@1.6.3` pins it.
+For `parse5` it proposes a semver-major `jsdom@31`, which is `vitest`'s
+dependency to choose, not ours. For `plist` it proposes "upgrading" `eas-cli`
+from 27.7.2 to **0.14.1**, which is a downgrade of 27 majors and plainly wrong.
+And `npm audit fix` as a whole resolves the tree by **downgrading `expo` from
+54 to 49**, which would break the mobile app outright. So the batch is recorded,
+not fixed.
+
+**What would actually clear them**, for whoever picks this up: a `vitepress`
+release carrying `vite ≥ 6.4.6`, and a `vitest` release carrying `vite ≥ 7.3.8`
+(which also pulls a newer `jsdom`). Both are upstream waits, not work here. The
+Expo pair clears whenever `eas-cli` refreshes its own transitive pins. Re-check
+this batch before the next release rather than letting it settle into the
+register.
 
 ### The tar batch, and why it is recorded rather than fixed — 14 December 2026
 

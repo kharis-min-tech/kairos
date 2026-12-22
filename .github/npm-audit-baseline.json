@@ -9,7 +9,7 @@
     "This array is regenerated, so write the rationale in that document, not here."
   ],
   "threshold": "high",
-  "generated": "2026-12-14",
+  "generated": "2026-12-22",
   "accepted": [
     {
       "id": "GHSA-2464-fhr4-w9xw",
@@ -468,6 +468,14 @@
       "title": "xmldom: Processing Instruction Target Injection Bypasses requireWellFormed"
     },
     {
+      "id": "GHSA-f27v-pv5m-c5g6",
+      "severity": "high",
+      "modules": [
+        "http-cache-semantics"
+      ],
+      "title": "http-cache-semantics: improperly matches Vary wildcard values"
+    },
+    {
       "id": "GHSA-f3mh-rxg3-f5g2",
       "severity": "moderate",
       "modules": [
@@ -684,6 +692,14 @@
       "title": "Next.js: Denial of Service in App Router using Server Actions"
     },
     {
+      "id": "GHSA-p4f5-76q4-ffq7",
+      "severity": "critical",
+      "modules": [
+        "vite"
+      ],
+      "title": "Vite: Network-exposed development server permits remote code execution"
+    },
+    {
       "id": "GHSA-p88m-4jfj-68fv",
       "severity": "moderate",
       "modules": [
@@ -844,6 +860,14 @@
       "title": "Vite: Files outside `server.fs.allow` could be served when project paths match system paths on non-Windows machine"
     },
     {
+      "id": "GHSA-rwwr-mcmf-whxp",
+      "severity": "high",
+      "modules": [
+        "plist"
+      ],
+      "title": "plist has uncontrolled recursion in its binary property-list parser"
+    },
+    {
       "id": "GHSA-rx4f-c7p8-82vq",
       "severity": "moderate",
       "modules": [
@@ -954,6 +978,14 @@
         "fast-uri"
       ],
       "title": "fast-uri vulnerable to host confusion via unchecked WHATWG host canonicalization"
+    },
+    {
+      "id": "GHSA-wp8c-jm64-5g84",
+      "severity": "high",
+      "modules": [
+        "parse5"
+      ],
+      "title": "parse5: denial of service through incorrect low-surrogate pairing"
     },
     {
       "id": "GHSA-wpwg-r92p-fjjh",
