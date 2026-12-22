@@ -13,8 +13,23 @@ import Link from 'next/link';
  * 2026-11-v2, so the string on the page did not identify the words they
  * agreed to, which is the one job that string has. All four documents now
  * display the version that is actually recorded.
+ *
+ * ── 2026-12-v4, 22/12/2026 ────────────────────────────────────────────────
+ *
+ * The three draft documents went final. Their "Draft for review" banners came
+ * off, and the terms took three fixes from the reviewer: the liability cap no
+ * longer references money paid (it swept in t-shirts and event tickets bought
+ * through the church, which have nothing to do with the software), "we will
+ * bump their version" became language a member can read, and the line about
+ * closing your account now points at your branch pastor first.
+ *
+ * The confidentiality undertaking's §1 was rewritten from a list of five roles
+ * into a test anyone can apply to themselves, because the list missed Gift Aid
+ * Admins, safeguarding leads, membership admins, new believers mentors and
+ * Main Pastors. `hasPrivilegedRole` was widened to match; see the comment
+ * there, which is where the detail lives.
  */
-export const AUP_VERSION = '2026-12-v3';
+export const AUP_VERSION = '2026-12-v4';
 export const AUP_EFFECTIVE_DATE = '28 July 2026';
 
 /**
@@ -324,17 +339,6 @@ export function AcceptableUseBody() {
           </a>
         </p>
       </Section>
-
-      <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-amber-900 dark:text-[#f8b537]">
-        <p className="font-semibold">Draft for review</p>
-        <p className="mt-1">
-          This document is an initial draft, adapted from the existing Kharis
-          Ministries Acceptable Use of Assets Policy so that it fits the way
-          iKharis is used day to day. It has not yet been reviewed by Kharis
-          Church leadership. Please treat it as a starting point rather than a
-          settled policy.
-        </p>
-      </div>
     </article>
   );
 }

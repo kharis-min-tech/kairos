@@ -303,6 +303,21 @@ for an organisation of this size:
   (`apps/api/src/middleware/consent-gate.ts`). Privileged roles must accept a
   Confidentiality and Data Handling Undertaking — effectively an Article 29
   control, and implemented.
+
+  > **Corrected 22/12/2026.** This control was narrower than the sentence above
+  > claimed. `hasPrivilegedRole` recognised two granted roles, BranchAdmin and
+  > BranchDataAdmin, plus fellowship and branch-department leadership, and the
+  > undertaking's own §1 named the same four. Six granted roles that read other
+  > people's personal data were therefore never asked to accept it: Gift Aid
+  > Admin, Safeguarding Head, Safeguarding Lead, Membership Admin, Membership
+  > Champion and the two New Believers roles. So did Main Pastor, which is a
+  > `branch_leadership` appointment resolved into a BranchPastor grant carrying
+  > `safeguarding:read/write` and implying no BranchAdmin grant.
+  >
+  > The check now asks the capability map instead of a list, so any grant whose
+  > role reveals another member's data triggers the undertaking, and a new
+  > capability does not compile until it has been classified. Found by a
+  > reviewer reading the undertaking itself and asking what covered pastors.
 - **Guardianship as a proper join table** (`member_guardians`, migration
   `0056`), with the previous single self-FK column **dropped** rather than kept,
   so "unguarded" means no live link and cannot disagree with itself.

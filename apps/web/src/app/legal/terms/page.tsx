@@ -19,8 +19,23 @@ export const metadata: Metadata = {
  * 2026-11-v2, so the string on the page did not identify the words they
  * agreed to, which is the one job that string has. All four documents now
  * display the version that is actually recorded.
+ *
+ * ── 2026-12-v4, 22/12/2026 ────────────────────────────────────────────────
+ *
+ * The three draft documents went final. Their "Draft for review" banners came
+ * off, and the terms took three fixes from the reviewer: the liability cap no
+ * longer references money paid (it swept in t-shirts and event tickets bought
+ * through the church, which have nothing to do with the software), "we will
+ * bump their version" became language a member can read, and the line about
+ * closing your account now points at your branch pastor first.
+ *
+ * The confidentiality undertaking's §1 was rewritten from a list of five roles
+ * into a test anyone can apply to themselves, because the list missed Gift Aid
+ * Admins, safeguarding leads, membership admins, new believers mentors and
+ * Main Pastors. `hasPrivilegedRole` was widened to match; see the comment
+ * there, which is where the detail lives.
  */
-const TERMS_VERSION = '2026-12-v3';
+const TERMS_VERSION = '2026-12-v4';
 const TERMS_EFFECTIVE_DATE = '23 July 2026';
 
 export default function TermsPage() {
@@ -208,28 +223,34 @@ export default function TermsPage() {
 
       <Section title="9. Warranties and liability">
         <p>
-          iKharis is provided &ldquo;as is&rdquo; and &ldquo;as
-          available&rdquo;. To the fullest extent allowed by law, Kharis
-          Church excludes all implied warranties. Nothing in these terms
-          limits our liability for death or personal injury caused by
-          negligence, for fraud, or for any liability that cannot be
-          excluded under English law.
+          iKharis is provided to you free of charge, &ldquo;as is&rdquo; and
+          &ldquo;as available&rdquo;. To the fullest extent allowed by law,
+          Kharis Church excludes all implied warranties.
         </p>
         <p>
-          Subject to that, our total liability arising out of your use of
-          iKharis is limited to any amounts you have paid us in connection
-          with iKharis in the twelve months before the claim arose (which
-          for most members will be zero).
+          Nothing in these terms limits our liability for death or personal
+          injury caused by negligence, for fraud, or for any liability that
+          cannot be excluded or limited under English law. That includes your
+          right to compensation under data protection law if we mishandle your
+          personal information.
+        </p>
+        <p>
+          Payments you make to the church, such as for event tickets,
+          conference fees or merchandise, are separate from these terms and are
+          not affected by this section.
         </p>
       </Section>
 
       <Section title="10. Changes to these terms">
         <p>
-          When we make a material change to these terms we will bump their
-          version and ask you to review and accept them the next time you
-          sign in. Minor typo-level changes may be made without prompting.
-          If you do not accept a material change, you can close your
-          account.
+          When we make a significant change to these terms, we will ask you to
+          read and accept the new version the next time you sign in. Small
+          corrections, such as fixing a typo, will not need your acceptance
+          again.
+        </p>
+        <p>
+          If you would rather not accept a change, you can talk to your branch
+          pastor, or you can close your account at any time.
         </p>
       </Section>
 
@@ -244,15 +265,6 @@ export default function TermsPage() {
           </a>
         </p>
       </Section>
-
-      <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-amber-900 dark:text-[#f8b537]">
-        <p className="font-semibold">Draft for review</p>
-        <p className="mt-1">
-          This document is an initial draft. It has not yet been reviewed by
-          Kharis Church leadership or a legal professional. Please treat it
-          as a starting point rather than a settled policy.
-        </p>
-      </div>
     </article>
   );
 }

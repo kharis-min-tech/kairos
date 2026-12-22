@@ -322,7 +322,7 @@ Two further points the audit team will ask about:
 | | |
 |---|---|
 | **Tables** | `consent_records` (`consent-records.ts:16`) — one immutable row per (member × type × version × grant) |
-| **Data** | `consent_type`, `version`, `granted`, `granted_at`. Five types: `terms`, `privacy`, `marketing`, `acceptable_use`, `admin_confidentiality` (`packages/types/src/consent.ts:25`). Versions come from `CONSENT_VERSION_*` env vars, defaulting to `2026-07-v1`. |
+| **Data** | `consent_type`, `version`, `granted`, `granted_at`. Five types: `terms`, `privacy`, `marketing`, `acceptable_use`, `admin_confidentiality` (`packages/types/src/consent.ts:25`). Versions come from `CONSENT_VERSION_*` env vars, defaulting to `2026-12-v4` for all four documents and `1.0` for `marketing`. |
 | **Period** | **No longer published.** The draft said lifetime of the account plus 6 years. Undecided internally. |
 | **Basis** | Legitimate interests — they are the evidence that other processing was lawful |
 | **Enforced** | **The "lifetime" half holds; the "plus 6 years" half has no end.** Nothing writes `is_active=false` and nothing deletes. `deleteMyAccount` keeps them deliberately (`me/service.ts:238-240`), which is right — erasing the proof of consent along with the data would be self-defeating. The `member_id` cascade would remove them if a member were ever hard-deleted, and none ever is. |

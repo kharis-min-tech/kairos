@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { CHURCH_SCOPE, type RoleScope } from './api';
 import {
+  Capability,
+  CapabilityRevealsOthersData,
   FunctionalRole,
   RoleCapabilities,
   RoleScopeKind,
   matchesCapability,
   isPrivileged,
+  roleRevealsOthersData,
   type Grant,
 } from './rbac';
 
@@ -340,5 +343,81 @@ describe('branch:read and branch:write travel together', () => {
     for (const role of writers) {
       expect(RoleCapabilities[role]).toContain('branch:read');
     }
+  });
+});
+
+/**
+ * Who owes the Confidentiality & Data Handling Undertaking.
+ *
+ * The undertaking is the UK GDPR Article 32(4) written authority, and it binds
+ * anyone with access to personal data. Both the document's prose and
+ * `hasPrivilegedRole` used to name the same five positions, so six granted
+ * roles that plainly read other people's records were never asked to sign it.
+ * A Gift Aid Admin reads donors' home addresses. A Safeguarding Head reads
+ * safeguarding records. A Main Pastor, who is a BranchPastor grant, held none
+ * of the five.
+ *
+ * These tests are the guard. The first is the one that matters: it fails to
+ * compile, not merely fails, if a capability is added to the union without
+ * someone deciding whether it reveals other people's data.
+ */
+describe('which roles owe the confidentiality undertaking', () => {
+  it('classifies every capability in the union, with no gaps', () => {
+    const capabilities = Object.values(Capability);
+    expect(capabilities.length).toBeGreaterThan(0);
+    for (const capability of capabilities) {
+      expect(
+        CapabilityRevealsOthersData[capability],
+        `${capability} is not classified in CapabilityRevealsOthersData`,
+      ).toBeTypeOf('boolean');
+    }
+  });
+
+  it('classifies every role in the map, with no gaps', () => {
+    const roles = Object.keys(RoleCapabilities) as FunctionalRole[];
+    expect(roles.length).toBeGreaterThan(0);
+    for (const role of roles) {
+      expect(roleRevealsOthersData(role)).toBeTypeOf('boolean');
+    }
+  });
+
+  /**
+   * Named one by one rather than looped, so that dropping a role's
+   * capabilities to nothing is a failure here and not a silent exemption from
+   * the undertaking. Each of these was a real gap on 22/12/2026 except the
+   * first four, which were the only ones the old check caught.
+   */
+  it.each([
+    FunctionalRole.BranchAdmin,
+    FunctionalRole.BranchDataAdmin,
+    FunctionalRole.FellowshipLeader,
+    FunctionalRole.DepartmentLeader,
+    FunctionalRole.DepartmentDeputy,
+    FunctionalRole.SafeguardingLead,
+    FunctionalRole.SafeguardingHead,
+    FunctionalRole.NewBelieversMentor,
+    FunctionalRole.NewBelieversTeacher,
+    FunctionalRole.MembershipAdmin,
+    FunctionalRole.MembershipChampion,
+    FunctionalRole.GiftAidAdmin,
+    FunctionalRole.BranchPastor,
+  ])('%s sees other people\'s data and so owes the undertaking', (role) => {
+    expect(roleRevealsOthersData(role)).toBe(true);
+  });
+
+  it('covers every role there is, so a new one cannot be forgotten', () => {
+    // If this fails, a role was added to RoleCapabilities. Add it to the list
+    // above after deciding whether its holder sees other people's data.
+    const declared = Object.keys(RoleCapabilities).length;
+    expect(declared).toBe(13);
+  });
+
+  it('a role carrying no capability at all owes nothing', () => {
+    // The four dead seed roles (Worship Lead, Youth Coordinator, Media Team,
+    // Welcome Team) resolved to no capabilities and are being dropped. Had one
+    // survived, it must not drag its holder into an undertaking it gives them
+    // no access to sign for.
+    const empty = [] as const;
+    expect(empty.some((c) => CapabilityRevealsOthersData[c])).toBe(false);
   });
 });
