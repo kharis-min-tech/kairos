@@ -57,17 +57,20 @@ export function ConfidentialityBody() {
         <p>
           This undertaking is a written agreement between{' '}
           <strong>Kharis Ministries / Kharis Church</strong> (&ldquo;the
-          church&rdquo;) and any person who is granted a leadership or
-          administrative role inside iKharis, the church&rsquo;s internal
-          platform. It exists because those roles give you access to personal
-          information about other members that ordinary members do not see, and
-          the law requires the church to make clear, in writing, the
-          responsibilities that come with that access.
+          church&rdquo;) and any person whose position lets them see personal
+          information about other members that an ordinary member does not see.
+          Most of those positions are roles inside iKharis, the church&rsquo;s
+          internal platform, and section 1 lists them. It exists because that
+          access carries responsibilities, and the law requires the church to
+          set them out in writing.
         </p>
         <p>
           You are asked to accept this undertaking the first time you sign in
           after being granted a covered role, and again whenever this document
-          is materially updated. Your role will not activate until you accept.
+          is significantly updated. <strong>Until you accept it, you will not
+          be able to use iKharis at all</strong>, beyond downloading your own
+          data or closing your account. That is deliberate: the access and the
+          responsibility arrive together, and neither waits for the other.
         </p>
       </section>
 

@@ -368,8 +368,8 @@ export function AcceptableUseBody() {
             is the agreement that governs your use of iKharis; and
           </li>
           <li>
-            if you hold or are granted an administrative or leadership role,
-            our{' '}
+            if your role lets you see personal information about other
+            people that an ordinary member cannot see, our{' '}
             <Link
               href="/legal/confidentiality"
               className="font-medium text-[#5D3FD3] hover:underline"
