@@ -392,8 +392,10 @@ export async function listRoles(db: Database) {
 /**
  * The scope shape a DB role name takes.
  *
- * Unmapped names are operational roles (Worship Lead, Media Team) that carry
- * no authority at all. They have always been filed as branch rows and stay
+ * An unmapped name carries no authority at all — `resolveGrants` skips it. The
+ * four roles that were in this position were dropped on 24/12/2026, so nothing
+ * in the catalogue is unmapped today. Such rows have always been filed as
+ * branch rows and stay
  * that way: a branch is the only sensible place to file "ushers at London".
  */
 export function scopeKindForRoleName(roleName: string): RoleScope['kind'] {
@@ -1021,9 +1023,9 @@ export async function assignRole(
   // grantee would still be locked out, with no error anywhere to explain it.
   //
   // Derive it from the catalog instead, so a future church-scoped role works
-  // here the day it is added. Unmapped role names (operational roles like
-  // "Worship Lead", which carry no authority) keep the branch shape they have
-  // always had.
+  // here the day it is added. An unmapped role name — one that confers nothing,
+  // of which the catalogue now holds none — keeps the branch shape such rows
+  // have always had.
   const scopeKind = scopeKindForRoleName(role.roleName);
   if (scopeKind === 'fellowship' || scopeKind === 'department') {
     // Those grants are written through by the fellowship/department services

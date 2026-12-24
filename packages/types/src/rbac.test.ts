@@ -414,7 +414,9 @@ describe('which roles owe the confidentiality undertaking', () => {
 
   it('a role carrying no capability at all owes nothing', () => {
     // The four dead seed roles (Worship Lead, Youth Coordinator, Media Team,
-    // Welcome Team) resolved to no capabilities and are being dropped. Had one
+    // Welcome Team) resolved to no capabilities and were dropped on
+    // 24/12/2026 — migration 0076 and catalogue-invariants.test.ts now keep the
+    // catalogue and this map in step. Had one
     // survived, it must not drag its holder into an undertaking it gives them
     // no access to sign for.
     const empty = [] as const;

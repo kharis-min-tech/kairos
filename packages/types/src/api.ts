@@ -2,6 +2,7 @@
 
 import type { Grant } from './rbac';
 import type {
+  BranchType,
   SystemRole,
   FormType,
   FormSubmissionStatus,
@@ -302,7 +303,7 @@ export interface ApiError {
 export interface CreateBranchRequest {
   branchName: string;
   regionId: string;
-  branchType?: 'Main' | 'Satellite' | 'Cell' | 'Campus' | 'Online';
+  branchType?: BranchType;
   address?: string;
   city?: string;
   postalCode?: string;

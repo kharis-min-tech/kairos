@@ -17,7 +17,7 @@ import { useAuthStore } from '@/lib/auth-store';
 import { useConfirm } from '@/components/confirm-dialog';
 import { formatShortDate } from '@kairos/core';
 import { AddressAutofillGroup, Button, Input, Label, Card, CardContent, CardHeader, CardTitle, CardDescription, CustomSelect } from '@kairos/ui';
-import { BranchType } from '@kairos/types';
+import { BranchType, BranchTypeLabel, branchTypeLabel } from '@kairos/types';
 import { MemberAvatar } from '@/components/member-avatar';
 
 const schema = z.object({
@@ -149,7 +149,7 @@ export default function BranchDetailPage() {
       <div className="flex items-start justify-between gap-3 pb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{branch.branchName}</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground capitalize">{branch.branchType} branch</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{branchTypeLabel(branch.branchType)} branch</p>
         </div>
         {canSeeRolesLink && (
           <Link href={`/admin/branches/${id}/roles`}>
@@ -191,7 +191,7 @@ export default function BranchDetailPage() {
                 value={watch('branchType') ?? ''}
                 onValueChange={(v) => setValue('branchType', v as FormValues['branchType'], { shouldDirty: true })}
                 placeholder="Select type"
-                options={Object.values(BranchType).map((t) => ({ value: t, label: t }))}
+                options={Object.values(BranchType).map((t) => ({ value: t, label: BranchTypeLabel[t] }))}
               />
             </div>
 

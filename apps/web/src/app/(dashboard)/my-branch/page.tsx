@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { branchTypeLabel } from '@kairos/types';
 import { useBranch, useBranchLeadership } from '@/hooks/use-branches';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useMembers } from '@/hooks/use-members';
@@ -60,7 +61,7 @@ export default function MyBranchPage() {
         <div>
           <p className="text-xs font-medium text-muted-foreground">My Branch</p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight">{branch.branchName}</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground capitalize">{branch.branchType}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{branchTypeLabel(branch.branchType)}</p>
         </div>
         {isAdminOrPastor && (
           <Link href={`/admin/branches/${branchId}`}>

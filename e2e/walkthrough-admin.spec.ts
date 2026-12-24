@@ -160,34 +160,32 @@ test.describe('Role Assignment', () => {
       adminToken,
     );
 
-    // Get the Worship Lead role ID (she doesn't have it)
-    const { body: allMembers } = await authGet(request, '/api/members?search=Sarah', adminToken);
-    const sarah = allMembers.data.data[0];
-    const { body: sarahRoles } = await authGet(
-      request,
-      `/api/members/${sarah.id}/roles`,
-      adminToken,
-    );
-    // Sarah has Worship Lead *and media team potentially*
-    // We'll look for a role Emma doesn't have. Use Youth Coordinator.
-    // Get all roles via a member who has it (David Appiah has Youth Coordinator)
-    const { body: accraMembers } = await authGet(request, '/api/members?search=David', adminToken);
-    const david = accraMembers.data.data[0];
-    const { body: davidRoles } = await authGet(
-      request,
-      `/api/members/${david.id}/roles`,
-      adminToken,
-    );
-    const youthCoordRole = davidRoles.data.find(
-      (r: { roleName: string }) => r.roleName === 'Youth Coordinator',
-    );
+    // Pick a branch-scoped role Emma does not already hold.
+    //
+    // This used to reach for 'Youth Coordinator' via whatever grants David
+    // Appiah happened to carry. That role was one of four dropped on
+    // 24/12/2026 for conferring nothing, so the lookup returned undefined and
+    // the test failed on a property access rather than on the assignment. It
+    // now reads the role catalogue directly, which is what it wanted all along.
+    const { body: catalogue } = await authGet(request, '/api/members/roles', adminToken);
 
-    // Assign Youth Coordinator to Emma in London
+    // Branch-scoped roles only, read off the catalogue's own scopeKind rather
+    // than a list kept here: a fellowship or department role needs that
+    // entity's id as its scope, and a church-scoped role takes no branch.
+    const held = new Set(
+      (existingRoles.data as { roleName: string }[]).map((r) => r.roleName),
+    );
+    const candidate = (
+      catalogue.data as { id: string; roleName: string; scopeKind: string }[]
+    ).find((r) => r.scopeKind === 'branch' && !held.has(r.roleName));
+    expect(candidate, `no unheld branch-scoped role for Emma; held: ${[...held].join(', ')}`)
+      .toBeDefined();
+
     const { status, body } = await authPost(
       request,
       `/api/members/${emma.id}/roles`,
       adminToken,
-      { roleId: youthCoordRole.roleId, branchId: londonId },
+      { roleId: candidate!.id, branchId: londonId },
     );
     expect(status).toBe(201);
     expect(body.success).toBe(true);

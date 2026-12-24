@@ -23,6 +23,7 @@ import {
   type ThemeColors,
   useColors,
 } from '@kairos/ui-native';
+import { branchTypeLabel } from '@kairos/types';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
 import { useListFilters } from '@/lib/list-filters';
@@ -159,7 +160,7 @@ export default function BranchesDirectory() {
                 <View style={styles.rowMetaLine}>
                   <MapPin color={c.inkFaded} size={12} strokeWidth={1.5} />
                   <Text style={styles.rowMeta} numberOfLines={1}>
-                    {[b.branchType, b.regionName, b.city].filter(Boolean).join(' · ') || '—'}
+                    {[branchTypeLabel(b.branchType, true), b.regionName, b.city].filter(Boolean).join(' · ') || '—'}
                   </Text>
                 </View>
               </View>

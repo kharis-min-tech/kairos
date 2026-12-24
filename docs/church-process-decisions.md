@@ -112,6 +112,33 @@ More than that is for people with a reason: the branch's leadership and
 safeguarding readers, a guardian looking at their own child, and a group leader
 looking at somebody in the group they lead.
 
+### Branch names carry no "Kharis", and KP2 branches keep their prefix
+
+> Decided 22/12/2026
+
+A branch is named "Bristol" or "Reading", not "Kharis Bristol". Kharis is the
+church; it is not part of each branch's name. The six Kharis Phase 2 branches do
+keep the prefix: "KP2 Romford", "KP2 Birmingham".
+
+**Why:** the prefix is what tells them apart. Birmingham and London each exist
+twice, once as a Kharis Church branch and once as a KP2 branch, so dropping
+"KP2" would leave two rows with the same name in the same region.
+
+### There are two kinds of branch, not five
+
+> Decided 22/12/2026
+
+A branch is either a **Kharis Church** branch or a **Kharis Phase 2** branch.
+The system used to offer five kinds, including "Cell", "Campus" and "Online",
+and none of those described anything the church has.
+
+The kind a branch is changes nothing about who can see or do what. It is a
+label on the branch's page, shown as "Church" or "KP2" on the badge, and that is
+all it has ever been.
+
+**Why:** a dropdown offering a choice the church does not make is a question
+nobody can answer correctly.
+
 ## 2. Reports and figures
 
 ### No branch role, no branch figures
@@ -148,6 +175,59 @@ question was whether that was an oversight. It was not, and nothing changes.
 
 **Why:** leading one group is not a reason to be shown the others. Anyone who
 needs the whole branch's view has a branch grant, which already gives it.
+
+### Every branch is offered all 38 departments, and runs only what it opens
+
+> Decided 22/12/2026
+
+There is one church-wide list of 38 departments, and a branch runs whichever of
+them somebody opens there. Reading can run twelve and Accra thirty, and neither
+is missing anything: the list is what a branch *may* open, not what it must.
+
+The list is deliberately generous for one reason: a branch pastor should not
+have to ask for a department to be created before they can start one.
+
+**Why:** branches are different sizes and do different things. A single fixed
+set would either be too long for the small branches or too short for the large.
+
+### Opening the Admin department in a branch hands out real authority
+
+> Decided 22/12/2026
+
+The lead and deputy of a branch's **Admin** department can edit that branch's
+data, take the service-day register and capture first-timers, with no role grant
+of any kind. Its members can take the register too.
+
+This is the one department where membership carries authority. Every other
+department confers nothing; authority comes from a role grant. Stated here
+because it makes Admin the one department a branch pastor should not open
+casually, and the one whose lead is a decision rather than an appointment.
+
+### The follow-up department is called "Follow-Up Team"
+
+> Decided 22/12/2026
+
+Not "Follow Up". The longer name is the one the system already uses to work out
+who may assign follow-ups on a branch's queue, and the two are different names
+as far as the system is concerned.
+
+**Why:** had both existed, whoever led "Follow Up" would have been told that
+only the Follow-Up Team lead or the branch Main Pastor can assign follow-ups,
+with nothing on the screen explaining the difference.
+
+### Four roles that conferred nothing were removed
+
+> Decided 22/12/2026
+
+**Worship Lead, Youth Coordinator, Media Team and Welcome Team** are gone. They
+could be granted, and granting one changed nothing at all: no extra sight, no
+extra ability. That is worse than not offering them, because granting a role
+reads as giving somebody authority.
+
+The work each of them named is already covered by being lead or deputy of a
+K-Music, Media or Host Team department, which does carry real ability.
+
+**Why:** a role that does nothing is a promise the system does not keep.
 
 ## 4. Outreach
 

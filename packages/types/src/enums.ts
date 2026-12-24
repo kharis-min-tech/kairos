@@ -1,14 +1,43 @@
 // ── Enums ──────────────────────────────────────────────────
 // Mirrors database CHECK constraints as TypeScript const enums
 
+// Two values, not five. 'Cell', 'Campus' and 'Online' never described a real
+// branch, and 'Satellite' was the seed's name for a Kharis Phase 2 branch —
+// migration 0078 narrows the CHECK and remaps it.
+//
+// The stored value is deliberately not the displayed one. 'Phase2' survives a
+// rebrand that "Kharis Phase 2" would not, and 'KP2' is already in the branch
+// name ("KP2 Romford"), so the type must not repeat it. Display through the
+// two label maps below; never render the stored value.
 export const BranchType = {
   Main: 'Main',
-  Satellite: 'Satellite',
-  Cell: 'Cell',
-  Campus: 'Campus',
-  Online: 'Online',
+  Phase2: 'Phase2',
 } as const;
 export type BranchType = (typeof BranchType)[keyof typeof BranchType];
+
+/** Full display name: branch detail, admin lists, type pickers. */
+export const BranchTypeLabel: Record<BranchType, string> = {
+  [BranchType.Main]: 'Kharis Church',
+  [BranchType.Phase2]: 'Kharis Phase 2',
+};
+
+/** Short display name, for badges and dense list rows. */
+export const BranchTypeShortLabel: Record<BranchType, string> = {
+  [BranchType.Main]: 'Church',
+  [BranchType.Phase2]: 'KP2',
+};
+
+/**
+ * Display helper for a value read back from the database. branchType is typed
+ * as a plain string in several API response shapes, and a row written before
+ * 0078 could in principle still hold an old value, so fall back to the raw
+ * string rather than rendering "undefined".
+ */
+export function branchTypeLabel(value: string | null | undefined, short = false): string {
+  if (!value) return '';
+  const map = short ? BranchTypeShortLabel : BranchTypeLabel;
+  return map[value as BranchType] ?? value;
+}
 
 export const Gender = {
   Male: 'Male',
