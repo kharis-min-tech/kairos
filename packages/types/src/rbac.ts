@@ -94,6 +94,54 @@ export const Capability = {
 } as const;
 export type Capability = (typeof Capability)[keyof typeof Capability];
 
+/**
+ * Whether a capability lets its holder see personal information about OTHER
+ * people, as opposed to their own record.
+ *
+ * This exists to answer one question: who owes the Confidentiality & Data
+ * Handling Undertaking? That is the UK GDPR Article 32(4) written authority,
+ * and it binds anyone acting under the controller who has access to personal
+ * data. The undertaking used to name five roles in prose and `hasPrivilegedRole`
+ * used to check for the same five, so six granted roles that plainly see other
+ * people's data were never asked to sign it — a Gift Aid Admin reading donors'
+ * home addresses, a Safeguarding Head reading safeguarding records, and a Main
+ * Pastor, who is a BranchPastor grant and held none of the five.
+ *
+ * Writing it as a `Record<Capability, boolean>` rather than a list is the whole
+ * point. Adding a capability to the union without classifying it here does not
+ * compile, so the next capability cannot repeat that quietly. Every value is
+ * `true` today; the type is what keeps that honest rather than lucky.
+ */
+export const CapabilityRevealsOthersData: Record<Capability, boolean> = {
+  'branch:read': true,
+  'branch:write': true,
+  'branch:rbac': true,
+  'fellowship:read': true,
+  'fellowship:write': true,
+  'department:read': true,
+  'department:write': true,
+  'safeguarding:read': true,
+  'safeguarding:write': true,
+  'welfare:read': true,
+  'signup:approve': true,
+  'newbelievers:mentor': true,
+  'newbelievers:teach': true,
+  'membership:admin': true,
+  'membership:branch:read': true,
+  'giftaid:admin': true,
+};
+
+/**
+ * Whether holding this role means you see other people's personal data, and so
+ * must accept the confidentiality undertaking before the role is usable.
+ *
+ * Derived from the capability map rather than restated, so a thirteenth role
+ * is covered the moment its capabilities are declared.
+ */
+export function roleRevealsOthersData(role: FunctionalRole): boolean {
+  return RoleCapabilities[role].some((c) => CapabilityRevealsOthersData[c]);
+}
+
 export const RoleCapabilities: Record<FunctionalRole, readonly Capability[]> = {
   // Branch System Admin (DB role: "Branch System Admin") — the RBAC gatekeeper
   // for a branch. Can grant/revoke roles AND edit branch data, but does NOT

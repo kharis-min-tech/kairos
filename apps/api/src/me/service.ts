@@ -42,7 +42,7 @@ import {
 import { randomTokenHex, logger } from '@kairos/utils';
 import { authHasCapability } from '../lib/grants';
 import { isLiveAssignment } from '../lib/followup-tier';
-import { FunctionalRole, type Grant } from '@kairos/types';
+import { FunctionalRole, roleRevealsOthersData, type Grant } from '@kairos/types';
 
 /**
  * The branches this caller holds a given functional role over, from their
@@ -213,12 +213,40 @@ export async function getMyLeadership(
  * decide whether the confidentiality-undertaking gate applies. Returns true
  * when the caller:
  *   - is a system admin (`systemRole = 'admin'`), OR
- *   - holds a BranchAdmin or BranchDataAdmin grant on any branch, OR
+ *   - holds ANY grant whose role reveals other people's data, OR
  *   - is the active leader / co-leader of any fellowship, OR
  *   - is the active lead / deputy of any branch_department.
  *
- * The fellowship / department checks hit the DB because that leadership is
- * not currently encoded in the JWT. Kept cheap by selecting only the id.
+ * ## Why this is not a list of roles any more
+ *
+ * It used to name two: BranchAdmin and BranchDataAdmin. That, plus the two DB
+ * checks below, made four — and the undertaking's own prose named the same
+ * four. Six granted roles that plainly see other people's personal data were
+ * therefore never asked to sign the Article 32(4) undertaking at all:
+ *
+ *   - **Gift Aid Admin**, who reads donors' names, home addresses and
+ *     financial declarations across the whole church.
+ *   - **Safeguarding Head** and **Safeguarding Lead**, who read safeguarding
+ *     records, the most sensitive thing here.
+ *   - **Membership Admin** and **Membership Champion**.
+ *   - **New Believers Mentor** and **Teacher**.
+ *
+ * And **Main Pastor**, which is the sharpest case: it is not a role row but a
+ * `branch_leadership` appointment resolved into a BranchPastor grant, carrying
+ * `safeguarding:read/write`. It implies no BranchAdmin grant, so a Main Pastor
+ * holding nothing else read their branch's safeguarding records and was never
+ * once asked to sign.
+ *
+ * So the question is asked of the capability map instead of a list. Every
+ * capability in the union is classified in `CapabilityRevealsOthersData`, and
+ * a new one does not compile until it is classified, which is what stops a
+ * thirteenth role repeating this quietly.
+ *
+ * The fellowship / department checks still hit the DB, and are not redundant
+ * with the grant check: that leadership is recorded structurally on
+ * `fellowships.leader_id` and `branch_departments.lead_member_id`, so somebody
+ * can hold it without a matching `member_roles` row. Kept cheap by selecting
+ * only the id.
  */
 export async function hasPrivilegedRole(
   db: Database,
@@ -229,8 +257,7 @@ export async function hasPrivilegedRole(
   // one decides who owes the confidentiality undertaking, so a stale answer
   // meant a freshly-promoted branch admin was not asked to sign it until
   // their token refreshed.
-  if (branchIdsForRole(auth, FunctionalRole.BranchAdmin).length > 0) return true;
-  if (branchIdsForRole(auth, FunctionalRole.BranchDataAdmin).length > 0) return true;
+  if (auth.grants?.some((g) => roleRevealsOthersData(g.role))) return true;
 
   const memberId = auth.memberId;
   const [fellowshipRows, departmentRows] = await Promise.all([

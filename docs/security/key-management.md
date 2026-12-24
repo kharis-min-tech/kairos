@@ -198,12 +198,19 @@ at first sign-in.
 
 ### Governance config that is not documented anywhere
 
-Five `CONSENT_VERSION_*` env vars (`apps/api/src/consent/service.ts:19-24`)
-control which version of the terms, privacy notice, AUP and confidentiality
-undertaking members are prompted to re-accept. **Nothing sets them**, so the
-in-code defaults (`2026-07-v1`) apply. These are not secrets, but bumping one
-re-prompts every member in the system, which makes them a change-controlled
-value rather than a configuration detail.
+Five `CONSENT_VERSION_*` env vars (`apps/api/src/consent/service.ts`, in
+`getCurrentConsentVersions`) control which version of the terms, privacy notice,
+AUP and confidentiality undertaking members are prompted to re-accept. **Nothing
+sets them**, so the in-code defaults apply: `2026-12-v4` for all four documents,
+and `1.0` for marketing, which has no page and no text of its own.
+
+These are not secrets, but bumping one re-prompts every member in the system,
+which makes them a change-controlled value rather than a configuration detail.
+The cost is not theoretical: `middleware/consent-gate.ts` returns 403 on every
+`/api/*` route for a member whose accepted version has been passed, with only
+account deletion and data export exempt. So a bumped version locks every member
+out of the app until each of them individually re-accepts. Change these before a
+cohort is onboarded, never after.
 
 ---
 

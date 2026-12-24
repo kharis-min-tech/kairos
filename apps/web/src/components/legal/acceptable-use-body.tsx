@@ -13,8 +13,23 @@ import Link from 'next/link';
  * 2026-11-v2, so the string on the page did not identify the words they
  * agreed to, which is the one job that string has. All four documents now
  * display the version that is actually recorded.
+ *
+ * ── 2026-12-v4, 22/12/2026 ────────────────────────────────────────────────
+ *
+ * The three draft documents went final. Their "Draft for review" banners came
+ * off, and the terms took three fixes from the reviewer: the liability cap no
+ * longer references money paid (it swept in t-shirts and event tickets bought
+ * through the church, which have nothing to do with the software), "we will
+ * bump their version" became language a member can read, and the line about
+ * closing your account now points at your branch pastor first.
+ *
+ * The confidentiality undertaking's §1 was rewritten from a list of five roles
+ * into a test anyone can apply to themselves, because the list missed Gift Aid
+ * Admins, safeguarding leads, membership admins, new believers mentors and
+ * Main Pastors. `hasPrivilegedRole` was widened to match; see the comment
+ * there, which is where the detail lives.
  */
-export const AUP_VERSION = '2026-12-v3';
+export const AUP_VERSION = '2026-12-v4';
 export const AUP_EFFECTIVE_DATE = '28 July 2026';
 
 /**
@@ -63,8 +78,14 @@ export function AcceptableUseBody() {
           This policy applies to every person who signs into iKharis:
           members of Kharis Church, fellowship and department leaders, branch
           administrators, and any volunteer or member of staff who has been
-          granted access. By signing in you confirm you have read and will
-          follow this policy.
+          granted access.
+        </p>
+        <p>
+          You are asked to accept this policy explicitly, by ticking a box that
+          says you have read it, before you can use iKharis. We record that you
+          accepted it, which version you accepted, and when. You will be asked
+          again if we make a significant change. You can read it at any time
+          from your profile settings.
         </p>
       </Section>
 
@@ -148,7 +169,62 @@ export function AcceptableUseBody() {
         </p>
       </Section>
 
-      <Section title="4. Behaviour inside the platform">
+      <Section title="4. Artificial intelligence (AI) tools">
+        <p>
+          AI assistants such as ChatGPT, Copilot, Gemini and the AI features
+          built into other apps are useful, and the church does not ask you to
+          avoid them. This section is about one thing: what you must never put
+          into one.
+        </p>
+        <p>
+          <strong>
+            Do not enter another person&rsquo;s information into any AI tool.
+          </strong>{' '}
+          That includes names, addresses, phone numbers, email addresses,
+          photographs, attendance, giving, follow-up notes, discipleship notes,
+          and anything at all about a child or about a safeguarding or welfare
+          concern. It makes no difference whether the tool is free or paid, or
+          whether you are the only person who will see the answer.
+        </p>
+        <p>
+          The reason is simple. Once you paste something into an AI tool it has
+          left the church&rsquo;s control. It may be stored, it may be read by
+          the company that runs the tool, and it may be used to train future
+          versions. We can no longer delete it if that person asks us to, and we
+          promised them in our privacy notice that we could. Pasting a
+          member&rsquo;s details into an AI tool is a data breach in the same
+          way that emailing them to a stranger would be, and it must be reported
+          in the same way (see section 8).
+        </p>
+        <p>You may use AI tools to help with church work that involves nobody&rsquo;s
+          personal information. Drafting a notice, rewording an announcement,
+          summarising a passage, or getting help with a spreadsheet formula are
+          all fine. Two conditions:
+        </p>
+        <ul className="list-disc space-y-1 pl-6">
+          <li>
+            <strong>Read it before you send it.</strong> AI tools state wrong
+            things confidently. Whatever you send out is yours, not the
+            tool&rsquo;s, and you are answerable for it.
+          </li>
+          <li>
+            <strong>
+              Do not let an AI tool decide anything about a person.
+            </strong>{' '}
+            Approving a membership application, weighing a safeguarding
+            concern, deciding what pastoral care someone needs, or judging
+            whether somebody is ready for a role are decisions for a person who
+            knows them. Use AI to help you write; never to help you judge.
+          </li>
+        </ul>
+        <p>
+          iKharis itself does not send your data to any AI tool. If that ever
+          changes, we will tell you before it does and update the privacy
+          notice first.
+        </p>
+      </Section>
+
+      <Section title="5. Behaviour inside the platform">
         <p>
           iKharis exists to build up the church family. When you interact with
           other members through iKharis (for example messaging a
@@ -179,7 +255,7 @@ export function AcceptableUseBody() {
         </ul>
       </Section>
 
-      <Section title="5. Keeping the platform secure">
+      <Section title="6. Keeping the platform secure">
         <ul className="list-disc space-y-1 pl-6">
           <li>
             Do not attempt to bypass, disable or interfere with any security
@@ -204,7 +280,7 @@ export function AcceptableUseBody() {
         </ul>
       </Section>
 
-      <Section title="6. Monitoring">
+      <Section title="7. Monitoring">
         <p>
           To keep iKharis safe and available, we monitor how it is used. We keep
           audit logs of sign-ins, permission changes, and administrator
@@ -221,7 +297,7 @@ export function AcceptableUseBody() {
         </p>
       </Section>
 
-      <Section title="7. Reporting concerns">
+      <Section title="8. Reporting concerns">
         <p>
           If you notice something that looks like misuse of iKharis (for
           example another user sharing member information inappropriately, a
@@ -240,7 +316,7 @@ export function AcceptableUseBody() {
         </p>
       </Section>
 
-      <Section title="8. Consequences of breaking this policy">
+      <Section title="9. Consequences of breaking this policy">
         <p>If you break this policy, we may:</p>
         <ul className="list-disc space-y-1 pl-6">
           <li>
@@ -268,7 +344,7 @@ export function AcceptableUseBody() {
         </p>
       </Section>
 
-      <Section title="9. Related documents">
+      <Section title="10. Related documents">
         <p>Please read this policy alongside:</p>
         <ul className="list-disc space-y-1 pl-6">
           <li>
@@ -292,8 +368,8 @@ export function AcceptableUseBody() {
             is the agreement that governs your use of iKharis; and
           </li>
           <li>
-            if you hold or are granted an administrative or leadership role,
-            our{' '}
+            if your role lets you see personal information about other
+            people that an ordinary member cannot see, our{' '}
             <Link
               href="/legal/confidentiality"
               className="font-medium text-[#5D3FD3] hover:underline"
@@ -305,15 +381,16 @@ export function AcceptableUseBody() {
         </ul>
       </Section>
 
-      <Section title="10. Changes to this policy">
+      <Section title="11. Changes to this policy">
         <p>
-          We may update this policy from time to time. When we make a material
-          change we will bump its version and ask you to review and re-accept
-          it the next time you sign in.
+          We may update this policy from time to time. When we make a
+          significant change, we will ask you to read and accept the new
+          version the next time you sign in. Small corrections, such as fixing
+          a typo, will not need your acceptance again.
         </p>
       </Section>
 
-      <Section title="11. Contact">
+      <Section title="12. Contact">
         <p>
           Kharis Church:{' '}
           <a
@@ -324,17 +401,6 @@ export function AcceptableUseBody() {
           </a>
         </p>
       </Section>
-
-      <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-amber-900 dark:text-[#f8b537]">
-        <p className="font-semibold">Draft for review</p>
-        <p className="mt-1">
-          This document is an initial draft, adapted from the existing Kharis
-          Ministries Acceptable Use of Assets Policy so that it fits the way
-          iKharis is used day to day. It has not yet been reviewed by Kharis
-          Church leadership. Please treat it as a starting point rather than a
-          settled policy.
-        </p>
-      </div>
     </article>
   );
 }

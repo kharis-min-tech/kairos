@@ -13,8 +13,23 @@ import Link from 'next/link';
  * 2026-11-v2, so the string on the page did not identify the words they
  * agreed to, which is the one job that string has. All four documents now
  * display the version that is actually recorded.
+ *
+ * ── 2026-12-v4, 22/12/2026 ────────────────────────────────────────────────
+ *
+ * The three draft documents went final. Their "Draft for review" banners came
+ * off, and the terms took three fixes from the reviewer: the liability cap no
+ * longer references money paid (it swept in t-shirts and event tickets bought
+ * through the church, which have nothing to do with the software), "we will
+ * bump their version" became language a member can read, and the line about
+ * closing your account now points at your branch pastor first.
+ *
+ * The confidentiality undertaking's §1 was rewritten from a list of five roles
+ * into a test anyone can apply to themselves, because the list missed Gift Aid
+ * Admins, safeguarding leads, membership admins, new believers mentors and
+ * Main Pastors. `hasPrivilegedRole` was widened to match; see the comment
+ * there, which is where the detail lives.
  */
-export const CONFIDENTIALITY_VERSION = '2026-12-v3';
+export const CONFIDENTIALITY_VERSION = '2026-12-v4';
 export const CONFIDENTIALITY_EFFECTIVE_DATE = '28 July 2026';
 
 /**
@@ -42,43 +57,71 @@ export function ConfidentialityBody() {
         <p>
           This undertaking is a written agreement between{' '}
           <strong>Kharis Ministries / Kharis Church</strong> (&ldquo;the
-          church&rdquo;) and any person who is granted a leadership or
-          administrative role inside iKharis, the church&rsquo;s internal
-          platform. It exists because those roles give you access to personal
-          information about other members that ordinary members do not see, and
-          the law requires the church to make clear, in writing, the
-          responsibilities that come with that access.
+          church&rdquo;) and any person whose position lets them see personal
+          information about other members that an ordinary member does not see.
+          Most of those positions are roles inside iKharis, the church&rsquo;s
+          internal platform, and section 1 lists them. It exists because that
+          access carries responsibilities, and the law requires the church to
+          set them out in writing.
         </p>
         <p>
           You are asked to accept this undertaking the first time you sign in
           after being granted a covered role, and again whenever this document
-          is materially updated. Your role will not activate until you accept.
+          is significantly updated. <strong>Until you accept it, you will not
+          be able to use iKharis at all</strong>, beyond downloading your own
+          data or closing your account. That is deliberate: the access and the
+          responsibility arrive together, and neither waits for the other.
         </p>
       </section>
 
-      <Section title="1. Roles this undertaking applies to">
-        <p>You must accept this undertaking if you hold any of the following:</p>
+      <Section title="1. Who this undertaking applies to">
+        <p>
+          <strong>
+            This undertaking applies to you if your position in the church lets
+            you see personal information about other people that an ordinary
+            member cannot see.
+          </strong>{' '}
+          That is the test. The list below is who it covers today, but if your
+          role gives you that access and is not named here, the undertaking
+          still applies to you.
+        </p>
+        <p>You will be asked to accept it if you are any of the following:</p>
         <ul className="list-disc space-y-1 pl-6">
           <li>
-            <strong>Branch Administrator</strong> (BranchAdmin) has full
-            administrative view of a branch.
+            <strong>A branch pastor or branch administrator</strong>, including
+            a Main Pastor, Branch System Administrator or Branch Data
+            Administrator. You can see member records for your branch, and a
+            Main Pastor can also see safeguarding records.
           </li>
           <li>
-            <strong>Branch Data Administrator</strong> (BranchDataAdmin) has
-            read/write access to member records for a branch.
+            <strong>A safeguarding lead or safeguarding head</strong>. You can
+            see safeguarding and welfare concerns, which are among the most
+            sensitive records the church holds.
           </li>
           <li>
-            <strong>Fellowship Leader</strong> or Co-Leader has access to
-            personal details of the members of your fellowship.
+            <strong>A fellowship leader or co-leader</strong>, or a{' '}
+            <strong>department lead or deputy</strong>. You can see personal
+            details of the people in your group, which for a department
+            includes uniform sizes and rota assignments.
           </li>
           <li>
-            <strong>Department Leader</strong> or Deputy has access to
-            personal details of the members of your department, including
-            uniform sizes and rota assignments.
+            <strong>A Gift Aid administrator</strong>. You can see donors&rsquo;
+            names, home addresses and the declarations they have made, which
+            the church must keep as evidence for HMRC.
           </li>
           <li>
-            Any additional privileged role the church introduces in future that
-            gives access to personal data of others.
+            <strong>
+              A membership administrator or champion, or a new believers mentor
+              or teacher
+            </strong>
+            . You can see the records of the people you are responsible for.
+          </li>
+          <li>
+            <strong>Anyone else who handles personal information</strong> held
+            by the church, whether or not they hold one of the roles above, and
+            whether they do so inside iKharis or outside it. If you are asked to
+            accept this undertaking, it is because your work involves other
+            people&rsquo;s information.
           </li>
         </ul>
       </Section>
@@ -327,18 +370,6 @@ export function ConfidentialityBody() {
           .
         </p>
       </Section>
-
-      <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-amber-900 dark:text-[#f8b537]">
-        <p className="font-semibold">Draft for review</p>
-        <p className="mt-1">
-          This document is an initial draft written to satisfy UK GDPR Article
-          32(4) and to give the church a documented, per-person basis for
-          holding leaders to a duty of confidentiality. It has not yet been
-          reviewed by Kharis Church leadership or a data-protection
-          professional. Please treat it as a starting point rather than a
-          settled undertaking.
-        </p>
-      </div>
     </article>
   );
 }

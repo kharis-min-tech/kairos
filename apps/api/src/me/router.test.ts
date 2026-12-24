@@ -752,6 +752,93 @@ describe('GET /api/me/consent', () => {
     const conf = body.data.statuses.find((s) => s.consentType === 'admin_confidentiality')!;
     expect(conf.required).toBe(true);
   });
+
+  /**
+   * The roles that were missed until 22/12/2026.
+   *
+   * `hasPrivilegedRole` named BranchAdmin and BranchDataAdmin and checked the
+   * two leadership tables, and the undertaking's own prose named the same
+   * four. Every role below plainly reads other people's personal data and was
+   * never once asked to sign the Article 32(4) undertaking.
+   *
+   * BranchPastor is the sharpest of them. Main Pastor is not a role row: it is
+   * a `branch_leadership` appointment that `resolveGrants` turns into a
+   * BranchPastor grant carrying safeguarding:read/write. It implies no
+   * BranchAdmin grant, so a Main Pastor holding nothing else read their
+   * branch's safeguarding records and owed nothing.
+   */
+  it.each([
+    ['a Gift Aid Admin', "donors' names, addresses and declarations", 'GiftAidAdmin'],
+    ['a Safeguarding Head', 'safeguarding records church-wide', 'SafeguardingHead'],
+    ['a Safeguarding Lead', "a branch's safeguarding records", 'SafeguardingLead'],
+    ['a Membership Admin', 'membership cohorts church-wide', 'MembershipAdmin'],
+    ['a Membership Champion', 'branch membership records', 'MembershipChampion'],
+    ['a New Believers Mentor', 'new convert contact records', 'NewBelieversMentor'],
+    ['a New Believers Teacher', 'new convert contact records', 'NewBelieversTeacher'],
+    ['a Main Pastor', "a branch's safeguarding records", 'BranchPastor'],
+  ])(
+    'marks admin_confidentiality as REQUIRED for %s, who sees %s',
+    async (_label, _sees, role) => {
+      // Every query this request can make returns no rows, whichever path the
+      // code takes. Staged persistently rather than once-each so that a check
+      // which fell back to the fellowship and branch_department lookups still
+      // completes and answers `required: false`. Without that, breaking the
+      // grant check makes these tests fail with a 500 from an unstubbed query
+      // instead of on the permission outcome, which is not the same proof.
+      mockDb.select.mockReturnValue(chainTo([]));
+
+      withGrants({
+        role,
+        scope: { kind: 'branch', id: TEST_IDS.branchId },
+        branchId: TEST_IDS.branchId,
+      } as unknown as Grant);
+
+      const token = await signTestToken({
+        systemRole: 'member',
+        memberId: TEST_IDS.memberId,
+      });
+      const res = await app.request('/api/me/consent', {
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        data: { statuses: Array<{ consentType: string; required: boolean }> };
+      };
+      const conf = body.data.statuses.find((s) => s.consentType === 'admin_confidentiality')!;
+      expect(conf.required).toBe(true);
+    },
+  );
+
+  /**
+   * The converse, so the widened check has not simply become "everyone". A
+   * member with no grant and no leadership owes the undertaking nothing, and
+   * asking them to sign one would be its own fault: it would tell them they
+   * hold access they do not have.
+   */
+  it('still does NOT require it of a member with no grant and no leadership', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chainTo([])) // fellowships leader query
+      .mockReturnValueOnce(chainTo([])) // branch_departments lead query
+      .mockReturnValueOnce(chainTo([])); // consent_records rows
+
+    withGrants();
+
+    const token = await signTestToken({
+      systemRole: 'member',
+      memberId: TEST_IDS.memberId,
+    });
+    const res = await app.request('/api/me/consent', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: { statuses: Array<{ consentType: string; required: boolean }> };
+    };
+    const conf = body.data.statuses.find((s) => s.consentType === 'admin_confidentiality')!;
+    expect(conf.required).toBe(false);
+  });
 });
 
 // ── GET /api/me/export ─────────────────────────────────────

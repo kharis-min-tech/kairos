@@ -39,8 +39,17 @@ export const metadata: Metadata = {
  * contradicted. The approved statement gives criteria rather than periods,
  * which UK GDPR Article 13(2)(a) allows, and section 13 already tells a
  * member that safeguarding records must be kept by law.
+ *
+ * ── 2026-12-v4, 22/12/2026 ────────────────────────────────────────────────
+ *
+ * **Not a word of this notice changed.** The version moved because all four
+ * documents share one version string and move together: the other three went
+ * final on 22/12/2026, so a member accepting 2026-12-v4 is accepting the set.
+ * Splitting the versions so this page could stay at v3 would buy nothing and
+ * cost the one guarantee the shared string gives, which is that an acceptance
+ * identifies a known set of words.
  */
-const PRIVACY_VERSION = '2026-12-v3';
+const PRIVACY_VERSION = '2026-12-v4';
 const PRIVACY_LAST_UPDATED = 'November 2026';
 
 export default function PrivacyPage() {

@@ -70,12 +70,12 @@ import {
  */
 export function getCurrentConsentVersions(): Record<ConsentType, string> {
   return {
-    terms: process.env['CONSENT_VERSION_TERMS'] ?? '2026-12-v3',
-    privacy: process.env['CONSENT_VERSION_PRIVACY'] ?? '2026-12-v3',
+    terms: process.env['CONSENT_VERSION_TERMS'] ?? '2026-12-v4',
+    privacy: process.env['CONSENT_VERSION_PRIVACY'] ?? '2026-12-v4',
     marketing: process.env['CONSENT_VERSION_MARKETING'] ?? '1.0',
-    acceptable_use: process.env['CONSENT_VERSION_ACCEPTABLE_USE'] ?? '2026-12-v3',
+    acceptable_use: process.env['CONSENT_VERSION_ACCEPTABLE_USE'] ?? '2026-12-v4',
     admin_confidentiality:
-      process.env['CONSENT_VERSION_ADMIN_CONFIDENTIALITY'] ?? '2026-12-v3',
+      process.env['CONSENT_VERSION_ADMIN_CONFIDENTIALITY'] ?? '2026-12-v4',
   };
 }
 
