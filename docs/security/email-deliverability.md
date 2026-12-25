@@ -74,8 +74,10 @@ dig +short kharis.org MX
 | SPF | `v=spf1 include:spf.protection.outlook.com include:spf.bolddesk.com -all` |
 | MX | `kharis-org.mail.protection.outlook.com` (Microsoft 365) |
 
-`kairos.kharis.org` publishes no DMARC record of its own, and the apex policy
-carries no `sp=`, so subdomains inherit `p=reject` too.
+No subdomain publishes a DMARC record of its own, and the apex policy carries
+no `sp=`, so every subdomain inherits `p=reject`. That includes
+`ikharis.kharis.org`, the sending domain chosen in §5: moving off the apex
+isolates reputation, it does not soften the policy.
 
 ### This is stricter than the launch plan assumed
 
@@ -100,9 +102,10 @@ fix it.** The only fix is configuring a custom MAIL FROM domain in SES, such
 as `mail.kharis.org`, which needs its own MX and SPF records.
 
 **So DKIM is load-bearing.** SES Easy DKIM, once the three CNAMEs it generates
-are published on `kharis.org`, signs with `d=kharis.org`, which aligns, and
-DMARC passes. Without it SES still signs, but with `d=amazonses.com`, which
-does not align. DKIM passes, DMARC fails, and `p=reject` does the rest.
+are published on the sending domain, signs with that domain in `d=`, which
+aligns, and DMARC passes. Without it SES still signs, but with
+`d=amazonses.com`, which does not align. DKIM passes, DMARC fails, and
+`p=reject` does the rest.
 
 **The failure is total and silent on our side.** SES accepts the call and
 returns 200, `mailer.ts` logs `Email sent`, and the receiving server refuses
@@ -123,12 +126,13 @@ production.
 **1. The domain identity is verified and Easy DKIM is enabled.**
 
 ```bash
-aws sesv2 get-email-identity --email-identity kharis.org --region eu-west-2
+aws sesv2 get-email-identity --email-identity ikharis.kharis.org --region eu-west-2
 ```
 
 Want `VerifiedForSendingStatus: true` and `DkimAttributes.Status: SUCCESS`
 with `SigningAttributesOrigin: AWS_SES` (Easy DKIM). Anything else and §2
-applies in full.
+applies in full. This is a **new identity**, decided in §5: whatever was
+verified on the apex for staging does not carry over.
 
 **2. The `kairos-transactional` configuration set exists.**
 
@@ -175,12 +179,12 @@ production. Nothing but SES, nothing but sending.
       "Effect": "Allow",
       "Action": "ses:SendEmail",
       "Resource": [
-        "arn:aws:ses:eu-west-2:<ACCOUNT_ID>:identity/kharis.org",
+        "arn:aws:ses:eu-west-2:<ACCOUNT_ID>:identity/ikharis.kharis.org",
         "arn:aws:ses:eu-west-2:<ACCOUNT_ID>:configuration-set/kairos-transactional"
       ],
       "Condition": {
         "StringEquals": {
-          "ses:FromAddress": "noreply@kharis.org"
+          "ses:FromAddress": "noreply@ikharis.kharis.org"
         }
       }
     }
@@ -203,36 +207,61 @@ two together, or drop the condition.
 
 ---
 
-## 5. `EMAIL_FROM`, and the one thing it must not be
+## 5. `EMAIL_FROM`: the decisions taken on 25/12/2026
 
-`mailer.ts:45` defaults to `"Kharis Church" <noreply@kharis.org>`.
+### Production sends from a subdomain, `ikharis.kharis.org`
 
-The plan's requirement is that this be **a monitored mailbox**: bounces and
-member replies have to reach a person, because `noreply@` pointing nowhere is
-how a member's "I can't sign in" email disappears.
+`EMAIL_FROM` becomes `"Kharis Church" <noreply@ikharis.kharis.org>`, and the
+SES identity to verify is `ikharis.kharis.org`, not the apex.
 
-`noreply@kharis.org` does not appear to be one. Querying the church's
-Microsoft 365 directory returns it as a `Person/ImplicitContact` with a null
-`userPrincipalName`: that is, an address Outlook has only ever seen in
-message traffic, not a provisioned mailbox. That is strong evidence rather
-than proof; confirm in the Microsoft 365 admin centre, and if it is not a
-mailbox, make it one or a shared mailbox and give somebody the job of reading
-it.
+The reason is that `kharis.org` is already a shared sending domain. Its SPF
+record includes Microsoft 365 for staff mail and BoldDesk for the helpdesk,
+and a Brevo verification TXT is published alongside them. Adding Kairos makes
+four senders pooling one reputation, in both directions: a bad marketing blast
+degrades Kairos password resets, and 23 branches of Kairos notifications
+degrade the church's ordinary staff email. Nothing separates them after the
+fact.
 
-### Open question: should Kairos send from the apex at all?
+The subdomain costs a second SES identity and a second set of three DKIM
+CNAMEs, published on `ikharis.kharis.org`. It was decided before launch
+deliberately: changing a sending domain after members have allow-listed the
+old one costs deliverability.
 
-`kharis.org` is the church's live staff mail domain on Microsoft 365. Sending
-app mail from the same domain pools the two reputations: a bad run of Kairos
-notifications across 23 branches can degrade delivery of the church's ordinary
-staff email, and there is no way to separate them after the fact.
+**A custom MAIL FROM domain was considered and not taken.** It would have made
+SPF align as well as DKIM, which is belt and braces under `p=reject`, at the
+cost of a third set of DNS records. So §2 still holds in full: **DKIM
+alignment is the only path to a DMARC pass**, now on `ikharis.kharis.org`
+rather than the apex. Verify it there.
 
-Sending from a subdomain such as `kairos.kharis.org` isolates that, at the
-cost of a second SES identity, a second set of DKIM CNAMEs, and members seeing
-a slightly longer address. This is not decided. It is cheaper to decide before
-launch than after, because changing the sending domain once members have
-allow-listed the old one costs deliverability.
+### `noreply@` stays unmonitored, and that is correct
 
----
+An earlier draft of this document, following the launch plan, said the From
+address had to be a monitored mailbox because "bounces and member replies have
+to reach a person". **The bounce half of that is wrong for SES**, and it is
+worth writing down so nobody reinstates it.
+
+SES does not return bounces to the `From:` address. A bounce is delivered to
+the configuration set's event destination, which is the thing §3 step 3 exists
+to confirm. A mailbox behind `noreply@` would receive no bounces at all, so
+provisioning one as a bounce sink achieves nothing.
+
+That leaves replies. Members do reply to `noreply@` addresses, whatever the
+label says. The useful observation is that **an address that does not exist is
+better than one nobody reads**: a reply to a non-existent mailbox produces an
+immediate non-delivery report, which at least tells the member their message
+went nowhere, where an unread mailbox produces silence. So `noreply@` is left
+unprovisioned on purpose.
+
+### The gap that is real
+
+A member who cannot sign in has nowhere to go. No email the system sends
+carries a support contact: the closest any of them comes is "If you didn't
+request this, ignore this email". Replying to `noreply@` is the only thing on
+screen, and it will bounce.
+
+The fix is a footer line in `mailer.ts` naming a real contact, not a mailbox
+behind the From address. Which contact is a church question rather than a
+technical one, and is open.
 
 ## 6. Proving it, which is not the same as configuring it
 
@@ -243,9 +272,9 @@ Given `p=reject`, the two are genuinely different outcomes here.
    not an address on `kharis.org`, which would never test alignment.
 2. **Read the raw headers** and require all three:
    ```
-   Authentication-Results: ... spf=... dkim=pass header.d=kharis.org ... dmarc=pass
+   Authentication-Results: ... spf=... dkim=pass header.d=ikharis.kharis.org ... dmarc=pass
    ```
-   `header.d=kharis.org` is the one that matters. `header.d=amazonses.com` with
+   `header.d=ikharis.kharis.org` is the one that matters. `header.d=amazonses.com` with
    `dmarc=fail` is the §2 failure, and it will be rejected elsewhere even if
    this one message arrives.
 3. **Confirm the delivery event fired** against `kairos-transactional`, which
