@@ -261,7 +261,7 @@ The form is reached by **scanning a QR code on a printed card**. Nobody types th
 
 **DECIDED 12 November 2026: encode `https://giftaid.kharis.org`**, a redirect-only hostname in the `kharis.org` zone, pointing at the form through a Cloudflare dynamic-redirect rule.
 
-The indirection is the point. Encoding `kairos.kharis.org/gift-aid` directly saves one invisible hop and bakes the app's current address into a physical object forever; if the app ever moves, every printed card dies. One redirect rule is cheap insurance, and the scan preview reads `giftaid.kharis.org`, which says what it is and carries the church's domain.
+The indirection is the point. Encoding `ikharis.kharis.org/gift-aid` directly saves one invisible hop and bakes the app's current address into a physical object forever; if the app ever moves, every printed card dies. One redirect rule is cheap insurance, and the scan preview reads `giftaid.kharis.org`, which says what it is and carries the church's domain.
 
 **Why not `kharis.org/gift-aid`, which this section originally recommended.** It cannot work as the zone is configured, and the reason is worth recording because it is invisible from the dashboard's rules screen: **the `kharis.org` root is DNS-only**. The `A` record points at `160.153.0.102` (GoDaddy) with `proxied: false`, and `www` is a CNAME to the root, also unproxied. Cloudflare never sees that traffic, so no rule in the zone can fire for it — a redirect rule written against `kharis.org/gift-aid` sits there looking correct and does nothing. Verified: `https://kharis.org/gift-aid` returns 404 with the rule deployed and enabled.
 
@@ -279,11 +279,13 @@ Making it work would mean proxying the root record, which puts Cloudflare in fro
 
 **The 302 is deliberate and must be changed on purpose.** A 301 is cached hard and effectively permanently by browsers. Validating against staging with a 301 would pin every tester's browser to staging after the target is switched to production, and the people most likely to have tested are the people demonstrating it. Switch to 301 only once the target is the production URL and settled.
 
-**Two edits before the print run**, both on the same rule: target → `https://kairos.kharis.org/gift-aid`, status → 301.
+**Two edits before the print run**, both on the same rule: target → `https://ikharis.kharis.org/gift-aid`, status → 301.
+
+> **The target changed on 25/12/2026** and this is the paragraph that proves the indirection earned its keep. Production moved from `kairos.kharis.org` to `ikharis.kharis.org`. Had the QR encoded the app address directly, as the paragraph above argues against, the change would have landed after cards were designed and every printed card would point at a host due to be retired. Instead one rule target moves and the artwork is untouched.
 
 Before the print run:
 
-- **Ship to production, then repoint the rule.** The form is on `staging` only, and `kairos.kharis.org/gift-aid` 404s as of 12 November 2026. Merge `staging` into `main`. The QR itself never changes, which is the whole point of the indirection: the card can be designed and even printed before production exists, because only the rule target moves.
+- **Ship to production, then repoint the rule.** The form is on `staging` only, and `ikharis.kharis.org/gift-aid` 404s until production is deployed (the old host, `kairos.kharis.org/gift-aid`, 404ed as of 12 November 2026). Merge `staging` into `main`. The QR itself never changes, which is the whole point of the indirection: the card can be designed and even printed before production exists, because only the rule target moves.
 - **No link shortener, and no third-party dynamic QR.** On a form asking for a home address and a statement about someone's tax affairs, a `bit.ly` reads as phishing, and a tracking redirector puts a third party in the path of donor data.
 - **Test the printed card**, not a QR on a screen, on both an iPhone and an Android camera. Use error-correction level Q or H if the card carries a logo overlay or is likely to crease.
 - The browser tab title and link preview are set in `apps/web/src/app/gift-aid/layout.tsx`, overriding the app root's "Kairos: Church Administration". That override exists purely because of the scan.
@@ -292,7 +294,7 @@ One alternative, recorded so it is not re-proposed:
 
 - **A true rewrite**, so the address bar never leaves `kharis.org`. Needs both the page and `POST /api/public/gift-aid/*` proxied through the zone, because the form posts same-origin today, and it touches live WordPress routing. Not worth it for a URL nobody reads, and it has the same unproxied-root problem as above before it even starts.
 
-**A correction, because the earlier version of this section got it wrong and the error is instructive.** This document previously listed `giftaid.kharis.org` as "the one that silently breaks", on the grounds that the form's POST would be cross-origin and the CORS callback in `apps/api/src/app.ts` returns `http://localhost:3002` for every non-localhost origin. **That is true of serving the app on a subdomain. It is not true of redirecting from one.** A redirect lands the browser on `kairos.kharis.org`, same-origin with the API, so the form posts exactly as it does today. The two uses of the same hostname were conflated. The CORS warning still stands for anyone who later proposes pointing Pages at `giftaid.kharis.org` as a second custom domain — that version really would break.
+**A correction, because the earlier version of this section got it wrong and the error is instructive.** This document previously listed `giftaid.kharis.org` as "the one that silently breaks", on the grounds that the form's POST would be cross-origin and the CORS callback in `apps/api/src/app.ts` returns `http://localhost:3002` for every non-localhost origin. **That is true of serving the app on a subdomain. It is not true of redirecting from one.** A redirect lands the browser on the app host, same-origin with the API, so the form posts exactly as it does today. The two uses of the same hostname were conflated. The CORS warning still stands for anyone who later proposes pointing Pages at `giftaid.kharis.org` as a second custom domain — that version really would break.
 
 The form still has to reach **production** before the print run: merge `staging` into `main`.
 

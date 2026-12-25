@@ -27,7 +27,7 @@ The API is a Worker mounted by route, path-based under the Pages custom domain:
 
 | Environment | Worker route (`wrangler.jsonc`) |
 | --- | --- |
-| Production | `kairos.kharis.org/api/*` |
+| Production | `ikharis.kharis.org/api/*` (and `kairos.kharis.org/api/*`, retained) |
 | Staging | `staging.kairos.kharis.org/api/*` |
 
 Everything below `/api/` is the Worker; Pages serves the rest of the hostname.
@@ -150,7 +150,7 @@ on 14 November 2026 (see §7).
 **When incoming requests match** — paste into **Edit expression**:
 
 ```txt
-http.host in {"kairos.kharis.org" "staging.kairos.kharis.org"}
+http.host in {"ikharis.kharis.org" "kairos.kharis.org" "staging.kairos.kharis.org"}
 and http.request.method eq "POST"
 and http.request.uri.path in {"/api/auth/login" "/api/auth/signup" "/api/auth/forgot-password" "/api/auth/reset-password" "/api/auth/resend-code" "/api/oauth/token" "/api/auth/mfa/verify" "/api/auth/mfa/confirm"}
 ```
@@ -192,7 +192,7 @@ three POSTs, and because the per-account lock in `auth/mfa.ts` is the control
 that actually protects the code.
 
 **Why `http.host` is pinned.** Rate limiting rules are zone-scoped. The
-`kharis.org` zone also serves `design.kharis.org`, `docs.kairos.kharis.org` and
+`kharis.org` zone also serves `design.kharis.org`, `docs.ikharis.kharis.org` and
 the main site. Without the host predicate the rule would apply zone-wide. Both
 Kairos hostnames are listed so staging is covered too; when staging is retired
 the entry simply stops matching and needs no edit.
@@ -205,7 +205,7 @@ dashboard (`PUT /zones/{zone_id}/rulesets/phases/http_ratelimit/entrypoint`):
   "rules": [
     {
       "description": "Auth burst limit (sensitive POST endpoints)",
-      "expression": "http.host in {\"kairos.kharis.org\" \"staging.kairos.kharis.org\"} and http.request.method eq \"POST\" and http.request.uri.path in {\"/api/auth/login\" \"/api/auth/signup\" \"/api/auth/forgot-password\" \"/api/auth/reset-password\" \"/api/auth/resend-code\" \"/api/oauth/token\" \"/api/auth/mfa/verify\" \"/api/auth/mfa/confirm\"}",
+      "expression": "http.host in {\"ikharis.kharis.org\" \"kairos.kharis.org\" \"staging.kairos.kharis.org\"} and http.request.method eq \"POST\" and http.request.uri.path in {\"/api/auth/login\" \"/api/auth/signup\" \"/api/auth/forgot-password\" \"/api/auth/reset-password\" \"/api/auth/resend-code\" \"/api/oauth/token\" \"/api/auth/mfa/verify\" \"/api/auth/mfa/confirm\"}",
       "action": "block",
       "ratelimit": {
         "characteristics": ["ip.src", "cf.colo.id"],
@@ -230,7 +230,7 @@ in the priority order given; `R1` and `R2` are the two that matter most if only
 two slots exist.
 
 All five share: counting characteristic **IP**, action **Block**, and the host
-predicate `http.host in {"kairos.kharis.org" "staging.kairos.kharis.org"}`
+predicate `http.host in {"ikharis.kharis.org" "kairos.kharis.org" "staging.kairos.kharis.org"}`
 (omitted from the expressions below only for brevity — include it).
 
 ### R1 — Login brute force · *Pro*
@@ -356,7 +356,7 @@ rate-limit matches. Confirm the rule fires by sending 35 rapid POSTs to
 ```bash
 for i in $(seq 1 35); do
   curl -s -o /dev/null -w '%{http_code} ' \
-    -X POST https://kairos.kharis.org/api/auth/login \
+    -X POST https://ikharis.kharis.org/api/auth/login \
     -H 'content-type: application/json' \
     -d '{"email":"ratelimit-test@example.com","password":"wrong"}'
 done; echo

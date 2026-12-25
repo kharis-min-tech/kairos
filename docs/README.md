@@ -1,7 +1,7 @@
 # Engineering docs
 
 Reference material for people working **on** Kairos. It lives here, in the
-repo, rather than on `docs.kairos.kharis.org` — that site is written for church
+repo, rather than on `docs.ikharis.kharis.org` — that site is written for church
 staff, and architecture notes, local setup and shell commands are neither
 useful nor appropriate there.
 
