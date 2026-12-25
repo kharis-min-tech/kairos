@@ -13,7 +13,11 @@ import mapboxgl from 'mapbox-gl';
 
 // ── Types ──────────────────────────────────────────────────
 
-type MapStage = 'globe' | 'country' | 'detail';
+// There is no 'detail' stage. One existed on paper until 25/12/2026 and was
+// never once entered: `setStage` was only ever called with 'country' or
+// 'globe'. It gated a fellowship panel that could not render, so the panel
+// went with it — see the commit for what else was only there to serve it.
+type MapStage = 'globe' | 'country';
 
 interface CountryData {
   name: string;
@@ -345,10 +349,6 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
   const popupRef = useRef<mapboxgl.Popup | null>(null);
 
   const [stage, setStage] = useState<MapStage>('globe');
-  const [selectedCountry, setSelectedCountry] = useState<CountryData | null>(null);
-  const [selectedFellowship, setSelectedFellowship] = useState<FellowshipWithBranch | null>(null);
-  const [showConfirmation, setShowConfirmation] = useState(false);
-  const [joinSubmitted, setJoinSubmitted] = useState(false);
   const [joinPanelFellowship, setJoinPanelFellowship] = useState<{ id: string; name: string; type: string; schedule: string } | null>(null);
   const [joinRequestSent, setJoinRequestSent] = useState(false);
   const [nearestBranch, setNearestBranch] = useState<{ branch: BranchLocation; distanceKm: number; userCoords: [number, number] } | null>(null);
@@ -610,11 +610,7 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
 
   const flyToCountry = useCallback((country: CountryData) => {
     if (!mapRef.current) return;
-    setSelectedCountry(country);
     setStage('country');
-    setSelectedFellowship(null);
-    setShowConfirmation(false);
-    setJoinSubmitted(false);
 
     if (popupRef.current) {
       popupRef.current.remove();
@@ -708,44 +704,11 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
 
   const backToGlobe = () => {
     setStage('globe');
-    setSelectedCountry(null);
-    setSelectedFellowship(null);
-    setShowConfirmation(false);
-    setJoinSubmitted(false);
     clearMarkers();
 
     if (mapRef.current) {
       mapRef.current.flyTo({ center: [0, 20], zoom: 1.5, duration: 1500 });
     }
-  };
-
-  // ── Back to country ────────────────────────────────────
-
-  const backToCountry = () => {
-    if (!selectedCountry) return backToGlobe();
-    setStage('country');
-    setSelectedFellowship(null);
-    setShowConfirmation(false);
-
-    if (mapRef.current) {
-      mapRef.current.flyTo({ center: ll(selectedCountry.center), zoom: selectedCountry.zoom, duration: 1200 });
-    }
-  };
-
-  // ── Confirm join ───────────────────────────────────────
-
-  const handleConfirmJoin = () => {
-    setJoinSubmitted(true);
-    toast.success('Join request sent! The fellowship leader will be notified.');
-  };
-
-  // ── Estimate wait time ─────────────────────────────────
-
-  const getWaitTime = () => {
-    const hours = Math.floor(Math.random() * 48) + 2;
-    if (hours < 24) return `~${hours} hours`;
-    const days = Math.ceil(hours / 24);
-    return `~${days} day${days > 1 ? 's' : ''}`;
   };
 
   return (
@@ -759,13 +722,13 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
           <Button
             size="sm"
             variant="outline"
-            onClick={stage === 'detail' ? backToCountry : backToGlobe}
+            onClick={backToGlobe}
             className="bg-background/80 backdrop-blur-sm"
           >
             <svg className="mr-1 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
-            {stage === 'detail' ? selectedCountry?.name : 'Globe'}
+            Globe
           </Button>
         )}
         {stage === 'globe' && (
@@ -865,93 +828,6 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
           }
         }
       }} />
-
-      {/* Fellowship detail panel */}
-      {selectedFellowship && stage === 'detail' && (
-        <div className="absolute bottom-6 right-4 z-[1000] w-80">
-          <Card className="bg-background/95 shadow-xl backdrop-blur-sm">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between">
-                <CardTitle className="text-base">{selectedFellowship.fellowshipName}</CardTitle>
-                <span
-                  className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
-                  style={{ backgroundColor: TYPE_COLORS[selectedFellowship.fellowshipType] || '#6366f1' }}
-                >
-                  {selectedFellowship.fellowshipType}
-                </span>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3 pt-0">
-              <div className="space-y-1.5 text-sm">
-                <p className="text-muted-foreground">{selectedFellowship.branchName}</p>
-                {selectedFellowship.description && (
-                  <p className="text-muted-foreground">{selectedFellowship.description}</p>
-                )}
-                {selectedFellowship.meetingDay && (
-                  <div className="flex items-center gap-2">
-                    <svg className="h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
-                    </svg>
-                    <span className="font-medium">{selectedFellowship.meetingDay}</span>
-                  </div>
-                )}
-                {selectedFellowship.meetingTime && (
-                  <div className="flex items-center gap-2">
-                    <svg className="h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <span className="font-medium">{selectedFellowship.meetingTime}</span>
-                  </div>
-                )}
-                {selectedFellowship.meetingSchedule && (
-                  <p className="text-xs text-muted-foreground">{selectedFellowship.meetingSchedule}</p>
-                )}
-              </div>
-
-              {!showConfirmation && !joinSubmitted && (
-                <Button
-                  className="w-full"
-                  onClick={() => setShowConfirmation(true)}
-                >
-                  This is near me, I want to join
-                </Button>
-              )}
-
-              {showConfirmation && !joinSubmitted && (
-                <div className="space-y-3 rounded-lg border border-border bg-muted/50 p-3">
-                  <p className="text-sm font-medium">Confirm your interest</p>
-                  <p className="text-xs text-muted-foreground">
-                    The fellowship leader will be notified of your request.
-                    Estimated response time: <span className="font-semibold text-foreground">{getWaitTime()}</span>
-                  </p>
-                  <div className="flex gap-2">
-                    <Button size="sm" className="flex-1" onClick={handleConfirmJoin}>
-                      Confirm
-                    </Button>
-                    <Button size="sm" variant="outline" className="flex-1" onClick={() => setShowConfirmation(false)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {joinSubmitted && (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
-                  <div className="flex items-center gap-2">
-                    <svg className="h-5 w-5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">Request sent!</p>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    The leader will review your request. You&apos;ll be notified once approved.
-                  </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
 
       {/* Join request panel */}
       {joinPanelFellowship && (
