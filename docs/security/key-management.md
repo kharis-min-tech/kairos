@@ -322,10 +322,21 @@ controls are that the IAM user's policy should permit only `ses:SendEmail` on
 the one configuration set, and that SES reputation monitoring with auto-pause
 is configured on `kairos-transactional` on the AWS side.
 
-> **DECISION NEEDED: confirm the SES IAM user's policy is scoped to `ses:SendEmail` on `kairos-transactional` only.**
-> This cannot be verified from the repository — the policy lives in AWS. If it
-> is broader (for example `ses:*`, or unscoped), a leaked Worker secret becomes
-> a reputation-destruction incident rather than a spam incident.
+> **DECISION TAKEN, 25 December 2026.** The policy is written out in full in
+> [`email-deliverability.md` §4](./email-deliverability.md), ready to apply to
+> the production IAM user: `ses:SendEmail` and nothing else, on the
+> `kharis.org` identity and the `kairos-transactional` configuration set, with
+> an optional `ses:FromAddress` condition pinning the sender to
+> `noreply@kharis.org`.
+>
+> Two things that document records and this one got wrong. First, the policy
+> needs **both** ARNs, not the configuration set alone: the mailer names the
+> configuration set on every call, so SES authorises that resource as well as
+> the identity, and a policy listing one of them denies every send. Second,
+> whether the live policy matches still cannot be read from the repository.
+> Applying it is a step in the production launch, and until somebody confirms
+> it in AWS, a broader policy (`ses:*`, or unscoped) turns a leaked Worker
+> secret into a reputation-destruction incident rather than a spam incident.
 
 ---
 
@@ -403,8 +414,11 @@ investigation effort goes:
    recommended; §1 records why the recommendation was overruled.
 2. Implement JWKS key overlap before any OIDC relying party goes live (§4).
 3. Name the holders of each secret class and cap Cloudflare account access (§5).
-4. Confirm the SES IAM policy is scoped to `ses:SendEmail` on one configuration
-   set (§5).
+4. ~~Confirm the SES IAM policy is scoped to `ses:SendEmail` on one
+   configuration set~~ **DRAFTED 25 December 2026.** The policy to apply is
+   in [`email-deliverability.md` §4](./email-deliverability.md); it needs the
+   identity ARN as well as the configuration-set ARN, which §5 above now
+   records. Closes once it is applied in AWS and somebody says so.
 5. Adopt a committed, CI-checked secret inventory (§6).
 
 Item 3 should not wait. With item 1 closed, **nothing on this list is a live

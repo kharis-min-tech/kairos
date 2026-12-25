@@ -84,7 +84,17 @@ async function sendEmail(to: string, subject: string, html: string): Promise<voi
   const aws = getAwsClient();
 
   if (!aws) {
-    logger.info('Email (dev mode — AWS creds absent, not sent)', { to, subject });
+    // Deliberate: local development has no AWS account, and this keeps every
+    // flow that sends mail working there. In a deployed environment it means
+    // a forgotten AWS secret is SILENT non-delivery, not an error — no
+    // verification emails, no password resets, and a 200 on every request
+    // that should have sent one.
+    //
+    // So this is a warn with a stable event key rather than the info line it
+    // used to be: it is the only signal that exists, and the production
+    // smoke test requires zero hits on it. See
+    // docs/security/email-deliverability.md §1.
+    logger.warn('email.not_sent.no_credentials', { to, subject });
     return;
   }
 
