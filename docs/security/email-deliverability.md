@@ -209,6 +209,14 @@ two together, or drop the condition.
 
 ## 5. `EMAIL_FROM`: the decisions taken on 25/12/2026
 
+> **The app moved to the same name.** On the ruling that nothing in
+> production should carry the old product name, the web app, the API routes
+> and the documentation site moved to `ikharis.kharis.org` and
+> `docs.ikharis.kharis.org` on the same day. So the From domain and the link
+> domain in every email now match, which they would not have done had only
+> the mail moved: a message arriving from one domain carrying links to another
+> is the shape of a phishing email, and is what members are told to look for.
+
 ### Production sends from a subdomain, `ikharis.kharis.org`
 
 `EMAIL_FROM` becomes `"Kharis Church" <noreply@ikharis.kharis.org>`, and the
@@ -252,16 +260,23 @@ immediate non-delivery report, which at least tells the member their message
 went nowhere, where an unread mailbox produces silence. So `noreply@` is left
 unprovisioned on purpose.
 
-### The gap that is real
+### So every email now carries a support contact
 
-A member who cannot sign in has nowhere to go. No email the system sends
-carries a support contact: the closest any of them comes is "If you didn't
-request this, ignore this email". Replying to `noreply@` is the only thing on
-screen, and it will bounce.
+That left one real gap. A member who could not sign in had nowhere to go: no
+email the system sent carried a contact, the closest any of them came was "If
+you didn't request this, ignore this email", and the only address on screen
+was the `noreply@` that bounces.
 
-The fix is a footer line in `mailer.ts` naming a real contact, not a mailbox
-behind the From address. Which contact is a church question rather than a
-technical one, and is open.
+Every email now ends with `tech@kharis.org` and a line saying the From address
+cannot take a reply. It is appended in `sendEmail` rather than in each of the
+fifteen templates, so a sixteenth cannot be added without it, and notification
+emails come through the same function and are covered too.
+
+**This is not the data protection contact.** `dataprotection@kharis.org` is
+published in the privacy notice and the other three policies, and is a
+different route for a different purpose. `mailer.test.ts` asserts the two
+never appear in the same footer, so a subject access request cannot be routed
+into the support queue by a later edit.
 
 ## 6. Proving it, which is not the same as configuring it
 

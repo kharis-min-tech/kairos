@@ -6,9 +6,21 @@
   "compatibility_flags": ["nodejs_compat"],
 
   // Path-based routing under the Pages custom domain. The Worker handles
-  // `/api/*` on kairos.kharis.org; Pages serves everything else. Same-origin
-  // means zero CORS preflight overhead from the web app.
+  // `/api/*`; Pages serves everything else. Same-origin means zero CORS
+  // preflight overhead from the web app.
+  //
+  // Production moved to ikharis.kharis.org on 25/12/2026, so nothing a
+  // member sees carries the old product name. The old host keeps its route
+  // deliberately: a mobile build already on a tester's phone has its API base
+  // URL baked in at build time and cannot be told about the new one, so
+  // dropping this would break those installs with no way to reach them.
+  // Retire it one release after the first store release.
+  //
+  // The Worker NAME stays `kairos-api`. Renaming it deploys a new, empty
+  // Worker and abandons the live one with its routes still attached, which is
+  // why brand-invariants.test.ts pins it.
   "routes": [
+    { "pattern": "ikharis.kharis.org/api/*", "zone_name": "kharis.org" },
     { "pattern": "kairos.kharis.org/api/*", "zone_name": "kharis.org" }
   ],
 

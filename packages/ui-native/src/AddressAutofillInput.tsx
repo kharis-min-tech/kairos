@@ -14,7 +14,7 @@ import { radii, spacing, typography } from './tokens';
 import { useThemedStyles, useColors, type ThemeColors } from './theme';
 
 /** Identifies the app to Nominatim, whose usage policy asks callers to. */
-const NOMINATIM_USER_AGENT = 'Kairos/1.0 (kairos.kharis.org)';
+const NOMINATIM_USER_AGENT = 'iKharis/1.0 (ikharis.kharis.org)';
 
 export interface AddressAutofillValue {
   line1: string;

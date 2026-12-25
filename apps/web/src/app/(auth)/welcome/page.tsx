@@ -76,7 +76,7 @@ export default function WelcomePage() {
           <p className="text-center text-xs text-muted-foreground">
             New to iKharis?{' '}
             <a
-              href="https://docs.kairos.kharis.org/getting-started/introduction"
+              href="https://docs.ikharis.kharis.org/getting-started/introduction"
               target="_blank"
               rel="noopener noreferrer"
               className="font-medium text-[#5D3FD3] hover:underline"

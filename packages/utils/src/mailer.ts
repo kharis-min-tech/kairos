@@ -76,6 +76,43 @@ function getAwsClient(): AwsClient | null {
 }
 
 /**
+ * Where a member goes when something has gone wrong.
+ *
+ * Until 25/12/2026 no email the system sent carried a support contact. The
+ * closest any of them came was "If you didn't request this, ignore this
+ * email", which helps the person who is fine and not the person who is not.
+ * So a member whose reset email never arrived had exactly one address in
+ * front of them, the `noreply@` in the From line, and that address is
+ * deliberately not a mailbox: replying to it bounces.
+ *
+ * Note this is NOT the data protection contact. `dataprotection@kharis.org`
+ * is published in the privacy notice and the other three policies, is a
+ * different route for a different purpose, and must not be merged with this
+ * one.
+ */
+const SUPPORT_EMAIL = 'tech@kharis.org';
+
+/**
+ * Appended to every email, in `sendEmail` rather than in each of the fifteen
+ * templates, so a sixteenth cannot be added without it. Notification emails
+ * come through `sendNotificationEmail` into the same place and are covered
+ * too.
+ */
+function withSupportFooter(html: string): string {
+  return `${html}
+      <div style="font-family: sans-serif; max-width: 560px; margin: 24px auto 0;
+                  border-top: 1px solid #e5e7eb; padding-top: 16px;">
+        <p style="font-size:12px;color:#6b7280;margin:0 0 4px;">
+          Need help, or not expecting this email? Email
+          <a href="mailto:${SUPPORT_EMAIL}" style="color:#5D3FD3;">${SUPPORT_EMAIL}</a>.
+        </p>
+        <p style="font-size:12px;color:#6b7280;margin:0;">
+          This message was sent from an address that cannot receive replies.
+        </p>
+      </div>`;
+}
+
+/**
  * Send an HTML email via SES v2 (REST). Falls back to log-only when AWS creds
  * are absent so local dev (no SES) still flows through this function.
  */
@@ -105,7 +142,7 @@ async function sendEmail(to: string, subject: string, html: string): Promise<voi
     Content: {
       Simple: {
         Subject: { Data: subject, Charset: 'UTF-8' },
-        Body: { Html: { Data: html, Charset: 'UTF-8' } },
+        Body: { Html: { Data: withSupportFooter(html), Charset: 'UTF-8' } },
       },
     },
   };

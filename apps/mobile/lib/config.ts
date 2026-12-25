@@ -4,8 +4,13 @@ import Constants from 'expo-constants';
  * Runtime config from app.config.ts `extra` (populated at build time
  * from EXPO_PUBLIC_API_URL). Set per profile:
  *   local   → http://localhost:3001
- *   staging → https://api-staging.kairos.kharis.org  (TBC)
- *   prod    → https://api.kairos.kharis.org         (TBC)
+ *   staging → https://staging.kairos.kharis.org
+ *   prod    → https://ikharis.kharis.org
+ *
+ * There is no `api.` host and never was: the Worker takes `/api/*` on the
+ * same origin as the web app, which is why these are the site URLs rather
+ * than an API subdomain. The old comment said `api.kairos.kharis.org (TBC)`
+ * for both, which was never true of either.
  */
 const extra = (Constants.expoConfig?.extra ?? {}) as {
   apiBaseUrl?: string;

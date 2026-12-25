@@ -1,5 +1,37 @@
 import type { ExpoConfig, ConfigContext } from 'expo/config';
 
+/**
+ * Every host whose https links this app claims.
+ *
+ * Production moved from `kairos.kharis.org` to `ikharis.kharis.org` on
+ * 25/12/2026, so that nothing a member sees carries the old product name.
+ * The old host is still claimed on purpose, and
+ * `packages/types/src/brand-invariants.test.ts` requires it to be: an app
+ * that stops claiming a host stops resolving its universal links, and any
+ * build already on a tester's phone is pinned to whatever it claimed when it
+ * was built. Retire it one release AFTER the first store release, not before.
+ *
+ * Two consequences for whoever sets up DNS. Both hosts must serve
+ * `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`
+ * directly: Apple does not follow redirects when fetching the AASA, so a
+ * blanket 301 on the old host silently un-verifies it. And `autoVerify` means
+ * Android re-checks on install, so a host listed here that serves no
+ * assetlinks.json just fails quietly and falls back to the browser.
+ */
+const DEEP_LINK_HOSTS = [
+  'ikharis.kharis.org',
+  'kairos.kharis.org',
+  'staging.kairos.kharis.org',
+] as const;
+
+/** The paths the app intercepts. Everything else stays in the browser. */
+const DEEP_LINK_PATHS = [
+  '/reset-password',
+  '/verify-email',
+  '/oauth-callback',
+  '/oauth-confirm-link',
+] as const;
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'iKharis',
@@ -13,13 +45,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.kharis.kairos',
-    // Universal-links: when the OS sees an https link on kairos.kharis.org
-    // (or staging) whose path matches the AASA file, it opens the app instead
-    // of Safari. AASA files live at apps/web/public/.well-known/.
-    associatedDomains: [
-      'applinks:kairos.kharis.org',
-      'applinks:staging.kairos.kharis.org',
-    ],
+    // Universal-links: when the OS sees an https link on a claimed host whose
+    // path matches the AASA file, it opens the app instead of Safari. AASA
+    // files live at apps/web/public/.well-known/.
+    associatedDomains: DEEP_LINK_HOSTS.map((host) => `applinks:${host}`),
   },
   android: {
     package: 'com.kharis.kairos',
@@ -35,48 +64,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         action: 'VIEW',
         autoVerify: true,
-        data: [
-          {
-            scheme: 'https',
-            host: 'kairos.kharis.org',
-            pathPrefix: '/reset-password',
-          },
-          {
-            scheme: 'https',
-            host: 'kairos.kharis.org',
-            pathPrefix: '/verify-email',
-          },
-          {
-            scheme: 'https',
-            host: 'kairos.kharis.org',
-            pathPrefix: '/oauth-callback',
-          },
-          {
-            scheme: 'https',
-            host: 'kairos.kharis.org',
-            pathPrefix: '/oauth-confirm-link',
-          },
-          {
-            scheme: 'https',
-            host: 'staging.kairos.kharis.org',
-            pathPrefix: '/reset-password',
-          },
-          {
-            scheme: 'https',
-            host: 'staging.kairos.kharis.org',
-            pathPrefix: '/verify-email',
-          },
-          {
-            scheme: 'https',
-            host: 'staging.kairos.kharis.org',
-            pathPrefix: '/oauth-callback',
-          },
-          {
-            scheme: 'https',
-            host: 'staging.kairos.kharis.org',
-            pathPrefix: '/oauth-confirm-link',
-          },
-        ],
+        data: DEEP_LINK_HOSTS.flatMap((host) =>
+          DEEP_LINK_PATHS.map((pathPrefix) => ({ scheme: 'https', host, pathPrefix })),
+        ),
         category: ['BROWSABLE', 'DEFAULT'],
       },
     ],
