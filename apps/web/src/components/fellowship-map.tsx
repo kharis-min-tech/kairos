@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useTheme } from 'next-themes';
-import { useFellowships, useCreateJoinRequest } from '@/hooks/use-fellowships';
+import { useFellowshipsMap, useCreateJoinRequest } from '@/hooks/use-fellowships';
+import { useBranchLocations } from '@/hooks/use-branches';
 import { Button } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle } from '@kairos/ui';
 import { toast } from 'sonner';
-import type { FellowshipWithBranch } from '@kairos/types';
-import { FellowshipType } from '@kairos/types';
+import type { BranchLocation, FellowshipWithBranch } from '@kairos/types';
+import { FellowshipType, branchTypeLabel } from '@kairos/types';
 import mapboxgl from 'mapbox-gl';
 
 // ── Types ──────────────────────────────────────────────────
@@ -16,23 +17,48 @@ type MapStage = 'globe' | 'country' | 'detail';
 
 interface CountryData {
   name: string;
-  code: string;
   center: [number, number]; // [lat, lng] — kept in Leaflet order internally, converted to [lng, lat] when handing to Mapbox
   zoom: number;
 }
 
 // ── Constants ──────────────────────────────────────────────
 
-const COUNTRIES: CountryData[] = [
-  { name: 'Ghana', code: 'GH', center: [7.9465, -1.0232], zoom: 7 },
-  { name: 'United Kingdom', code: 'GB', center: [52.3555, -1.1743], zoom: 6 },
-  { name: 'United States', code: 'US', center: [37.0902, -95.7129], zoom: 4 },
-  { name: 'Nigeria', code: 'NG', center: [9.082, 8.6753], zoom: 6 },
-  { name: 'South Africa', code: 'ZA', center: [-29.0, 25.0834], zoom: 5 },
-  { name: 'Canada', code: 'CA', center: [56.1304, -106.3468], zoom: 3 },
-  { name: 'Germany', code: 'DE', center: [51.1657, 10.4515], zoom: 6 },
-  { name: 'Sierra Leone', code: 'SL', center: [8.4606, -11.7799], zoom: 7 },
-];
+/**
+ * Preferred camera for a country we know how to frame well.
+ *
+ * This is a view table, not the list of countries on the map: that list is
+ * derived from the branches the API returns, so a country with no branch is
+ * never offered and a country we have no preset for still appears, framed on
+ * its own branches. The previous version shipped the opposite arrangement and
+ * offered Germany, Canada and the United States, where the church has nothing.
+ */
+const COUNTRY_VIEWS: Record<string, { center: [number, number]; zoom: number }> = {
+  Ghana: { center: [7.9465, -1.0232], zoom: 7 },
+  'United Kingdom': { center: [52.3555, -1.1743], zoom: 6 },
+  'United States': { center: [37.0902, -95.7129], zoom: 4 },
+  Nigeria: { center: [9.082, 8.6753], zoom: 6 },
+  'South Africa': { center: [-29.0, 25.0834], zoom: 5 },
+  Canada: { center: [56.1304, -106.3468], zoom: 3 },
+  Germany: { center: [51.1657, 10.4515], zoom: 6 },
+  'Sierra Leone': { center: [8.4606, -11.7799], zoom: 7 },
+};
+
+/** Frame a country we hold no preset for, using the branches themselves. */
+function derivedCountryView(rows: BranchLocation[]): { center: [number, number]; zoom: number } {
+  const lat = rows.reduce((sum, r) => sum + r.latitude, 0) / rows.length;
+  const lng = rows.reduce((sum, r) => sum + r.longitude, 0) / rows.length;
+  return { center: [lat, lng], zoom: rows.length > 1 ? 5 : 10 };
+}
+
+/** Great-circle distance in kilometres. */
+function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const dLat = ((bLat - aLat) * Math.PI) / 180;
+  const dLng = ((bLng - aLng) * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
 
 const TYPE_COLORS: Record<string, string> = {
   [FellowshipType.KGroups]: '#8b5cf6',
@@ -76,71 +102,20 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-// Known branch locations mapped to countries
-interface BranchFellowshipInfo {
-  name: string;
-  type: string;
-  schedule: string;
-  description: string;
-}
-
-interface BranchLocation {
-  name: string;
-  country: string;
-  coords: [number, number]; // [lat, lng]
-  fellowships: string[];
-  fellowshipDetails: BranchFellowshipInfo[];
-}
-
-const BRANCH_LOCATIONS: BranchLocation[] = [
-  {
-    name: 'Kharis London Central',
-    country: 'United Kingdom',
-    coords: [51.4934, -0.0998],
-    fellowships: ['K-Groups', 'Kharis Express'],
-    fellowshipDetails: [
-      { name: 'Grace K-Group', type: 'K-Groups', schedule: 'Every Wednesday, 7:00 PM', description: 'Bible Study' },
-      { name: 'Kharis Express London', type: 'Kharis Express', schedule: 'Every Friday, 6:30 PM', description: 'Fellowship' },
-    ],
-  },
-  {
-    name: 'Kharis Manchester',
-    country: 'United Kingdom',
-    coords: [53.4808, -2.2426],
-    fellowships: ['K-Groups'],
-    fellowshipDetails: [
-      { name: 'Manchester K-Group', type: 'K-Groups', schedule: 'Every Wednesday, 7:00 PM', description: 'Bible Study' },
-    ],
-  },
-  {
-    name: 'Kharis Accra',
-    country: 'Ghana',
-    coords: [5.6037, -0.1870],
-    fellowships: ['K-Groups', 'New Breeds'],
-    fellowshipDetails: [
-      { name: 'Accra K-Group Alpha', type: 'K-Groups', schedule: 'Every Thursday, 6:00 PM', description: 'Bible Study' },
-      { name: 'New Breeds Accra', type: 'New Breeds', schedule: 'Every Saturday, 10:00 AM', description: 'Fellowship' },
-    ],
-  },
-  {
-    name: 'Kharis Kumasi',
-    country: 'Ghana',
-    coords: [6.6885, -1.6244],
-    fellowships: ['K-Groups'],
-    fellowshipDetails: [
-      { name: 'Kumasi K-Group', type: 'K-Groups', schedule: 'Every Tuesday, 6:30 PM', description: 'Bible Study' },
-    ],
-  },
-  {
-    name: 'Kharis Freetown',
-    country: 'Sierra Leone',
-    coords: [8.4657, -13.2317],
-    fellowships: ['K-Groups'],
-    fellowshipDetails: [
-      { name: 'Freetown K-Group', type: 'K-Groups', schedule: 'Every Wednesday, 6:00 PM', description: 'Bible Study' },
-    ],
-  },
-];
+/**
+ * The map's branch pins come from `GET /api/branches/locations`, not from a
+ * literal.
+ *
+ * Until 25/12/2026 this file carried a hardcoded `BRANCH_LOCATIONS` array of
+ * five invented branches copied out of the developer seed — "Kharis London
+ * Central", "Kharis Manchester", "Kharis Accra", "Kharis Kumasi", "Kharis
+ * Freetown" — each with invented fellowships under it. It shipped. Against a
+ * real church those five are the only pins drawn, "find my nearest branch"
+ * answers with one of them, and the API's own fellowships are joined to them
+ * by `branchName`, which matches nothing, so every pin falls back to the
+ * invented list. Matching is now on `branchId`, so a branch rename cannot
+ * empty a pin.
+ */
 
 const NEAREST_LINE_SOURCE = 'kairos-nearest-line';
 const NEAREST_LINE_LAYER = 'kairos-nearest-line-layer';
@@ -226,11 +201,13 @@ function CountrySearch({ countries, onSelect }: { countries: CountryData[]; onSe
         {open && (
           <div className="max-h-40 overflow-y-auto border-t border-border">
             {filtered.length === 0 ? (
-              <div className="px-3 py-2 text-xs text-muted-foreground">No countries found</div>
+              <div className="px-3 py-2 text-xs text-muted-foreground">
+                {countries.length === 0 ? 'No branch locations yet' : 'No countries found'}
+              </div>
             ) : (
               filtered.map((country) => (
                 <button
-                  key={country.code}
+                  key={country.name}
                   onClick={() => {
                     onSelect(country);
                     setQuery(country.name);
@@ -376,10 +353,47 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
   const [joinRequestSent, setJoinRequestSent] = useState(false);
   const [nearestBranch, setNearestBranch] = useState<{ branch: BranchLocation; distanceKm: number; userCoords: [number, number] } | null>(null);
 
-  const { data: listData } = useFellowships({ page: 1, limit: 200 });
-  const fellowships = (listData?.data ?? []) as FellowshipWithBranch[];
+  const { data: branchRows, isLoading: branchesLoading } = useBranchLocations();
+  const branchLocations = useMemo<BranchLocation[]>(() => branchRows ?? [], [branchRows]);
+  const branchesRef = useRef<BranchLocation[]>([]);
+  branchesRef.current = branchLocations;
+
+  // `useFellowshipsMap`, not `useFellowships`. The paginated list is scoped to
+  // one branch for anyone without a branch grant and capped at its page size,
+  // so a member browsing for a group near them saw only their own branch's.
+  // `/api/fellowships/map` is church-wide by design and is what the mobile
+  // map already reads.
+  const { data: mapRows } = useFellowshipsMap();
+  const fellowships = useMemo<FellowshipWithBranch[]>(
+    () => (mapRows ?? []) as FellowshipWithBranch[],
+    [mapRows],
+  );
   const fellowshipsRef = useRef<FellowshipWithBranch[]>([]);
   fellowshipsRef.current = fellowships;
+
+  /**
+   * The countries the picker offers: exactly those with a located branch.
+   *
+   * Sorted by name so the order is stable as branches are added, rather than
+   * following whatever order the API happened to return.
+   */
+  const countries = useMemo<CountryData[]>(() => {
+    const byCountry = new Map<string, BranchLocation[]>();
+    for (const branch of branchLocations) {
+      const rows = byCountry.get(branch.country);
+      if (rows) rows.push(branch);
+      else byCountry.set(branch.country, [branch]);
+    }
+    return [...byCountry.entries()]
+      .map(([name, rows]) => ({ name, ...(COUNTRY_VIEWS[name] ?? derivedCountryView(rows)) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'en-GB'));
+  }, [branchLocations]);
+
+  /** The real fellowships at one branch, matched on id rather than on name. */
+  const fellowshipsAtBranch = useCallback(
+    (branchId: string) => fellowshipsRef.current.filter((f) => f.branchId === branchId),
+    [],
+  );
 
   const createJoinRequest = useCreateJoinRequest();
 
@@ -523,18 +537,15 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
       popupRef.current = null;
     }
 
-    const BRANCH_COORDS: Record<string, [number, number]> = {
-      'Kharis London Central': [51.4934, -0.0998],
-      'Kharis Manchester': [53.4808, -2.2426],
-      'Kharis Accra': [5.6037, -0.1870],
-      'Kharis Kumasi': [6.6885, -1.6244],
-      'Kharis Freetown': [8.4657, -13.2317],
-    };
-
-    const { fellowshipName, meetingSchedule, fellowshipType, branchName } = focusedFellowship;
+    const { fellowshipName, meetingSchedule, fellowshipType, branchName, branchId } = focusedFellowship;
 
     const { latitude, longitude } = focusedFellowship;
-    const branchFallback = branchName ? BRANCH_COORDS[branchName] : undefined;
+    // Fall back to the parent branch's own coordinates, looked up by id. The
+    // old fallback was a five-entry table of seed branch names.
+    const parentBranch = branchId ? branchesRef.current.find((b) => b.id === branchId) : undefined;
+    const branchFallback: [number, number] | undefined = parentBranch
+      ? [parentBranch.latitude, parentBranch.longitude]
+      : undefined;
     const latLng: [number, number] | null =
       latitude !== null && latitude !== undefined && longitude !== null && longitude !== undefined
         ? [latitude, longitude]
@@ -616,23 +627,27 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
       clearMarkers();
       if (!mapRef.current) return;
 
-      const countryBranches = BRANCH_LOCATIONS.filter((b) => b.country === country.name);
+      const countryBranches = branchesRef.current.filter((b) => b.country === country.name);
 
       countryBranches.forEach((branch) => {
-        const apiFellowships = fellowshipsRef.current.filter((f) => f.branchName === branch.name);
-        const fellowshipTypes = branch.fellowships;
+        const branchFellowships = fellowshipsAtBranch(branch.id);
 
-        const fellowshipSections = fellowshipTypes.map((type) => {
+        // Group by type so the popup keeps its collapsible-per-type shape,
+        // but from what the branch actually runs rather than from a fixed
+        // list of type names attached to each hardcoded branch.
+        const byType = new Map<string, FellowshipWithBranch[]>();
+        for (const f of branchFellowships) {
+          const rows = byType.get(f.fellowshipType);
+          if (rows) rows.push(f);
+          else byType.set(f.fellowshipType, [f]);
+        }
+
+        const fellowshipSections = [...byType.entries()].map(([type, rows]) => {
           const color = TYPE_COLORS[type] || '#6366f1';
 
-          const apiMatching = apiFellowships.filter((f) => f.fellowshipType === type);
-          const staticMatching = branch.fellowshipDetails.filter((f) => f.type === type);
-
-          let detailCards: string;
-          if (apiMatching.length > 0) {
-            detailCards = apiMatching.map((f) => {
-              const nextMeeting = f.meetingSchedule ? getNextMeetingDate(f.meetingSchedule) : null;
-              return `
+          const detailCards = rows.map((f) => {
+            const nextMeeting = f.meetingSchedule ? getNextMeetingDate(f.meetingSchedule) : null;
+            return `
                 <div style="padding:8px 10px;border:1px solid rgba(148,163,184,0.2);border-radius:8px;margin-top:6px;background:rgba(99,102,241,0.04);">
                   <div style="display:flex;align-items:center;gap:6px;">
                     <div style="width:8px;height:8px;border-radius:50%;background:${color};flex-shrink:0;"></div>
@@ -643,23 +658,7 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
                   <button data-kairos-join="api" data-join-id="${escapeHtml(f.id)}" data-join-name="${escapeHtml(f.fellowshipName)}" data-join-type="${escapeHtml(f.fellowshipType)}" data-join-schedule="${escapeHtml(f.meetingSchedule || '')}" style="margin-top:8px;width:100%;padding:6px 12px;background:#6366f1;color:white;border:none;border-radius:6px;font-size:11px;font-weight:500;cursor:pointer;">Request to Join</button>
                 </div>
               `;
-            }).join('');
-          } else {
-            detailCards = staticMatching.map((f) => {
-              const nextMeeting = getNextMeetingDate(f.schedule);
-              return `
-                <div style="padding:8px 10px;border:1px solid rgba(148,163,184,0.2);border-radius:8px;margin-top:6px;background:rgba(99,102,241,0.04);">
-                  <div style="display:flex;align-items:center;gap:6px;">
-                    <div style="width:8px;height:8px;border-radius:50%;background:${color};flex-shrink:0;"></div>
-                    <strong style="font-size:12px;color:#111827;">${escapeHtml(f.name)}</strong>
-                  </div>
-                  ${nextMeeting ? `<div style="margin-top:5px;font-size:11px;color:#374151;">Next meeting: <strong style="color:#111827;">${escapeHtml(nextMeeting)}</strong></div>` : ''}
-                  <div style="margin-top:3px;font-size:11px;color:#6b7280;">${escapeHtml(f.description)}</div>
-                  <button data-kairos-join="static" data-join-name="${escapeHtml(f.name)}" data-join-type="${escapeHtml(f.type)}" data-join-schedule="${escapeHtml(f.schedule)}" style="margin-top:8px;width:100%;padding:6px 12px;background:#6366f1;color:white;border:none;border-radius:6px;font-size:11px;font-weight:500;cursor:pointer;">Request to Join</button>
-                </div>
-              `;
-            }).join('');
-          }
+          }).join('');
 
           return `
             <details style="margin-top:6px;">
@@ -673,11 +672,19 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
           `;
         }).join('');
 
+        // A branch with nothing open yet still gets a pin, and says so. The
+        // alternative, inventing a group, is what this file used to do.
+        const body = fellowshipSections
+          ? `<div style="font-size:11px;color:#6b7280;margin-bottom:4px;">Tap a fellowship type to see details:</div>${fellowshipSections}`
+          : `<div style="font-size:11px;color:#6b7280;">No fellowships here yet. Ask your branch admin about starting one.</div>`;
+
+        const where = [branch.city, branch.country].filter(Boolean).join(', ');
+
         const popupContent = `
           <div style="min-width:240px;max-width:300px;padding:6px 0;">
-            <strong style="font-size:14px;display:block;margin-bottom:8px;">${escapeHtml(branch.name)}</strong>
-            <div style="font-size:11px;color:#6b7280;margin-bottom:4px;">Tap a fellowship type to see details:</div>
-            ${fellowshipSections}
+            <strong style="font-size:14px;display:block;">${escapeHtml(branch.branchName)}</strong>
+            <div style="font-size:11px;color:#6b7280;margin-bottom:8px;">${escapeHtml(branchTypeLabel(branch.branchType))}${where ? ` &middot; ${escapeHtml(where)}` : ''}</div>
+            ${body}
           </div>
         `;
 
@@ -688,14 +695,14 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
         }).setHTML(popupContent);
 
         const marker = new mapboxgl.Marker({ element: branchMarkerElement() })
-          .setLngLat(ll(branch.coords))
+          .setLngLat(ll([branch.latitude, branch.longitude]))
           .setPopup(popup)
           .addTo(mapRef.current!);
 
         markersRef.current.push(marker);
       });
     }, 1600);
-  }, [clearMarkers]);
+  }, [clearMarkers, fellowshipsAtBranch]);
 
   // ── Back to globe ──────────────────────────────────────
 
@@ -764,13 +771,19 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
         {stage === 'globe' && (
           <div className="rounded-lg bg-background/80 px-4 py-2 backdrop-blur-sm">
             <h2 className="text-sm font-semibold">Find a Fellowship Near You</h2>
-            <p className="text-xs text-muted-foreground">Search for your country</p>
+            <p className="text-xs text-muted-foreground">
+              {branchesLoading
+                ? 'Loading branches...'
+                : branchLocations.length === 0
+                  ? 'No branch has been given a location yet, so the map is empty.'
+                  : 'Search for your country'}
+            </p>
           </div>
         )}
       </div>
 
       {/* Country search (bottom right) */}
-      <CountrySearch countries={COUNTRIES} onSelect={flyToCountry} />
+      <CountrySearch countries={countries} onSelect={flyToCountry} />
 
       {/* Postcode search (above country search) */}
       <PostcodeSearch onLocate={(lat, lng) => {
@@ -778,26 +791,29 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
           let nearest: BranchLocation | null = null;
           let minDist = Infinity;
 
-          BRANCH_LOCATIONS.forEach((branch) => {
-            const dLat = (branch.coords[0] - lat) * (Math.PI / 180);
-            const dLng = (branch.coords[1] - lng) * (Math.PI / 180);
-            const a = Math.sin(dLat / 2) ** 2 +
-              Math.cos(lat * Math.PI / 180) * Math.cos(branch.coords[0] * Math.PI / 180) *
-              Math.sin(dLng / 2) ** 2;
-            const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+          // Every located branch church-wide, not a fixed five. A member in
+          // Reading was previously told their nearest branch was London.
+          branchesRef.current.forEach((branch) => {
+            const km = distanceKm(lat, lng, branch.latitude, branch.longitude);
             if (km < minDist) {
               minDist = km;
               nearest = branch;
             }
           });
 
-          if (nearest) {
+          if (!nearest) {
+            toast.error('No branch locations are available to search yet.');
+            return;
+          }
+
+          {
             const nearestBranchRef = nearest as BranchLocation;
+            const nearestCoords: [number, number] = [nearestBranchRef.latitude, nearestBranchRef.longitude];
             setNearestBranch({ branch: nearestBranchRef, distanceKm: minDist, userCoords: [lat, lng] });
 
             const bounds = new mapboxgl.LngLatBounds()
               .extend([lng, lat])
-              .extend(ll(nearestBranchRef.coords));
+              .extend(ll(nearestCoords));
             mapRef.current.fitBounds(bounds, { padding: { top: 60, bottom: 60, left: 60, right: 60 }, duration: 1500 });
 
             clearMarkers();
@@ -809,8 +825,8 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
             markersRef.current.push(userMarker);
 
             const branchMarker = new mapboxgl.Marker({ element: smallBranchMarkerElement() })
-              .setLngLat(ll(nearestBranchRef.coords))
-              .setPopup(new mapboxgl.Popup({ offset: 20 }).setText(nearestBranchRef.name))
+              .setLngLat(ll(nearestCoords))
+              .setPopup(new mapboxgl.Popup({ offset: 20 }).setText(nearestBranchRef.branchName))
               .addTo(mapRef.current);
             markersRef.current.push(branchMarker);
 
@@ -828,7 +844,7 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
                   properties: {},
                   geometry: {
                     type: 'LineString',
-                    coordinates: [[lng, lat], ll(nearestBranchRef.coords)],
+                    coordinates: [[lng, lat], ll(nearestCoords)],
                   },
                 },
               });
@@ -996,9 +1012,12 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
             <CardContent className="p-6 max-h-[460px] overflow-y-auto">
               <div className="flex items-start justify-between mb-5">
                 <div>
-                  <p className="text-sm text-muted-foreground">Nearest fellowship</p>
-                  <p className="font-bold text-xl mt-1">{nearestBranch.branch.name}</p>
-                  <p className="text-sm text-muted-foreground mt-1">{nearestBranch.distanceKm.toFixed(1)} km away</p>
+                  <p className="text-sm text-muted-foreground">Nearest branch</p>
+                  <p className="font-bold text-xl mt-1">{nearestBranch.branch.branchName}</p>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {nearestBranch.distanceKm.toFixed(1)} km away
+                    {nearestBranch.branch.city ? ` · ${nearestBranch.branch.city}` : ''}
+                  </p>
                 </div>
                 <button
                   onClick={() => {
@@ -1025,8 +1044,8 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
                   const hours = Math.floor(mins / 60);
                   const remainMins = mins % 60;
                   const display = hours > 0 ? `${hours}h ${remainMins}m` : `${mins}m`;
-                  const googleUrl = `https://www.google.com/maps/dir/?api=1&origin=${nearestBranch.userCoords[0]},${nearestBranch.userCoords[1]}&destination=${nearestBranch.branch.coords[0]},${nearestBranch.branch.coords[1]}&travelmode=${mode}`;
-                  const wazeUrl = `https://waze.com/ul?ll=${nearestBranch.branch.coords[0]},${nearestBranch.branch.coords[1]}&navigate=yes`;
+                  const googleUrl = `https://www.google.com/maps/dir/?api=1&origin=${nearestBranch.userCoords[0]},${nearestBranch.userCoords[1]}&destination=${nearestBranch.branch.latitude},${nearestBranch.branch.longitude}&travelmode=${mode}`;
+                  const wazeUrl = `https://waze.com/ul?ll=${nearestBranch.branch.latitude},${nearestBranch.branch.longitude}&navigate=yes`;
 
                   if (label === 'Car') {
                     return (
@@ -1054,31 +1073,37 @@ export default function FellowshipMap({ focusedFellowship }: FellowshipMapProps)
                 })}
               </div>
               <div className="mt-4 border-t border-border pt-4 space-y-2">
-                <p className="text-xs text-muted-foreground">Available fellowships:</p>
+                <p className="text-xs text-muted-foreground">Fellowships at this branch:</p>
+                {fellowshipsAtBranch(nearestBranch.branch.id).length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    None listed yet. Ask your branch admin about starting one.
+                  </p>
+                ) : (
                 <div className="space-y-2">
-                  {nearestBranch.branch.fellowshipDetails.map((f) => {
-                    const color = TYPE_COLORS[f.type] || '#6366f1';
-                    const nextMeeting = getNextMeetingDate(f.schedule);
+                  {fellowshipsAtBranch(nearestBranch.branch.id).map((f) => {
+                    const color = TYPE_COLORS[f.fellowshipType] || '#6366f1';
+                    const nextMeeting = f.meetingSchedule ? getNextMeetingDate(f.meetingSchedule) : null;
                     return (
-                      <details key={f.name} className="w-full">
+                      <details key={f.id} className="w-full">
                         <summary
                           className="flex items-center justify-between rounded-full px-4 py-2 text-sm font-medium text-white cursor-pointer list-none"
                           style={{ backgroundColor: color }}
                         >
-                          <span>{f.type}</span>
+                          <span>{f.fellowshipType}</span>
                           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                           </svg>
                         </summary>
                         <div className="mt-2 ml-2 rounded-lg border border-border bg-muted/30 p-3">
-                          <p className="text-sm font-medium">{f.name}</p>
+                          <p className="text-sm font-medium">{f.fellowshipName}</p>
                           {nextMeeting && <p className="text-xs text-muted-foreground mt-1">Next meeting: <span className="font-medium text-foreground">{nextMeeting}</span></p>}
-                          <p className="text-xs text-muted-foreground mt-0.5">{f.description}</p>
+                          {f.description && <p className="text-xs text-muted-foreground mt-0.5">{f.description}</p>}
                         </div>
                       </details>
                     );
                   })}
                 </div>
+                )}
               </div>
             </CardContent>
           </Card>

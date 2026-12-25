@@ -29,6 +29,25 @@ export function useBranches() {
 }
 
 /**
+ * Every branch with coordinates, church-wide. For the fellowship map only.
+ *
+ * Not `useBranches`: that one is grant-filtered, so a member with no grant
+ * gets a single branch and a map built from it would plot one pin and call
+ * it their nearest. This endpoint carries no member data, only where each
+ * branch is.
+ */
+export function useBranchLocations() {
+  return useQuery({
+    queryKey: ['branches', 'locations'],
+    queryFn: async () => {
+      const res = await api.branches.locations();
+      return res.data ?? [];
+    },
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+/**
  * The branches the caller may write in. For any picker that feeds a create or
  * an edit.
  *

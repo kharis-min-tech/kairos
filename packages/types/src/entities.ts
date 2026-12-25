@@ -82,6 +82,25 @@ export interface BranchWithRegion extends Branch {
   regionName: string;
 }
 
+/**
+ * A branch reduced to a pin: what the fellowship map needs and nothing else.
+ *
+ * Separate from `BranchWithRegion` because `GET /api/branches/locations` is
+ * church-wide where `GET /api/branches` is grant-filtered, so the two must
+ * not be interchangeable at a call site. `latitude` and `longitude` are
+ * non-nullable here: the endpoint drops rows that have no coordinates.
+ */
+export interface BranchLocation {
+  id: string;
+  branchName: string;
+  branchType: BranchType;
+  city: string | null;
+  regionName: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+}
+
 // ── Member ─────────────────────────────────────────────────
 
 export interface Member extends BaseEntity {
