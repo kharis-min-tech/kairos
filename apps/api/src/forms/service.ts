@@ -21,6 +21,7 @@ import {
 } from '@kairos/utils';
 import { createEnrollmentInternal } from '../new-believers/service';
 import { createMemberShell, linkGuardians, type GuardianLink } from '../lib/member-shell';
+import { ADMIN_DEPARTMENT } from '../lib/department-names';
 import { dispatchNotification } from '../notifications/service';
 import { resolveBranchAuthority } from '../notifications/recipients';
 import { NotificationEventType, AuditAction, AuditOutcome } from '@kairos/types';
@@ -157,7 +158,7 @@ async function isInAdminDepartment(
         eq(departmentMembers.isActive, true),
         eq(branchDepartments.branchId, branchId),
         eq(branchDepartments.isActive, true),
-        eq(departments.departmentName, 'Admin'),
+        eq(departments.departmentName, ADMIN_DEPARTMENT),
       ),
     )
     .limit(1);
@@ -178,7 +179,7 @@ async function isAdminDeptLeader(
       and(
         eq(branchDepartments.branchId, branchId),
         eq(branchDepartments.isActive, true),
-        eq(departments.departmentName, 'Admin'),
+        eq(departments.departmentName, ADMIN_DEPARTMENT),
         or(
           eq(branchDepartments.leadMemberId, memberId),
           eq(branchDepartments.deputyMemberId, memberId),

@@ -16,8 +16,12 @@ import {
 // ── DB role-name → FunctionalRole mapping ──────────────────
 //
 // Authority-bearing rows in the `roles` table use these display names.
-// Operational/volunteer roles in the same table (e.g. "Worship Lead",
-// "Media Team") aren't authority bundles — they're skipped here.
+// A role name in `roles` that is absent from this map is skipped: no grant is
+// minted and no permission changes. Four such roles (Worship Lead, Youth
+// Coordinator, Media Team, Welcome Team) were dropped on 24/12/2026 for exactly
+// that reason — granting one read as giving authority and gave none. Nothing
+// should be added to `roles` without being added here too, which
+// catalogue-invariants.test.ts now enforces against the migrations.
 
 /**
  * Exported so role ASSIGNMENT can ask what scope shape a role takes, rather

@@ -674,3 +674,86 @@ describe('listBranches / listWritableBranches — the set a picker is offered', 
     });
   });
 });
+
+// ────────────────────────────────────────────────────────────
+//
+// `listBranchLocations` is the one branch read that is deliberately NOT
+// grant-filtered, so it needs its own proof. It feeds the fellowship map,
+// and the map's whole job is to answer "where is the nearest one?" for a
+// member who holds nothing anywhere.
+//
+// Before 25/12/2026 the map did not call any endpoint: it carried a literal
+// array of five seed branches, so it showed the same five pins to everyone
+// and never showed a real branch at all.
+describe('listBranchLocations — the map set', () => {
+  const HOME = '660e8400-e29b-41d4-a716-446655440000';
+  const GRANTED = '660e8400-e29b-41d4-a716-446655440001';
+
+  function capturingDb(rows: unknown[] = []) {
+    const whereArgs: unknown[] = [];
+    const chain: Record<string, unknown> = {};
+    for (const m of ['select', 'from', 'innerJoin', 'orderBy']) {
+      chain[m] = vi.fn().mockReturnValue(chain);
+    }
+    chain['where'] = vi.fn((arg: unknown) => {
+      whereArgs.push(arg);
+      return chain;
+    });
+    chain['then'] = (resolve: (v: unknown) => void) => resolve(rows);
+    const select = vi.fn(() => chain);
+    return { db: { select } as unknown as import('@kairos/database').Database, whereArgs, select };
+  }
+
+  const ids = (whereArgs: unknown[]) =>
+    boundValues(whereArgs[0]).filter((v) => typeof v === 'string');
+
+  it('takes no auth, so it cannot be narrowed by one', async () => {
+    const service = await import('./service');
+    // One argument. A second would mean somebody had reintroduced the
+    // filtering this function exists to avoid.
+    expect(service.listBranchLocations).toHaveLength(1);
+  });
+
+  it('binds no branch id for a member holding nothing', async () => {
+    const { listBranchLocations, listBranches } = await import('./service');
+
+    const wide = capturingDb();
+    await listBranchLocations(wide.db);
+
+    const narrow = capturingDb();
+    await listBranches(narrow.db, testAuth({ branchId: HOME }));
+
+    // The differential is the point: the same caller gets one branch out of
+    // `listBranches` and the whole church out of `listBranchLocations`.
+    expect(ids(narrow.whereArgs)).toContain(HOME);
+    expect(ids(wide.whereArgs)).toHaveLength(0);
+  });
+
+  it('binds no branch id for a member granted elsewhere either', async () => {
+    const { listBranchLocations } = await import('./service');
+    const { db, whereArgs } = capturingDb();
+
+    await listBranchLocations(db);
+
+    const bound = ids(whereArgs);
+    expect(bound).not.toContain(HOME);
+    expect(bound).not.toContain(GRANTED);
+  });
+
+  it('returns the rows the query produced', async () => {
+    const { listBranchLocations } = await import('./service');
+    const row = {
+      id: branchId,
+      branchName: 'Reading',
+      branchType: 'Main',
+      city: 'Reading',
+      regionName: 'United Kingdom',
+      country: 'United Kingdom',
+      latitude: 51.4543,
+      longitude: -0.9781,
+    };
+    const { db } = capturingDb([row]);
+
+    await expect(listBranchLocations(db)).resolves.toEqual([row]);
+  });
+});

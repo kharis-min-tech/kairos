@@ -22,6 +22,7 @@ import {
   ValidationError,
   paginatedResponse,
 } from '@kairos/utils';
+import { ADMIN_DEPARTMENT } from '../lib/department-names';
 import { createMemberShell } from '../lib/member-shell';
 import { authHasAnyCapability, branchIdsVisibleFor, ANY_SCOPE } from '../lib/grants';
 import { signQrToken, verifyQrToken } from './self-check-in-qr';
@@ -62,7 +63,7 @@ async function isInAdminDepartment(
         eq(departmentMembers.isActive, true),
         eq(branchDepartments.branchId, branchId),
         eq(branchDepartments.isActive, true),
-        eq(departments.departmentName, 'Admin'),
+        eq(departments.departmentName, ADMIN_DEPARTMENT),
       ),
     )
     .limit(1);

@@ -10,7 +10,7 @@ const serviceScheduleItemSchema = z.object({
 export const createBranchSchema = z.object({
   branchName: z.string().min(1, 'Branch name is required').max(150),
   regionId: z.string().uuid('Invalid region ID'),
-  branchType: z.enum(['Main', 'Satellite', 'Cell', 'Campus', 'Online']).optional().default('Main'),
+  branchType: z.enum(['Main', 'Phase2']).optional().default('Main'),
   address: z.string().optional(),
   city: z.string().max(100).optional(),
   postalCode: z.string().max(20).optional(),

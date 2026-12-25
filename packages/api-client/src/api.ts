@@ -230,6 +230,7 @@ import type {
 import type {
   Branch,
   BranchWithRegion,
+  BranchLocation,
   Region,
   BranchLeadershipWithMember,
   Member,
@@ -514,6 +515,13 @@ export function createApiClient(
       /** The branches the caller can see: their own, plus any they hold. */
       list: () =>
         client.get<ApiResponse<BranchWithRegion[]>>('/api/branches'),
+      /**
+       * Every branch with coordinates, church-wide, for the fellowship map.
+       * Authenticated but not grant-filtered, because a member with no grant
+       * would otherwise see one pin. Carries no member data.
+       */
+      locations: () =>
+        client.get<ApiResponse<BranchLocation[]>>('/api/branches/locations'),
       /**
        * The branches the caller may write in. For any picker that feeds a
        * create or an edit, so an ungranted member is not offered their own

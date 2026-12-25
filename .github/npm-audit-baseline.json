@@ -9,7 +9,7 @@
     "This array is regenerated, so write the rationale in that document, not here."
   ],
   "threshold": "high",
-  "generated": "2026-12-22",
+  "generated": "2026-12-24",
   "accepted": [
     {
       "id": "GHSA-2464-fhr4-w9xw",
@@ -148,6 +148,14 @@
       "title": "undici vulnerable to Denial of Service via unbounded decompression of compressed responses"
     },
     {
+      "id": "GHSA-42h4-gpjh-8xhf",
+      "severity": "high",
+      "modules": [
+        "domutils"
+      ],
+      "title": "domutils: Many nodes from deeply nested or wide documents cause excessive CPU use in removeSubsets()"
+    },
+    {
       "id": "GHSA-4992-7rv2-5pvq",
       "severity": "moderate",
       "modules": [
@@ -260,12 +268,28 @@
       "title": "image-size: JXL and HEIF parsers allow denial of service through infinite loops"
     },
     {
+      "id": "GHSA-5pwf-qwq7-cwxj",
+      "severity": "moderate",
+      "modules": [
+        "domutils"
+      ],
+      "title": "domutils: Deeply nested documents overflow the call stack in findOne(), existsOne() and getElementById()"
+    },
+    {
       "id": "GHSA-5qxq-cgm8-6j7r",
       "severity": "high",
       "modules": [
         "tar"
       ],
       "title": "node-tar async extract: deep symlink linkpath reaches quadratic getDirs, causing uncatchable heap-exhaustion DoS"
+    },
+    {
+      "id": "GHSA-67qx-9g9r-35qr",
+      "severity": "high",
+      "modules": [
+        "domutils"
+      ],
+      "title": "domutils: Nested feed items multiply media objects in getFeed()"
     },
     {
       "id": "GHSA-68fv-2mgg-jv7q",
@@ -482,6 +506,14 @@
         "next"
       ],
       "title": "Next.js: HttpOnly cookie exposure through internal response header on Next.js Edge runtime routes"
+    },
+    {
+      "id": "GHSA-f3vc-4w2g-4762",
+      "severity": "moderate",
+      "modules": [
+        "domutils"
+      ],
+      "title": "domutils: Deeply nested documents overflow the call stack during text extraction"
     },
     {
       "id": "GHSA-f65p-4m7j-42xc",
@@ -748,6 +780,14 @@
       "title": "shell-quote: `quote()` command injection via a line terminator in a token after a `{ comment }` token"
     },
     {
+      "id": "GHSA-pvqx-4ghw-x6gp",
+      "severity": "moderate",
+      "modules": [
+        "domutils"
+      ],
+      "title": "domutils: Comparing the positions of deeply nested nodes takes quadratic time"
+    },
+    {
       "id": "GHSA-q2hr-2g5m-vwhr",
       "severity": "moderate",
       "modules": [
@@ -804,6 +844,14 @@
       "title": "PostCSS has XSS via Unescaped </style> in its CSS Stringify Output"
     },
     {
+      "id": "GHSA-qx47-vpjg-465w",
+      "severity": "moderate",
+      "modules": [
+        "domutils"
+      ],
+      "title": "domutils: Deeply nested documents make find() and findAll() take quadratic time"
+    },
+    {
       "id": "GHSA-r28c-9q8g-f849",
       "severity": "high",
       "modules": [
@@ -858,14 +906,6 @@
         "vite"
       ],
       "title": "Vite: Files outside `server.fs.allow` could be served when project paths match system paths on non-Windows machine"
-    },
-    {
-      "id": "GHSA-rwwr-mcmf-whxp",
-      "severity": "high",
-      "modules": [
-        "plist"
-      ],
-      "title": "plist has uncontrolled recursion in its binary property-list parser"
     },
     {
       "id": "GHSA-rx4f-c7p8-82vq",

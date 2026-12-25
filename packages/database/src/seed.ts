@@ -143,7 +143,7 @@ async function seed() {
       {
         branchName: 'Kharis Manchester',
         regionId: uk!.id,
-        branchType: 'Satellite',
+        branchType: 'Phase2',
         address: '55 Portland Street',
         city: 'Manchester',
         postalCode: 'M1 3HP',
@@ -164,7 +164,7 @@ async function seed() {
       {
         branchName: 'Kharis Kumasi',
         regionId: ghana!.id,
-        branchType: 'Satellite',
+        branchType: 'Phase2',
         address: '8 Harper Road',
         city: 'Kumasi',
         phone: '+233551234567',
@@ -580,11 +580,14 @@ async function seed() {
   console.log(`✓ 3 guardian links (Lily 1, Maya 2, Noah deliberately none)`);
 
   // ── 4. Roles ────────────────────────────────────────────────
+  // Four roles were dropped here on 24/12/2026: Worship Lead, Youth
+  // Coordinator, Media Team and Welcome Team. None of them appeared in
+  // DB_ROLE_NAME_TO_FUNCTIONAL, so resolveGrants skipped them: you could grant
+  // one, a member_roles row was written, and no permission changed. That reads
+  // as authority given and is worse than the role's absence. The work they
+  // named is covered by Department Lead or Deputy over a K-Music, Media or
+  // Host Team department, which carries real capabilities.
   const [
-    worshipLeadRole,
-    youthCoordRole,
-    mediaTeamRole,
-    welcomeTeamRole,
     // Elisions — these roles ARE granted, but from section 14c, which looks
     // them up by name out of the roles table rather than relying on position.
     // This bindings list is POSITIONAL: a new row in `.values([...])` must get
@@ -604,10 +607,6 @@ async function seed() {
   ] = await db
     .insert(roles)
     .values([
-      { roleName: 'Worship Lead', description: 'Leads worship during services' },
-      { roleName: 'Youth Coordinator', description: 'Coordinates youth programs and activities' },
-      { roleName: 'Media Team', description: 'Handles audio/visual and online streaming' },
-      { roleName: 'Welcome Team', description: 'Greets and assists visitors at services' },
       {
         roleName: 'Safeguarding Lead',
         description: 'Authorised to view and manage safeguarding and health records for minors. Branch-scoped, and deliberately independent of branch leadership.',
@@ -672,39 +671,83 @@ async function seed() {
       },
     ])
     .returning();
-  console.log(`✓ 16 roles`);
+  console.log(`✓ 12 roles`);
 
   // ── 4b. Global Departments (master catalogue) ───────────────
-  const [
-    choirDept,
-    ushersDept,
-    /* dramaDept */,
-    hospitalityDept,
-    hostDept,
-    /* productionDept */, /* soundDept */, /* sanctuaryDept */,
-    /* newBelieversDept */, /* welfareDept */, /* childrensDept */, /* designDept */, /* socialMediaDept */,
-    adminDept,
-  ] = await db.insert(departments).values([
-    { departmentName: 'Choir', description: 'Vocal worship ministry', iconKey: 'music' },
-    { departmentName: 'Ushers', description: 'Welcome, seating and order', iconKey: 'users' },
+  //
+  // The church's own list of 38, the same set migration 0077 inserts. This is
+  // a catalogue of names, not of teams anyone runs: what a branch actually
+  // runs is `branch_departments` below, and a branch has only what somebody
+  // opens there. Nothing expects a branch to hold the full set.
+  //
+  // Kept in step with 0077 on purpose. The seed TRUNCATEs `departments` and
+  // re-inserts them here, so a department created by a migration and not
+  // repeated in this list does not survive a seed — the same trap that lost
+  // Membership Champion from the roles table.
+  //
+  // Two of these names are matched as exact strings in code and must not be
+  // edited casually:
+  //   * 'Admin' — its lead and deputy resolve as Branch Data Admin with no
+  //     role grant (auth/service.ts), and its active members can take
+  //     attendance and capture first-timers.
+  //   * 'Follow-Up Team' — assignments-service.ts joins on this literal to
+  //     decide who may assign on the branch follow-up queue. The church's list
+  //     said "Follow Up"; that string is deliberately not used anywhere.
+  //
+  // Looked up by name below rather than destructured by position: a 38-slot
+  // positional binding list is a silent-corruption waiting to happen.
+  const globalDepartments = await db.insert(departments).values([
+    { departmentName: 'Admin', description: 'Branch operations: operational data, service-day registers, first-timer captures. Lead and deputy hold branch data admin authority.', iconKey: 'clipboard' },
+    { departmentName: 'Audio Messages', description: 'Recording, editing and distribution of sermon audio', iconKey: 'audio-lines' },
+    { departmentName: 'Careers', description: 'Career support, mentoring and professional development', iconKey: 'briefcase' },
+    { departmentName: 'Children\'s Ministry', description: 'Sunday school and kids ministry', iconKey: 'baby' },
+    { departmentName: 'Data Protection', description: 'Data protection practice, subject requests and records of processing', iconKey: 'shield-check' },
     { departmentName: 'Drama', description: 'Drama and stage performances', iconKey: 'theater' },
+    { departmentName: 'Evangelism', description: 'Outreach and street evangelism', iconKey: 'megaphone' },
+    { departmentName: 'Events', description: 'Planning and running church events', iconKey: 'calendar' },
+    { departmentName: 'Finance', description: 'Offerings, accounts and financial reporting', iconKey: 'banknote' },
+    { departmentName: 'First Admin', description: 'First-timer administration: capture, welcome packs and handover to follow-up', iconKey: 'clipboard-check' },
+    { departmentName: 'Graphic Design', description: 'Graphic design and print', iconKey: 'palette' },
     { departmentName: 'Hospitality', description: 'Food, refreshments and guest care', iconKey: 'coffee' },
     { departmentName: 'Host Team', description: 'First-time guest hosts', iconKey: 'hand-wave' },
-    { departmentName: 'Production', description: 'Stage production and lighting', iconKey: 'lightbulb' },
-    { departmentName: 'Sound', description: 'Audio engineering and mixing', iconKey: 'headphones' },
-    { departmentName: 'Sanctuary Keepers', description: 'Cleaning and sanctuary preparation', iconKey: 'sparkles' },
+    { departmentName: 'K-Dancers', description: 'Dance ministry', iconKey: 'footprints' },
+    { departmentName: 'K-Group Admin', description: 'Administration of K-Groups: records, registers and reporting', iconKey: 'users-round' },
+    { departmentName: 'K-Music', description: 'Instrumentalists and the music team', iconKey: 'music-4' },
+    { departmentName: 'Marriage', description: 'Marriage ministry, preparation and couples\' support', iconKey: 'heart-handshake' },
+    { departmentName: 'Media', description: 'Video, livestream and visual media', iconKey: 'video' },
+    { departmentName: 'Membership Admin', description: 'Administration of the membership class programme', iconKey: 'id-card' },
+    { departmentName: 'Music/Choir', description: 'Vocal worship ministry', iconKey: 'music' },
     { departmentName: 'New Believers', description: 'New convert care and discipleship', iconKey: 'heart' },
-    { departmentName: 'Welfare', description: 'Pastoral care and benevolence', iconKey: 'hand-heart' },
-    { departmentName: "Children's Ministry", description: 'Sunday school and kids ministry', iconKey: 'baby' },
-    { departmentName: 'Design', description: 'Graphic design and print', iconKey: 'palette' },
+    { departmentName: 'Photography', description: 'Photography and image library', iconKey: 'camera' },
+    { departmentName: 'Prayers', description: 'Prayer ministry and intercession', iconKey: 'flame' },
+    { departmentName: 'Protocol', description: 'Protocol, ministers\' care and platform order', iconKey: 'shield' },
+    { departmentName: 'Safeguarding', description: 'Safeguarding practice, training and concern handling', iconKey: 'shield-alert' },
+    { departmentName: 'Sanctuary Keepers', description: 'Cleaning and sanctuary preparation', iconKey: 'sparkles' },
+    { departmentName: 'Security', description: 'Site security and crowd safety', iconKey: 'lock' },
+    { departmentName: 'Service Coordination', description: 'Running the service: order, timings and platform coordination', iconKey: 'list-checks' },
+    { departmentName: 'Set Up', description: 'Setting up and clearing the venue', iconKey: 'wrench' },
     { departmentName: 'Social Media', description: 'Online presence and content', iconKey: 'share' },
-    { departmentName: 'Admin', description: 'Branch operations: operational data, service-day registers, first-timer captures. Lead and deputy hold branch data admin authority.', iconKey: 'clipboard' },
-    // Owns the follow-up of first-timers and of members who aren't in any
-    // group yet. Distinct from Host Team, which greets guests on the day —
-    // this team makes contact during the week.
+    { departmentName: 'Sound', description: 'Audio engineering and mixing', iconKey: 'headphones' },
+    { departmentName: 'Spoken Word', description: 'Spoken word, poetry and compering', iconKey: 'mic' },
+    { departmentName: 'Tech', description: 'Technical infrastructure, equipment and IT support', iconKey: 'cpu' },
+    { departmentName: 'Uniform', description: 'Uniforms and departmental dress', iconKey: 'shirt' },
+    { departmentName: 'Ushers', description: 'Welcome, seating and order', iconKey: 'users' },
+    { departmentName: 'Wedding Ceremony Coordination', description: 'Coordination of wedding ceremonies held by the church', iconKey: 'cake' },
+    { departmentName: 'Welfare', description: 'Pastoral care and benevolence', iconKey: 'hand-heart' },
     { departmentName: 'Follow-Up Team', description: 'Contacts first-timers after their visit and members who are not yet in a fellowship or department', iconKey: 'phone' },
   ]).returning();
-  console.log(`✓ 15 global departments`);
+  const departmentByName = new Map(globalDepartments.map((d) => [d.departmentName, d]));
+  const deptNamed = (name: string) => {
+    const row = departmentByName.get(name);
+    if (!row) throw new Error(`Seed: no global department named "${name}"`);
+    return row;
+  };
+  const choirDept = deptNamed('Music/Choir');
+  const ushersDept = deptNamed('Ushers');
+  const hospitalityDept = deptNamed('Hospitality');
+  const hostDept = deptNamed('Host Team');
+  const adminDept = deptNamed('Admin');
+  console.log(`✓ ${globalDepartments.length} global departments`);
 
   // ── 4c. Branch Departments (smoke seed: 4 active instances) ─
   const [choirLondon, ushersAccra, /* hospitalityLondon */, hostTeamLondon, adminLondon, /* adminManchester */, /* adminAccra */] = await db.insert(branchDepartments).values([
@@ -1029,13 +1072,9 @@ async function seed() {
   console.log(`✓ 1 pending swap request`);
 
   // ── 5. Member Roles ─────────────────────────────────────────
-  await db.insert(memberRoles).values([
-    { memberId: leaderSarah!.id, roleId: worshipLeadRole!.id, branchId: london!.id, scopeKind: 'branch', scopeId: london!.id },
-    { memberId: regularMembers[0]!.id, roleId: welcomeTeamRole!.id, branchId: london!.id, scopeKind: 'branch', scopeId: london!.id },
-    { memberId: leaderDavid!.id, roleId: youthCoordRole!.id, branchId: accra!.id, scopeKind: 'branch', scopeId: accra!.id },
-    { memberId: regularMembers[1]!.id, roleId: mediaTeamRole!.id, branchId: accra!.id, scopeKind: 'branch', scopeId: accra!.id },
-  ]);
-  console.log(`✓ 5 member-role assignments`);
+  // Deliberately empty. This section granted Worship Lead, Welcome Team,
+  // Youth Coordinator and Media Team — the four roles dropped in section 4.
+  // Every grant that confers something is written in 5a and 14c instead.
 
   // ── 5a. Branch System Admin assignments ─────────────────────
   // Highest branch tier — can assign/revoke roles within their branch.
@@ -1664,7 +1703,7 @@ async function seed() {
       memberId: leaderSarah!.id,
       category: 'uniform',
       eventType: 'uniform.schedule_set',
-      payload: { departmentName: 'Choir', outfitName: 'Summer whites' },
+      payload: { departmentName: 'Music/Choir', outfitName: 'Summer whites' },
       sentAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000),
       branchId: london!.id,
     },
@@ -1919,16 +1958,16 @@ async function seed() {
   const allDepts = await db.select().from(departments);
   const deptByName = new Map(allDepts.map((d) => [d.departmentName, d]));
   const newBranchDeptSpecs = [
-    { branch: manchester!, deptName: 'Choir',             lead: manchesterMinister,                             description: 'Manchester choir under Minister Elijah.' },
+    { branch: manchester!, deptName: 'Music/Choir',             lead: manchesterMinister,                             description: 'Manchester choir under Minister Elijah.' },
     { branch: manchester!, deptName: 'Ushers',            lead: findExtra('hannah.peters@kairos.local'),     description: 'Manchester welcome and seating team.' },
     { branch: manchester!, deptName: 'Sanctuary Keepers', lead: findExtra('micah.odumosu@kairos.local'),     description: 'Manchester sanctuary care.' },
-    { branch: accra!,      deptName: 'Choir',             lead: findExtra('kojo.boateng@kairos.local'),      description: 'Accra choir ministry.' },
+    { branch: accra!,      deptName: 'Music/Choir',             lead: findExtra('kojo.boateng@kairos.local'),      description: 'Accra choir ministry.' },
     { branch: accra!,      deptName: 'Sound',             lead: findExtra('kwesi.frimpong@kairos.local'),    description: 'Accra sound engineering.' },
     // (accra, Admin) already created by the smoke seed above — do not re-add.
-    { branch: kumasi!,     deptName: 'Choir',             lead: findExtra('kwabena.osei@kairos.local'),      description: 'Kumasi choir ministry.' },
+    { branch: kumasi!,     deptName: 'Music/Choir',             lead: findExtra('kwabena.osei@kairos.local'),      description: 'Kumasi choir ministry.' },
     { branch: kumasi!,     deptName: 'Ushers',            lead: kumasiMinister,                                 description: 'Kumasi ushers under Minister Nana.' },
     { branch: kumasi!,     deptName: 'Admin',             lead: findExtra('adjoa.antwi@kairos.local'),       description: 'Kumasi admin desk.' },
-    { branch: freetown!,   deptName: 'Choir',             lead: findExtra('adama.turay@kairos.local'),       description: 'Freetown choir.' },
+    { branch: freetown!,   deptName: 'Music/Choir',             lead: findExtra('adama.turay@kairos.local'),       description: 'Freetown choir.' },
     { branch: freetown!,   deptName: 'Admin',             lead: freetownMinister,                               description: 'Freetown admin desk.' },
     // Follow-up teams — the owners of first-timer and no-group follow-ups.
     { branch: london!,     deptName: 'Follow-Up Team',    lead: leaderSarah!,                                description: 'London follow-up team: first-timers and members not yet in a group.' },
@@ -1958,15 +1997,15 @@ async function seed() {
 
   const findBd = (branchId: string, deptName: string) =>
     newBranchDepts.find((bd) => bd.branchId === branchId && bd.departmentId === deptByName.get(deptName)!.id)!;
-  const choirManchester     = findBd(manchester!.id, 'Choir');
+  const choirManchester     = findBd(manchester!.id, 'Music/Choir');
   const ushersManchester    = findBd(manchester!.id, 'Ushers');
   const sanctuaryManchester = findBd(manchester!.id, 'Sanctuary Keepers');
-  const choirAccra          = findBd(accra!.id, 'Choir');
+  const choirAccra          = findBd(accra!.id, 'Music/Choir');
   const soundAccra          = findBd(accra!.id, 'Sound');
-  const choirKumasi         = findBd(kumasi!.id, 'Choir');
+  const choirKumasi         = findBd(kumasi!.id, 'Music/Choir');
   const ushersKumasi        = findBd(kumasi!.id, 'Ushers');
   const adminKumasi         = findBd(kumasi!.id, 'Admin');
-  const choirFreetown       = findBd(freetown!.id, 'Choir');
+  const choirFreetown       = findBd(freetown!.id, 'Music/Choir');
   const adminFreetown       = findBd(freetown!.id, 'Admin');
 
   // ── 15a. Department members ── lead + up to 4 more from the same branch pool.

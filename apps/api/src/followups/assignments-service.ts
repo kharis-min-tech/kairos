@@ -13,6 +13,7 @@ import {
 import type { AuthContext } from '@kairos/types';
 import { FunctionalRole } from '@kairos/types';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@kairos/utils';
+import { FOLLOW_UP_TEAM_DEPARTMENT } from '../lib/department-names';
 import { isLiveAssignment, type FollowupContext } from '../lib/followup-tier';
 import type {
   AssignFollowupInput,
@@ -43,7 +44,7 @@ import type {
  */
 
 /** The Follow-Up Team is seeded in every branch and is the branch queue's owner. */
-const FOLLOW_UP_TEAM = 'Follow-Up Team';
+const FOLLOW_UP_TEAM = FOLLOW_UP_TEAM_DEPARTMENT;
 
 /** Whoever currently holds the Main Pastor row for this branch. */
 function isBranchMainPastor(auth: AuthContext, branchId: string): boolean {

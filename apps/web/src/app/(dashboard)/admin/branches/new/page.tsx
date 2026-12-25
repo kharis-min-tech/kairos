@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useCreateBranch, useRegions } from '@/hooks/use-branches';
 import { AddressAutofillGroup, Button, Input, Label, Card, CardContent, CardHeader, CardTitle, CardDescription, CustomSelect } from '@kairos/ui';
-import { BranchType } from '@kairos/types';
+import { BranchType, BranchTypeLabel } from '@kairos/types';
 import { useForm, Controller } from 'react-hook-form';
 import { DateSelect } from '@/components/date-select';
 import { useAuthStore } from '@/lib/auth-store';
@@ -109,7 +109,7 @@ export default function NewBranchPage() {
                 value={watch('branchType') ?? ''}
                 onValueChange={(v) => setValue('branchType', v as FormValues['branchType'])}
                 placeholder="Select type"
-                options={Object.values(BranchType).map((t) => ({ value: t, label: t }))}
+                options={Object.values(BranchType).map((t) => ({ value: t, label: BranchTypeLabel[t] }))}
               />
             </div>
 

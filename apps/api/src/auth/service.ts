@@ -26,6 +26,7 @@ import { readSetting } from '../lib/secret-env';
 import { MFA_TOKEN_KIND } from '../lib/token-kinds';
 import { hasConfirmedFactor, mfaIsRequiredFor } from './mfa';
 import type { AuthSecrets } from '../lib/auth-secrets';
+import { ADMIN_DEPARTMENT } from '../lib/department-names';
 import { dispatchNotification } from '../notifications/service';
 import { recordAuditEvent } from '../audit/service';
 import { NotificationEventType, AuditAction, AuditOutcome } from '@kairos/types';
@@ -271,7 +272,7 @@ export async function resolveBranchAdminAuthority(
       .where(
         and(
           eq(branchDepartments.isActive, true),
-          eq(departments.departmentName, 'Admin'),
+          eq(departments.departmentName, ADMIN_DEPARTMENT),
           or(
             eq(branchDepartments.leadMemberId, memberId),
             eq(branchDepartments.deputyMemberId, memberId),

@@ -31,7 +31,9 @@ export const branches = pgTable('branches', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('uq_branches_name_region').on(table.branchName, table.regionId),
-  sql`CHECK (branch_type IN ('Main', 'Satellite', 'Cell', 'Campus', 'Online'))`,
+  // Emitted as DDL for the first time by 0078 — the bare sql`CHECK (...)` here
+  // is documentation only, as 0054 records for branch_leadership.
+  sql`CHECK (branch_type IN ('Main', 'Phase2'))`,
 ]);
 
 export const branchesRelations = relations(branches, ({ one, many }) => ({

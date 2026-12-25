@@ -28,6 +28,7 @@ import {
 } from '@kairos/ui-native';
 import {
   BranchType as BranchTypeEnum,
+  BranchTypeLabel,
   type BranchType,
   type CreateBranchRequest,
   type ServiceSchedule,
@@ -98,7 +99,7 @@ export function BranchForm({
   const [branchName, setBranchName] = useState(initial?.branchName ?? '');
   const [regionId, setRegionId] = useState(initial?.regionId ?? '');
   const [branchType, setBranchType] = useState<BranchType>(
-    initial?.branchType ?? BranchTypeEnum.Satellite,
+    initial?.branchType ?? BranchTypeEnum.Main,
   );
   const [address, setAddress] = useState(initial?.address ?? '');
   const [city, setCity] = useState(initial?.city ?? '');
@@ -218,7 +219,7 @@ export function BranchForm({
                   <Text
                     style={[styles.radioChipLabel, active && styles.radioChipLabelActive]}
                   >
-                    {t}
+                    {BranchTypeLabel[t]}
                   </Text>
                 </Pressable>
               );

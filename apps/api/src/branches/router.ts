@@ -25,6 +25,7 @@ import {
 import {
   listBranches,
   listWritableBranches,
+  listBranchLocations,
   getBranch,
   createBranch,
   updateBranch,
@@ -93,6 +94,14 @@ branchesRouter.get('/', async (c) => {
 branchesRouter.get('/writable', async (c) => {
   const auth = getAuth(c);
   const data = await listWritableBranches(db, auth);
+  return c.json(successResponse(data));
+});
+
+// Also before '/:id'. Church-wide and ungated beyond authentication, unlike
+// '/' — see `listBranchLocations` for why the fellowship map cannot be driven
+// from a grant-filtered list.
+branchesRouter.get('/locations', async (c) => {
+  const data = await listBranchLocations(db);
   return c.json(successResponse(data));
 });
 

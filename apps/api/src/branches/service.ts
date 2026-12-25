@@ -1,4 +1,4 @@
-import { eq, and, count, inArray, sql, type SQL } from 'drizzle-orm';
+import { eq, and, count, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import {
   branches,
@@ -183,6 +183,49 @@ export async function listBranches(db: Database, auth: AuthContext) {
     conditions.push(inArray(branches.id, visible));
   }
   return selectBranches(db, conditions);
+}
+
+/**
+ * Every active branch that has coordinates, carrying nothing but its name and
+ * where it is.
+ *
+ * Deliberately NOT grant-filtered, unlike [[listBranches]]. This feeds the
+ * fellowship map, which is a "find a fellowship near you" surface: a member
+ * with no grant gets exactly one branch out of `listBranches`, so a map
+ * driven from it would plot a single pin and tell everybody their nearest
+ * branch is the one they already attend. `listFellowshipsForMap` is
+ * church-wide for the same reason, and the mobile map already reads it.
+ *
+ * The widening is safe because the row carries no member data and nothing
+ * about a branch a church does not publish about itself: name, type, city,
+ * country and coordinates. Authentication is still required — this is not
+ * `/api/public/branches`, which stays name-only.
+ *
+ * Rows without coordinates are filtered out here rather than at the caller,
+ * because a pin is the only thing this endpoint exists to place.
+ */
+export async function listBranchLocations(db: Database) {
+  return db
+    .select({
+      id: branches.id,
+      branchName: branches.branchName,
+      branchType: branches.branchType,
+      city: branches.city,
+      regionName: regions.regionName,
+      country: regions.country,
+      latitude: branches.latitude,
+      longitude: branches.longitude,
+    })
+    .from(branches)
+    .innerJoin(regions, eq(branches.regionId, regions.id))
+    .where(
+      and(
+        eq(branches.isActive, true),
+        isNotNull(branches.latitude),
+        isNotNull(branches.longitude),
+      ),
+    )
+    .orderBy(branches.branchName);
 }
 
 /**

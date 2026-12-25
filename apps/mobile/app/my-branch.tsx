@@ -30,7 +30,11 @@ import {
   type ThemeColors,
   useColors,
 } from '@kairos/ui-native';
-import type { BranchWithRegion } from '@kairos/types';
+import {
+  BranchType as BranchTypeEnum,
+  branchTypeLabel,
+  type BranchWithRegion,
+} from '@kairos/types';
 import { alert } from '@/lib/alert';
 import { api } from '@/lib/api-client';
 import { useCapabilities } from '@/lib/capabilities';
@@ -172,8 +176,12 @@ export default function MyBranch() {
             >
               <View style={styles.heroBadgeRow}>
                 <Text style={styles.heroEyebrow}>{active.regionName?.toUpperCase()}</Text>
-                {active.branchType === 'Main' ? (
-                  <Badge label="Main" variant="gold" size="sm" />
+                {active.branchType ? (
+                  <Badge
+                    label={branchTypeLabel(active.branchType, true)}
+                    variant={active.branchType === BranchTypeEnum.Main ? 'gold' : 'neutral'}
+                    size="sm"
+                  />
                 ) : null}
               </View>
               <Text style={styles.heroTitle}>{active.branchName}</Text>

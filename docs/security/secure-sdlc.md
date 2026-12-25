@@ -126,8 +126,8 @@ Said plainly, because a document that implies otherwise is worse than useless:
 
 **"The npm audit gate is green" needs one qualification, because on its own the
 sentence is misleading.** The gate is green *against a baseline*, and that
-baseline — `.github/npm-audit-baseline.json`, regenerated 22 December 2026 —
-holds **129 accepted advisories, of which 7 are critical**. It exists so CI can
+baseline — `.github/npm-audit-baseline.json`, regenerated 24 December 2026 —
+holds **134 accepted advisories, of which 7 are critical**. It exists so CI can
 fire
 on a *new* advisory rather than on the standing backlog of a monorepo this size,
 which is the right design. But a register that records "Next.js: Unauthenticated
@@ -147,6 +147,72 @@ advisory being wrong.** (Seven advisories across six rows below: the two
 | `GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr` | `tinypool` | Reached only via `vitest` — the test runner. It is a dev dependency and appears in no deployed bundle. Exploiting it requires already being able to run the test suite, which means already having the repository. |
 | `GHSA-pqg4-j6r4-53mv` | `shell-quote` | Reached via `drizzle-kit → gel` (a local CLI) and `react-native → react-devtools-core` (dev only). Neither ships. |
 | `GHSA-p4f5-76q4-ffq7` | `vite` | **The dev server specifically**, which nothing here runs: the docs site is built static by `vitepress build` and the other copy belongs to `vitest`. No workspace script or config sets `--host`, `server.host` or `0.0.0.0`. Full rationale in "The December dev-toolchain batch" below. |
+
+### The domutils batch, and one advisory fixed rather than recorded — 24 December 2026
+
+Seven advisories entered between 22 and 24 December, again against a lockfile
+nobody had touched, on a pull request that changed no dependency. **One was
+fixed. Six are recorded.** Separately, `GHSA-rwwr-mcmf-whxp` (`plist`) left the
+register on its own: `plist@3.1.1` is still installed, and `npm audit` no longer
+reports an advisory against it, so it was withdrawn or re-scoped upstream. The
+register went 129 → 134: six in, one out.
+
+**Fixed: `GHSA-mc5p-3gj7-h877` (`es-toolkit`, high).** `compat/template`
+compiles attacker-controlled options into executable source. Reached via
+`recharts@3.10.1`, which declares `es-toolkit@^1.39.3`, and the fix lands in
+`1.53.1`. `npm audit fix` was not usable — it still resolves the tree by
+downgrading `expo` from 54 to 49 — but `npm update es-toolkit` moves it to
+`1.54.0` inside the range `recharts` already allows. The change is five lines of
+`package-lock.json` and nothing in any `package.json`.
+
+Worth saying that it was fixed even though it was not reachable: `recharts`
+imports `get`, `isEqual`, `last`, `maxBy`, `minBy`, `omit`, `range`, `sortBy`,
+`sumBy`, `throttle` and `uniqBy` from `es-toolkit/compat`, and never `template`.
+A patch bump inside a range the dependency already accepts is cheaper than the
+paragraph justifying keeping it, so it does not belong in a debt register.
+
+**Recorded: six `domutils` advisories, two high and four moderate.**
+
+| Advisory | Severity | Title |
+|---|---|---|
+| `GHSA-42h4-gpjh-8xhf` | high | Many nodes from deeply nested or wide documents cause excessive CPU use in `removeSubsets()` |
+| `GHSA-67qx-9g9r-35qr` | high | Nested feed items multiply media objects in `getFeed()` |
+| `GHSA-qx47-vpjg-465w` | moderate | Deeply nested documents make `find()` and `findAll()` take quadratic time |
+| `GHSA-f3vc-4w2g-4762` | moderate | Deeply nested documents overflow the call stack during text extraction |
+| `GHSA-5pwf-qwq7-cwxj` | moderate | Deeply nested documents overflow the call stack in `findOne()`, `existsOne()` and `getElementById()` |
+| `GHSA-pvqx-4ghw-x6gp` | moderate | Comparing the positions of deeply nested nodes takes quadratic time |
+
+All six are denial of service by deeply nested or very wide document trees.
+There is one path to `domutils` in the whole tree:
+`@kairos/mobile → react-native-svg@15.12.1 → css-select@5.2.2 → domutils@3.2.2`.
+
+**Two independent reasons none of them is reachable**, both checked in the
+installed source rather than inferred:
+
+1. **`react-native-svg` does not use `domutils`' implementations.** It passes
+   `css-select` its own complete adapter over its SVG AST
+   (`node_modules/react-native-svg/src/css/css.tsx:189`), supplying its own
+   `removeSubsets`, `existsOne`, `findOne`, `findAll`, `getParent`,
+   `getChildren`, `getText`, `getName`, `getSiblings`, `hasAttrib` and
+   `getAttributeValue`. Every function named in the six advisories is in that
+   list, so the vulnerable code is shadowed, not called. Its `getText` is a stub
+   returning `''`. And `getFeed()` is an RSS/Atom parser that `css-select` has no
+   route to at all.
+2. **That file is never entered.** The CSS-inlining path exists for `SvgCss`,
+   `SvgXml` and `SvgUri`, which parse SVG markup with an embedded `<style>`
+   element. Nothing in `apps/mobile` or `packages/ui-native` imports any of the
+   three: every use of `react-native-svg` here is the JSX element API (`Svg`,
+   `Path`, `Rect`, `Circle`, `G`, `Defs`), which does no selector matching.
+
+Even setting both aside, the input would have to be an SVG document the app
+itself renders, and the worst outcome is the app exhausting its own CPU on a
+phone. No member data is exposed and no server is affected.
+
+**There is no upstream fix to take.** `npm audit` reports `fixAvailable: false`
+for `domutils`, `css-select` and `react-native-svg` alike: the advisory range is
+`domutils@<=4.0.2` and `css-select@5.2.2` pins it. It clears when `css-select`
+releases against a patched `domutils` and `react-native-svg` picks that up. An
+upstream wait, not work here. Re-check before the next release.
 
 ### The December dev-toolchain batch — 22 December 2026
 
