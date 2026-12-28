@@ -28,11 +28,72 @@ export function bindMailerEnv(secrets: Partial<MailerSecrets>): void {
     awsAccessKeyId: secrets.awsAccessKeyId ?? '',
     awsSecretAccessKey: secrets.awsSecretAccessKey ?? '',
     awsRegion: secrets.awsRegion ?? 'eu-west-2',
-    emailFrom: secrets.emailFrom ?? '"Kharis Church" <noreply@kharis.org>',
+    emailFrom: secrets.emailFrom ?? '',
     frontendUrl: secrets.frontendUrl ?? 'http://localhost:3002',
     configurationSetName: secrets.configurationSetName,
   };
   _awsClient = null;
+}
+
+/**
+ * Whether we can *positively prove* this is not a deployed environment.
+ *
+ * Copied in shape from `apps/api/src/lib/secret-env.ts`, deliberately rather
+ * than imported: `@kairos/utils` does not depend on the API, and the API's
+ * version takes a Hono `Context` the mailer never has.
+ *
+ * An allowlist, not `!== 'production'`. The Workers runtime sets no `NODE_ENV`
+ * we control, so a negative check reads "not production" *in* production and
+ * hands back the committed default, which is the bug this exists to remove.
+ */
+function isLocalOrTest(): boolean {
+  if (typeof process === 'undefined' || !process.env) return false;
+  if (process.env['VITEST']) return true;
+  const nodeEnv = process.env['NODE_ENV'];
+  return nodeEnv === 'test' || nodeEnv === 'development';
+}
+
+/**
+ * Obviously not a real sender. Reachable only where `isLocalOrTest()` can
+ * prove we are on a developer's machine, and never used against SES: a
+ * machine with no AWS credentials returns from `sendEmail` before this is
+ * read.
+ */
+const DEV_ONLY_EMAIL_FROM = '"Kharis Church (local dev)" <dev@localhost>';
+
+/**
+ * The From address, or a failed send.
+ *
+ * This used to default to `"Kharis Church" <noreply@kharis.org>`, which was
+ * the apex and is no longer the sending domain. Two things were wrong with
+ * that, and the second is the reason this function exists.
+ *
+ * It sent as the wrong domain. Production sends from `ikharis.kharis.org`
+ * (see `docs/security/email-deliverability.md` §5), and the production IAM
+ * policy is scoped to that identity with a `ses:FromAddress` condition, so a
+ * send as the apex is refused with `AccessDenied` rather than delivered.
+ *
+ * And the failure taught nobody anything. `AccessDenied` on every email, with
+ * a From address nothing in the configuration mentions, reads as a broken IAM
+ * policy. The tempting fix is to widen the policy, which would undo the
+ * reason the subdomain was chosen. Naming the missing variable costs one
+ * throw and removes that whole detour.
+ *
+ * `key-management.md` §1 records the same defect in `JWT_SECRET` and
+ * `SELF_CHECK_IN_QR_SECRET`, both closed on 8 November 2026. This one was
+ * missed because it is in `packages/utils`, outside the sweep.
+ */
+function requireEmailFrom(secrets: MailerSecrets): string {
+  if (secrets.emailFrom) return secrets.emailFrom;
+  if (isLocalOrTest()) return DEV_ONLY_EMAIL_FROM;
+  throw new Error(
+    'EMAIL_FROM is not set. This environment refuses to fall back to a ' +
+      'committed default, because the old default sent as the apex domain ' +
+      'and the production IAM policy denies that, which surfaces as an ' +
+      'opaque SES AccessDenied. Set it with ' +
+      '`wrangler secret put EMAIL_FROM` (add `--env staging` for staging), ' +
+      'to \'"Kharis Church" <noreply@ikharis.kharis.org>\' in production.',
+  );
 }
 
 function getSecrets(): MailerSecrets {
@@ -42,7 +103,7 @@ function getSecrets(): MailerSecrets {
       awsAccessKeyId: process.env['AWS_ACCESS_KEY_ID'] ?? '',
       awsSecretAccessKey: process.env['AWS_SECRET_ACCESS_KEY'] ?? '',
       awsRegion: process.env['AWS_REGION'] ?? 'eu-west-2',
-      emailFrom: process.env['EMAIL_FROM'] ?? '"Kharis Church" <noreply@kharis.org>',
+      emailFrom: process.env['EMAIL_FROM'] ?? '',
       frontendUrl: process.env['FRONTEND_URL'] ?? 'http://localhost:3002',
       configurationSetName: process.env['SES_CONFIGURATION_SET'] || undefined,
     };
@@ -135,9 +196,14 @@ async function sendEmail(to: string, subject: string, html: string): Promise<voi
     return;
   }
 
+  // Resolved here rather than in `getSecrets` so that a developer with no AWS
+  // credentials still returns above instead of throwing: the only callers who
+  // reach this line are about to talk to SES.
+  const fromAddress = requireEmailFrom(s);
+
   const url = `https://email.${s.awsRegion}.amazonaws.com/v2/email/outbound-emails`;
   const payload: Record<string, unknown> = {
-    FromEmailAddress: s.emailFrom,
+    FromEmailAddress: fromAddress,
     Destination: { ToAddresses: [to] },
     Content: {
       Simple: {
