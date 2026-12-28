@@ -241,6 +241,42 @@ cost of a third set of DNS records. So §2 still holds in full: **DKIM
 alignment is the only path to a DMARC pass**, now on `ikharis.kharis.org`
 rather than the apex. Verify it there.
 
+#### The apex is verified, and the subdomain identity is still wanted
+
+Re-opened and re-decided on 28/12/2026, once `kharis.org` had been verified as
+an SES identity. Recorded here because the question will come back: the apex
+identity does cover the subdomain, so this looks like duplicated work.
+
+**What the apex alone would give.** An SES domain identity covers that domain
+and every subdomain, so a verified `kharis.org` authorises sending as
+`noreply@ikharis.kharis.org` with no second identity. SES signs subdomain mail
+with the parent identity's DKIM key, giving `d=kharis.org`. The DMARC record
+carries no `adkim=` tag, so alignment is relaxed by default, and relaxed DKIM
+alignment passes whenever the signing domain and the `From:` domain share an
+organizational domain. These do. **So the apex alone would deliver**, and that
+is not the reason to add the subdomain.
+
+**The reason is the IAM resource boundary.** The policy in §4 names an identity
+ARN, and `identity/kharis.org` authorises sending from any address on the whole
+domain. A leaked production key could then send as `pastor@kharis.org` or
+`finance@kharis.org`, and the only thing standing in the way is the
+`ses:FromAddress` condition. A condition is one policy edit or one careless
+copy away from gone; a resource boundary is not. Scoped to
+`identity/ikharis.kharis.org`, the worst a leaked key can do is send as a
+subdomain nobody trusts for anything else. For an organisation holding
+safeguarding records, a key that can impersonate the senior pastor by email is
+a materially worse incident than one that cannot.
+
+**The reputation argument also got stronger.** The apex carries five senders,
+not the four counted in §2: Microsoft 365, BoldDesk, Brevo, and SendGrid,
+whose selectors are published at `s1._domainkey.kharis.org` and
+`s2._domainkey.kharis.org`, plus Kairos. The SES account is shared too: it
+holds `kharis-app` and `kharis-website` configuration sets alongside
+`kairos-transactional` and `kairos-staging`. Kairos will be the highest-volume
+automated sender of the five once 23 branches are live, and mailbox providers
+score reputation partly at the DKIM `d=` domain, which is the same domain the
+church's staff mail aligns to.
+
 ### `noreply@` stays unmonitored, and that is correct
 
 An earlier draft of this document, following the launch plan, said the From

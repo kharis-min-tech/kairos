@@ -56,14 +56,17 @@ The short version:
       Easy DKIM
 - [ ] Publish the three DKIM CNAMEs on `ikharis.kharis.org`, and wait for the
       identity to read as verified
-- [ ] Confirm the `kairos-transactional` configuration set exists in `eu-west-2`
-      and has an event destination for bounces, complaints and deliveries
+- [x] Confirm the `kairos-transactional` configuration set exists in `eu-west-2`
+      and has an event destination for bounces, complaints and deliveries.
+      Confirmed 28/12/2026. The account also holds `kairos-staging`,
+      `kharis-app` and `kharis-website`, so it is shared with other church
+      properties
 - [ ] Create a production IAM user, separate from staging's, with the policy
       from §4 of that document. **It needs both ARNs**, the identity and the
       configuration set, because the code always names the configuration set on
       a send and SES then authorises both resources. An identity-only policy
       denies every send and does not reproduce in the Policy Simulator
-- [ ] Confirm `eu-west-2` is out of the sandbox
+- [x] Confirm `eu-west-2` is out of the sandbox. Confirmed 28/12/2026
 
 **DMARC is `p=reject` on `kharis.org`, with no `sp=`, so the subdomain inherits
 it.** DKIM alignment is the only way mail passes. SPF alignment is judged on the
