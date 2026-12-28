@@ -267,6 +267,15 @@ subdomain nobody trusts for anything else. For an organisation holding
 safeguarding records, a key that can impersonate the senior pastor by email is
 a materially worse incident than one that cannot.
 
+**The one real argument for the apex, and why it does not apply here.** A
+brand-new subdomain has no sending reputation. It starts cold, and a cold
+domain sending to 23 branches at once can be throttled or filtered, where the
+apex has history. That is the serious case against, and it is answered by a
+decision taken for unrelated reasons: **the rollout is the warm-up.** Reading
+is the pilot and branches open one at a time, which is the gradual volume ramp
+a deliberate domain-warming plan would have had to engineer. Do not collapse
+that phasing into a single launch without revisiting this paragraph.
+
 **The reputation argument also got stronger.** The apex carries five senders,
 not the four counted in §2: Microsoft 365, BoldDesk, Brevo, and SendGrid,
 whose selectors are published at `s1._domainkey.kharis.org` and
