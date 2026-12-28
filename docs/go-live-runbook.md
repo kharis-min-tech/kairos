@@ -155,7 +155,7 @@ Microsoft and Apple client triples; `PILOT_INTEREST_NOTIFY_TO`.
 `https://ikharis.kharis.org`, and `NEXT_PUBLIC_MAPBOX_TOKEN`.
 
 **Set nothing for consent.** The five `CONSENT_VERSION_*` values default to
-`2026-12-v4` in `apps/api/src/consent/service.ts`, which is already the version
+`2026-12-v5` in `apps/api/src/consent/service.ts`, which is already the version
 part 0 shipped. Setting them as secrets would create a second place for them to
 drift, and a drift there locks every member out of every route until they
 re-accept.
