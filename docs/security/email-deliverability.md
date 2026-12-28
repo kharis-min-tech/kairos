@@ -220,6 +220,37 @@ which is the realistic harm named in `key-management.md:367`. The cost is that
 changing `EMAIL_FROM` without changing the policy breaks all mail. Keep the
 two together, or drop the condition.
 
+### Do not create this user from the SES console
+
+Learned the hard way on 28/12/2026. SES offers **Create IAM credentials** from
+its own pages, and it is the obvious path. It does not create a standalone
+user: it adds the new user to a shared IAM group called
+`AWSSESSendingGroupDoNotRename` and grants sending through an **inline group
+policy** named `AmazonSesSendingAccess`.
+
+Editing the policy on that user therefore edits it for **every other user in
+the group**, which in this account includes the senders behind the
+`kharis-app` and `kharis-website` configuration sets. Applying the scoped
+policy above to the group stopped all of them sending, and the explicit Deny
+made it absolute, because a Deny cannot be overridden by any Allow anywhere.
+
+Two things make this worse than an ordinary misconfiguration:
+
+- The group's name warns you off **renaming** it and says nothing about the
+  thing that actually causes harm, which is editing shared policy through a
+  path that looks per-user.
+- The policy is **inline**, so it has no version history and no Versions tab.
+  There is no one-click rollback. The exact original is recoverable only from
+  the CloudTrail `PutGroupPolicy` event that first wrote it, whose
+  `requestParameters.policyDocument` holds it verbatim.
+
+**So: create the IAM user in IAM, not in SES.** Add no groups, and attach the
+policy above to that user alone. If the SES path has already been taken,
+restore the group policy to what SES wrote, remove the user from the group,
+and only then attach the scoped policy to the user. Leaving the user in the
+group re-grants it `Resource: "*"`, which defeats the resource boundary that
+is the entire reason for §5's subdomain decision.
+
 ---
 
 ## 5. `EMAIL_FROM`: the decisions taken on 25/12/2026

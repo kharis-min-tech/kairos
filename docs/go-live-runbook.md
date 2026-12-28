@@ -72,11 +72,16 @@ The short version:
       Confirmed 28/12/2026. The account also holds `kairos-staging`,
       `kharis-app` and `kharis-website`, so it is shared with other church
       properties
-- [ ] Create a production IAM user, separate from staging's, with the policy
-      from §4 of that document. **It needs both ARNs**, the identity and the
-      configuration set, because the code always names the configuration set on
-      a send and SES then authorises both resources. An identity-only policy
-      denies every send and does not reproduce in the Policy Simulator
+- [x] Create a production IAM user, separate from staging's, with the policy
+      from §4 of that document. Done 28/12/2026. **It needs both ARNs**, the
+      identity and the configuration set, because the code always names the
+      configuration set on a send and SES then authorises both resources. An
+      identity-only policy denies every send and does not reproduce in the
+      Policy Simulator.
+      **Create it in IAM, not from the SES console.** The SES path adds the
+      user to a shared group and grants through an inline group policy, so
+      editing "its" policy edits every other sender in the account. See §4 of
+      the deliverability doc, which now records how to recover from that
 - [x] Confirm `eu-west-2` is out of the sandbox. Confirmed 28/12/2026
 
 **DMARC is `p=reject` on `kharis.org`, with no `sp=`, so the subdomain inherits
