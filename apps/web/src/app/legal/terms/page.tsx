@@ -2,8 +2,8 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Terms & Conditions | Kharis Church',
-  description: 'Terms of use for iKharis, the Kharis Church administration platform.',
+  title: 'Terms & Conditions | Kharis Ministries',
+  description: 'Terms of use for iKharis, the Kharis Ministries administration platform.',
 };
 
 /**
@@ -34,8 +34,37 @@ export const metadata: Metadata = {
  * Admins, safeguarding leads, membership admins, new believers mentors and
  * Main Pastors. `hasPrivilegedRole` was widened to match; see the comment
  * there, which is where the detail lives.
+ *
+ * ── 2026-12-v5, 28/12/2026 ─────────────────────────────────────
+ *
+ * The registered charity is named. "Kharis Ministries" is the name on
+ * government records and it is what the privacy statement and the Gift Aid
+ * pages already use, because a statutory reader and an HMRC declaration both
+ * need the registered entity. The other three documents said "Kharis Church"
+ * throughout and named the entity nowhere, so none of them identified who the
+ * member was actually agreeing with.
+ *
+ * The terms, the acceptable use policy, the confidentiality undertaking and
+ * the email templates now say Kharis Ministries throughout. Each of the three
+ * documents keeps exactly one mention of the other name, in its opening
+ * clause, so a member who only knows the church by its common name can still
+ * tell these are the same body:
+ *
+ *   "...the internal church administration platform of Kharis Ministries
+ *    ("we", "us", "the church"), the registered charity also known as
+ *    Kharis Church."
+ *
+ * Everyday product copy is deliberately not swept: login, sign up, profile,
+ * the documentation site and the mobile app all keep Kharis Church. A
+ * charity's registered name and its common name are legitimately different,
+ * and a member signing in is not a statutory reader.
+ *
+ * Done before launch deliberately. No member has accepted anything in
+ * production yet, so this bump costs nothing today. The same edit after the
+ * first sign-in is a church-wide forced re-accept, because consent-gate.ts
+ * 403s every route but deletion and export until each member accepts again.
  */
-const TERMS_VERSION = '2026-12-v4';
+const TERMS_VERSION = '2026-12-v5';
 const TERMS_EFFECTIVE_DATE = '23 July 2026';
 
 export default function TermsPage() {
@@ -54,8 +83,9 @@ export default function TermsPage() {
       <section className="space-y-3">
         <p>
           These terms govern your use of iKharis, the internal church
-          administration platform of Kharis Church (&ldquo;we&rdquo;,
-          &ldquo;us&rdquo;, &ldquo;the church&rdquo;). By creating an account
+          administration platform of <strong>Kharis Ministries</strong>
+          (&ldquo;we&rdquo;, &ldquo;us&rdquo;, &ldquo;the church&rdquo;), the
+          registered charity also known as Kharis Church. By creating an account
           or using iKharis, you agree to be bound by them. If you do not
           accept them, please do not use iKharis.
         </p>
@@ -69,7 +99,7 @@ export default function TermsPage() {
       <Section title="1. Your account">
         <ul className="list-disc space-y-1 pl-6">
           <li>
-            iKharis accounts are for individual members of Kharis Church. You
+            iKharis accounts are for individual members of Kharis Ministries. You
             must give accurate information when you sign up and keep it up
             to date on your profile.
           </li>
@@ -106,7 +136,7 @@ export default function TermsPage() {
           </li>
           <li>
             Copy, redistribute, or make commercial use of information you
-            can only see because you are a Kharis Church member (for
+            can only see because you are a Kharis Ministries member (for
             example, other members&rsquo; contact details)
           </li>
           <li>
@@ -128,7 +158,7 @@ export default function TermsPage() {
             administrative purposes of the church
           </li>
           <li>
-            Follow Kharis Church&rsquo;s safeguarding policy when recording,
+            Follow Kharis Ministries&rsquo;s safeguarding policy when recording,
             escalating or sharing safeguarding information
           </li>
           <li>
@@ -138,7 +168,7 @@ export default function TermsPage() {
         </ul>
         <p>
           Leadership access can be revoked at any time by the branch
-          administrator or by Kharis Church leadership.
+          administrator or by Kharis Ministries leadership.
         </p>
       </Section>
 
@@ -168,7 +198,7 @@ export default function TermsPage() {
           include.
         </p>
         <p>
-          Kharis Church may use information you submit for the pastoral,
+          Kharis Ministries may use information you submit for the pastoral,
           safeguarding and administrative purposes described in the
           Privacy Notice. Content you submit remains yours; you grant the
           church a licence to use it for those purposes.
@@ -215,7 +245,7 @@ export default function TermsPage() {
       <Section title="8. Intellectual property">
         <p>
           The iKharis platform, its design and its source code are the
-          property of Kharis Church or its licensors. Your account gives
+          property of Kharis Ministries or its licensors. Your account gives
           you a personal, non-transferable right to use iKharis while you
           are a member; it does not transfer any ownership.
         </p>
@@ -225,7 +255,7 @@ export default function TermsPage() {
         <p>
           iKharis is provided to you free of charge, &ldquo;as is&rdquo; and
           &ldquo;as available&rdquo;. To the fullest extent allowed by law,
-          Kharis Church excludes all implied warranties.
+          Kharis Ministries excludes all implied warranties.
         </p>
         <p>
           Nothing in these terms limits our liability for death or personal
@@ -256,7 +286,7 @@ export default function TermsPage() {
 
       <Section title="11. Contact">
         <p>
-          Kharis Church:{' '}
+          Kharis Ministries:{' '}
           <a
             href="mailto:dataprotection@kharis.org"
             className="font-medium text-[#5D3FD3] hover:underline"

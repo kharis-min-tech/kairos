@@ -23,6 +23,12 @@ useful nor appropriate there.
 |---|---|
 | [Security docs](security/README.md) | Eight documents written for the pre-release cyber review: key management, data retention, incident response, backup and recovery, the secure development lifecycle and threat model, the UK GDPR mapping, and the two statutory records — the Article 35 DPIA and the Article 30 ROPA. Start with the index; it lists the four things to do first. |
 
+## Going live
+
+| | |
+|---|---|
+| [Go-live runbook](go-live-runbook.md) | **The ordered list for putting production live**, in nine stages. Says who does each stage, what it blocks, and which steps cannot be done from a terminal. Nothing changes production until stage 8. Also carries the rollback and the plan for retiring `kairos.kharis.org`. |
+
 ## Working in the repo
 
 | | |

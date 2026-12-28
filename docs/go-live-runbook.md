@@ -1,0 +1,392 @@
+# Production go-live runbook
+
+One ordered list. Work top to bottom and nothing can break in the wrong order.
+
+Each stage says who does it and what it blocks. A stage marked **you** needs a
+console, a DNS record or a terminal with credentials, so it cannot be automated
+from a session. A stage marked **dev** is code or a script.
+
+Production is `ikharis.kharis.org`. Staging stays on `staging.kairos.kharis.org`
+and is not touched by anything here.
+
+**Nothing below changes production until stage 8.** Stages 1 to 7 prepare an
+environment that is not yet serving members, so a mistake in them is recoverable
+without an outage.
+
+Status as at 28/12/2026: parts 0, 1 and 2 of the plan are merged to `staging`.
+**Stage 1 is complete.** Both new hostnames are live. `ikharis.kharis.org`
+serves the current production build, whose API is not yet routed to the new
+host, and `docs.ikharis.kharis.org` serves the documentation site. The next
+action is stage 2.
+
+---
+
+## Stage 1: the two new hostnames (you). Done 28/12/2026
+
+Blocks stages 2, 3 and 8. About 20 minutes, plus DNS propagation.
+
+- [x] Add `ikharis.kharis.org` as a custom domain on the `kairos` Pages project.
+      Active and serving as at 28/12/2026
+- [x] Add `docs.ikharis.kharis.org` as a custom domain on the
+      `kairos-user-documentation` Pages project. Active and serving as at
+      28/12/2026
+
+If a hostname sticks at **Verifying** with a **Complete DNS setup** action, a
+proxied record for it already exists in the zone and Pages will not overwrite
+it. The symptom is an HTTP 522: Cloudflare terminates TLS but has no origin
+behind it. Click Complete DNS setup, and if it refuses, delete the existing
+record in the DNS tab first. The record it wants is a proxied CNAME to the
+project's `pages.dev` hostname.
+
+**The three redirects are not in this stage.** They were, and that was wrong.
+See stage 8.
+
+---
+
+## Stage 2: AWS SES (you)
+
+Blocks stage 4 (it produces the IAM keys) and stage 8. About 1 hour, plus DKIM
+propagation.
+
+Full detail, including the exact `aws sesv2` commands and the IAM policy JSON,
+is in [security/email-deliverability.md](security/email-deliverability.md) §3.
+The short version:
+
+- [x] Verify `ikharis.kharis.org` as a sending identity in `eu-west-2`, with
+      Easy DKIM. Verified 28/12/2026, with `kairos-transactional` as its
+      default configuration set
+- [x] Publish the three DKIM CNAMEs on `ikharis.kharis.org`. All three are
+      published and DNS-only. Only one of the three keys resolves at
+      `dkim.amazonses.com`, which is AWS's zone and AWS's business, not a
+      fault. See §3 of the deliverability doc
+- [x] **Prove it with a real message**, which is not the same as configuring
+      it. §6 of the deliverability doc. Sent from the SES console on
+      28/12/2026 and delivered. Under `p=reject` an unaligned message would
+      have been refused, so arrival at an external provider is itself the
+      alignment evidence
+- [ ] Confirm the **delivery event fired against `kairos-transactional`**,
+      which proves the event destination is wired rather than merely present.
+      §6 step 3
+- [x] Confirm the `kairos-transactional` configuration set exists in `eu-west-2`
+      and has an event destination for bounces, complaints and deliveries.
+      Confirmed 28/12/2026. The account also holds `kairos-staging`,
+      `kharis-app` and `kharis-website`, so it is shared with other church
+      properties
+- [x] Create a production IAM user, separate from staging's, with the policy
+      from §4 of that document. Done 28/12/2026. **It needs both ARNs**, the
+      identity and the configuration set, because the code always names the
+      configuration set on a send and SES then authorises both resources. An
+      identity-only policy denies every send and does not reproduce in the
+      Policy Simulator.
+      **Create it in IAM, not from the SES console.** The SES path adds the
+      user to a shared group and grants through an inline group policy, so
+      editing "its" policy edits every other sender in the account. See §4 of
+      the deliverability doc, which now records how to recover from that
+- [x] Confirm `eu-west-2` is out of the sandbox. Confirmed 28/12/2026
+
+**DMARC is `p=reject` on `kharis.org`, with no `sp=`, so the subdomain inherits
+it.** DKIM alignment is the only way mail passes. SPF alignment is judged on the
+envelope sender, and SES uses a subdomain of `amazonses.com` for that, so adding
+SES to the SPF record would not help and should not be attempted.
+
+`noreply@ikharis.kharis.org` is deliberately not a mailbox. Bounces reach the
+configuration set, not the From address, and an address that does not exist
+returns an immediate non-delivery report, which beats one nobody reads. Every
+email carries `tech@kharis.org` in its footer for members who need a human.
+
+---
+
+## Stage 3: OAuth consoles (you)
+
+Blocks stage 8 for the social sign-in paths only. Each missing provider returns
+501 cleanly, so getting this wrong delays Google, Microsoft or Apple sign-in and
+nothing else. About 20 minutes.
+
+- [ ] Add the `ikharis.kharis.org` redirect URIs in the Google, Microsoft and
+      Apple consoles, per
+      [../apps/api/BETTER_AUTH_SETUP.md](../apps/api/BETTER_AUTH_SETUP.md)
+- [ ] Leave the `kairos.kharis.org` URIs in place until the old host is retired
+
+---
+
+## Stage 4: Worker and Pages secrets (you)
+
+Needs the IAM keys from stage 2. Blocks stages 6 and 8. About 2 hours.
+
+Run from `apps/api` with **no `--env` flag**, which targets production:
+`wrangler secret put <NAME>`.
+
+**Required. The app does not work without these:**
+
+| Secret | Value |
+|---|---|
+| `JWT_SECRET`, `JWT_REFRESH_SECRET` | New values. Never staging's |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | From stage 2 |
+| `EMAIL_FROM` | `"iKharis by Kharis Ministries" <noreply@ikharis.kharis.org>` |
+| `FRONTEND_URL` | `https://ikharis.kharis.org` |
+| `SELF_CHECK_IN_QR_SECRET` | `openssl rand -base64 48` |
+| `MFA_ENCRYPTION_KEY` | `openssl rand -base64 32`. **Exactly 32 bytes** |
+| `OAUTH_SIGNING_KEY` | `node apps/api/scripts/generate-oauth-key.mjs` |
+
+`SELF_CHECK_IN_QR_SECRET` fails closed, so self check-in stops without it and
+the only symptom is that no QR scan works. Without `OAUTH_SIGNING_KEY` a
+throwaway key is minted per process, so tokens stop verifying across cold starts
+and sign-ins fail intermittently rather than cleanly.
+
+**`MFA_ENCRYPTION_KEY` is missing from the production plan's Part 3 list and
+was nearly missed here.** It seals the TOTP secrets in `member_mfa`, it is one
+of the four secrets read through `requireSecret`, and it therefore throws in a
+deployed environment rather than defaulting. **It bites at stage 6, not at the
+deploy**: `MFA_REQUIRED_FROM` is a date in the past, so the two administrators
+have to enrol before any data loads, and without this key they cannot. That is
+the gate that stops a total lockout, so it fails at the worst possible moment.
+
+Mint it with `openssl rand -base64 32`, which is verified to decode to exactly
+the 32 bytes `importSecretBoxKey` demands. A key of any other length throws.
+**Rotation is not transparent**: nothing records which key sealed which row, so
+changing it later makes every enrolled member re-enrol from a backup code or an
+admin reset. Treat it as break-glass, never routine.
+
+**Required only if wanted at launch:** `CF_IMAGES_ACCOUNT_ID`,
+`CF_IMAGES_ACCOUNT_HASH`, `CF_IMAGES_TOKEN` for profile photos; the Google,
+Microsoft and Apple client triples; `PILOT_INTEREST_NOTIFY_TO`.
+
+**On the Pages project:** `NEXT_PUBLIC_API_URL` set to
+`https://ikharis.kharis.org`, and `NEXT_PUBLIC_MAPBOX_TOKEN`.
+
+**Set nothing for consent.** The five `CONSENT_VERSION_*` values default to
+`2026-12-v4` in `apps/api/src/consent/service.ts`, which is already the version
+part 0 shipped. Setting them as secrets would create a second place for them to
+drift, and a drift there locks every member out of every route until they
+re-accept.
+
+**Already plain vars in `wrangler.jsonc`, nothing to do:** `AWS_REGION`,
+`SES_CONFIGURATION_SET`, `MFA_REQUIRED_FROM` and all six retention periods.
+
+**Two secrets cannot be set yet.** See stage 6.
+
+---
+
+## Stage 5: restore rehearsal (you)
+
+Blocks nothing. Run it in parallel with stages 1 to 4. Half a day.
+
+- [ ] Restore a PlanetScale backup to a new branch and confirm the schema and a
+      row count come back
+
+[security/backup-recovery.md](security/backup-recovery.md) §5 sets out the
+test, §6 is the rehearsal log it would fill in, and §7 carries it as an open
+decision. The 8 hour recovery objective in that document is an estimate
+presented as a commitment, and a church's safeguarding records are the
+wrong place to discover that an untested restore does not work. Restore to a new
+branch causes no outage, so the only cost is the time.
+
+---
+
+## Stage 6: rebuild the production database (dev)
+
+Needs stage 4. Blocks stages 7 and 8. Half a day.
+
+1. [ ] **Audit before destroying.** A read-only row count per table, written
+       into the PR. Production has had a reachable signup page for weeks. **If
+       the audit finds anything that is not the admin bootstrap, stop.** The
+       decision to rebuild assumed production is empty, and this step is what
+       makes that true rather than assumed
+2. [ ] **Take a PlanetScale backup** and confirm it is listed, whatever the
+       audit found
+3. [ ] **Apply migrations 0000 to 0077** with
+       `npm run db:bootstrap --workspace=@kairos/database`, `--dry-run` first
+4. [ ] **Reference data, in order:** 3 regions, then 23 branches with their
+       latitude and longitude, then 46 `branch_departments` rows, two per branch
+5. [ ] **Two administrators** via `seed-admin.ts`. Both enrol in MFA and both
+       sign in. Then **one resets the other's MFA**, which proves the lockout
+       escape hatch before it is needed
+6. [ ] **Set `DEFAULT_HOME_BRANCH_ID`** to Reading's new id, and
+       `NEXT_PUBLIC_MAPBOX_TOKEN` if not already done
+
+**Latitude and longitude are not optional.** The fellowship map reads branch
+coordinates from the API and plots nothing without them, so a branch with null
+coordinates is invisible on `/fellowships/map` and cannot be anyone's nearest
+branch.
+
+**`DEFAULT_HOME_BRANCH_ID` is optional in the code and should still be set.**
+Without it, a social sign-in that carries no branch falls through to the oldest
+branch row, which in a database built by one script is whichever row the script
+inserted first. The pilot is Reading, so Reading is the right answer and the
+insertion order is not.
+
+**`seed.ts` must never run against production.** It `TRUNCATE`s `roles` among
+other tables, so one accidental run removes the catalogue the migrations just
+built.
+
+**The MFA gate.** `MFA_REQUIRED_FROM` is `2026-11-14`, a date in the past, and
+`POST /api/members/:id/mfa-reset` itself needs an admin. Two enrolled
+administrators before any real data loads is what stops a total lockout.
+
+---
+
+## Stage 7: Gift Aid declarations (dev)
+
+Needs stage 6. Blocks stage 8. Half a day.
+
+Every row on staging is real and is HMRC evidence. None may be lost.
+
+1. [ ] Export the whole table from staging, every column, to CSV. Record the row
+       count and a checksum first
+2. [ ] Remap `branch_id` **by branch name** to the new production ids. **Any row
+       whose branch name does not resolve stops the import** rather than
+       importing with a null
+3. [ ] Leave `member_id` null unless the donor is a real production member. The
+       declarant's name and address are stored on the row, not by reference, so
+       each row stands alone
+4. [ ] Import, then compare every column of every row against the CSV
+       programmatically. Not a sample
+5. [ ] Only then delete from staging, and correct
+       [security/backup-recovery.md](security/backup-recovery.md), whose §1
+       table still says staging holds seeded data rather than production data
+
+Real donor names, addresses and financial declarations are currently sitting in
+an environment whose controls were justified on the basis that it held none.
+Staging is re-seeded routinely, so leaving them there after the import is a
+standing exposure with no purpose.
+
+---
+
+## Stage 8: deploy (dev, with your approval)
+
+Needs stages 1, 2, 4, 6 and 7. About 2 hours.
+
+1. [ ] Merge `staging` into `main` as a PR, so the full CI gate runs against
+       `main` first
+2. [ ] Run `deploy-production.yml` by manual dispatch. It refuses any branch but
+       `main`, then runs CI, a migrations dry run, the migrations, the Worker
+       deploy and the Pages deploy hook, polling until the web build passes
+3. [ ] **Approve the `production` environment when GitHub asks.** That gate is
+       the last point at which this stops
+4. [ ] Smoke test on the live domain before telling anyone: sign in as both
+       admins, grant a role, submit a Gift Aid declaration, trigger a password
+       reset and confirm the email arrives through SES
+
+Then end to end as a real member rather than as an admin: sign up at Reading,
+receive the verification email, verify, complete the profile, accept the consent
+documents, and appear in the directory as name, photo and branch only. Then as
+an admin: approve them, grant a branch role, and confirm the grant notification
+**does not name who granted it**.
+
+### Only now, the three redirects
+
+**Not before this point.** Every one of them sends a member to the new host,
+and the new host cannot serve an API call until the step 2 deploy above.
+
+5. [ ] Confirm `https://ikharis.kharis.org/api/public/branches` returns 200. It
+       returns 404 until the deploy, because the Worker route for the new host
+       ships in `apps/api/wrangler.jsonc` and only reaches production when
+       `wrangler deploy` runs from `main`
+6. [ ] 301 `kairos.kharis.org` to `ikharis.kharis.org`, and
+       `docs.kairos.kharis.org` to `docs.ikharis.kharis.org`, **excluding
+       `/.well-known/*`**
+7. [ ] Repoint the `giftaid.kharis.org` redirect rule at
+       `https://ikharis.kharis.org/gift-aid`, and confirm it loads
+
+**Why the redirects wait.** A Pages custom domain and a Worker route are
+separate things. Adding the hostname to the Pages project makes the website
+answer on it, and that is all it does. Until the Worker has a route for the new
+host, `/api/*` falls through to the Pages app, which returns its own 404 page
+with an HTML body. So the site renders, looks fine, and then every single API
+call fails: no sign-in, no data, and an error no member can describe to you.
+Redirecting before the deploy is the one way to put that in front of everybody
+at once.
+
+**Why `/.well-known/*` is excluded.** Apple does not follow redirects when it
+fetches `/.well-known/apple-app-site-association`. A blanket 301 on a claimed
+host returns a redirect instead of the file, and the universal links for the iOS
+app stop verifying. The failure is silent: links open the website instead of the
+app, and nothing logs an error. Android re-checks `assetlinks.json` on install,
+so the same rule protects app links too.
+
+**The Gift Aid QR codes need no new artwork.** The printed code points at
+`giftaid.kharis.org` and only the rule's target moves, which is what the
+indirection in `requirements/gift-aid.md` was for. Note where that rule points
+today: `giftaid.kharis.org` currently 302s to
+`staging.kairos.kharis.org/gift-aid`, because production has never had the Gift
+Aid feature. Any code already in circulation is pointing at staging, so this is
+a correction as well as a move, and it should not be left until after the print
+run.
+
+---
+
+## Stage 9: iOS and Android (dev and you)
+
+Needs stage 8, because the store listings must point at the live privacy notice.
+Half a day of work. One to three days for Apple review, up to seven for a first
+Play review, and either can reject and restart the clock.
+
+- [ ] Fill `submit.production.ios` with `ascAppId` and `.android` with the
+      service account. Both are `{}` today
+- [ ] `eas build --profile production --platform all`, then
+      `eas submit --profile production`
+- [ ] Listings, with the privacy policy URL pointing at
+      `https://ikharis.kharis.org/legal/privacy`
+- [ ] **A permanent App Review account.** Apple re-reviews every update, so
+      deleting it rejects the next release. Put it in Reading, give it no
+      grants, and walk the MFA enrolment yourself on a clean device first. A
+      reviewer stuck at an enrolment prompt is an automatic rejection
+- [ ] Play Data Safety and Apple App Privacy labels, matching the privacy
+      notice. This app collects names, addresses, email, phone, photographs,
+      children's health records and safeguarding notes. Mismatches here are the
+      most common first-submission rejection
+- [ ] Age rating questionnaires, answered rather than defaulted. The app holds
+      children's records and guardian links
+- [ ] Phased rollout: Play staged rollout starting small, Apple phased release
+      over seven days
+
+The web app can be live and in use before the apps clear review. Reading can
+start on web while Apple and Google are still reading.
+
+---
+
+## Running in parallel, blocking nothing until go-live
+
+- [ ] **Legal sign-off on the redrafted terms.** The draft banners are already
+      off. If legal later wants the liability cap put back, that is a material
+      change and therefore a church-wide re-accept, not an edit, so it is worth
+      asking now rather than after launch
+- [ ] **Cloudflare SSL mode to Full (strict).** Half an hour, risk A3 in
+      [security/accepted-risks.md](security/accepted-risks.md)
+- [ ] **Agree who reads the logs and how often.** There is no administrator
+      alerting and no anomalous-login detection. Risk A2, accepted, not fixed
+- [ ] **Write the maintenance-mode procedure down.** Risk A4: there is no
+      scripted kill switch, so the procedure is manual and needs to exist
+      before it is needed
+
+---
+
+## Retiring `kairos.kharis.org`
+
+**Not at launch. One release after the first store release.** A build already on
+a tester's phone has its deep-link hosts and its API base baked in at build time,
+so pulling the old host strands every installed build until its owner updates.
+
+When that release has shipped, remove the host from `DEEP_LINK_HOSTS` in
+`apps/mobile/app.config.ts`, remove its route from `apps/api/wrangler.jsonc`,
+and remove its redirect URIs from the three OAuth consoles.
+
+Three `kairos` identifiers never move, and `packages/types/src/brand-invariants.test.ts`
+pins all three with the reason:
+
+| Stays | Because |
+|---|---|
+| `com.kharis.kairos` | A new bundle id publishes a different app and abandons App Store Connect `6822593007` |
+| `kairos-api`, `kairos-transactional` | Renaming a Worker or an SES configuration set creates a new empty one and strands the live one |
+| `kairos-mobile`, the `kairos` URL scheme | Pinned, and neither is member-visible |
+
+---
+
+## Rollback
+
+Written before it is needed.
+
+- **The Worker** rolls back with `wrangler rollback`
+- **Pages** rolls back to a previous deployment from the console
+- **The database does not roll back.** A PlanetScale restore to a new branch is
+  the only path, which is exactly why stage 5 goes first

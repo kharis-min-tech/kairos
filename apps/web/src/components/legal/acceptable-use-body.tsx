@@ -28,8 +28,37 @@ import Link from 'next/link';
  * Admins, safeguarding leads, membership admins, new believers mentors and
  * Main Pastors. `hasPrivilegedRole` was widened to match; see the comment
  * there, which is where the detail lives.
+ *
+ * ── 2026-12-v5, 28/12/2026 ─────────────────────────────────────
+ *
+ * The registered charity is named. "Kharis Ministries" is the name on
+ * government records and it is what the privacy statement and the Gift Aid
+ * pages already use, because a statutory reader and an HMRC declaration both
+ * need the registered entity. The other three documents said "Kharis Church"
+ * throughout and named the entity nowhere, so none of them identified who the
+ * member was actually agreeing with.
+ *
+ * The terms, the acceptable use policy, the confidentiality undertaking and
+ * the email templates now say Kharis Ministries throughout. Each of the three
+ * documents keeps exactly one mention of the other name, in its opening
+ * clause, so a member who only knows the church by its common name can still
+ * tell these are the same body:
+ *
+ *   "...the internal church administration platform of Kharis Ministries
+ *    ("we", "us", "the church"), the registered charity also known as
+ *    Kharis Church."
+ *
+ * Everyday product copy is deliberately not swept: login, sign up, profile,
+ * the documentation site and the mobile app all keep Kharis Church. A
+ * charity's registered name and its common name are legitimately different,
+ * and a member signing in is not a statutory reader.
+ *
+ * Done before launch deliberately. No member has accepted anything in
+ * production yet, so this bump costs nothing today. The same edit after the
+ * first sign-in is a church-wide forced re-accept, because consent-gate.ts
+ * 403s every route but deletion and export until each member accepts again.
  */
-export const AUP_VERSION = '2026-12-v4';
+export const AUP_VERSION = '2026-12-v5';
 export const AUP_EFFECTIVE_DATE = '28 July 2026';
 
 /**
@@ -53,8 +82,9 @@ export function AcceptableUseBody() {
 
       <section className="space-y-3">
         <p>
-          iKharis is the internal platform Kharis Church uses to keep in touch
-          with its members, run fellowships and departments, and support
+          iKharis is the internal platform <strong>Kharis Ministries</strong>,
+          the registered charity also known as Kharis Church, uses to keep in
+          touch with its members, run fellowships and departments, and support
           pastoral care. Because iKharis holds real information about real
           people, everyone who signs in agrees to a shared set of rules for how
           they will behave inside the platform. This policy sets out those
@@ -76,7 +106,7 @@ export function AcceptableUseBody() {
       <Section title="1. Who this policy applies to">
         <p>
           This policy applies to every person who signs into iKharis:
-          members of Kharis Church, fellowship and department leaders, branch
+          members of Kharis Ministries, fellowship and department leaders, branch
           administrators, and any volunteer or member of staff who has been
           granted access.
         </p>
@@ -145,7 +175,7 @@ export function AcceptableUseBody() {
             and you delete the copy when you are done.
           </li>
           <li>
-            Share member data with anyone outside Kharis Church,
+            Share member data with anyone outside Kharis Ministries,
             including family, friends, other churches, or external services
             without written approval from a Branch Administrator or the
             Data Protection contact.
@@ -249,7 +279,7 @@ export function AcceptableUseBody() {
             or paid promotion.
           </li>
           <li>
-            Make commitments in the name of Kharis Church unless you have been
+            Make commitments in the name of Kharis Ministries unless you have been
             authorised to do so.
           </li>
         </ul>
@@ -392,7 +422,7 @@ export function AcceptableUseBody() {
 
       <Section title="12. Contact">
         <p>
-          Kharis Church:{' '}
+          Kharis Ministries:{' '}
           <a
             href="mailto:dataprotection@kharis.org"
             className="font-medium text-[#5D3FD3] hover:underline"

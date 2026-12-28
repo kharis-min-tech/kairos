@@ -36,7 +36,7 @@ function liveMailer() {
     awsAccessKeyId: 'AKIAEXAMPLE',
     awsSecretAccessKey: 'secret',
     awsRegion: 'eu-west-2',
-    emailFrom: '"Kharis Church" <noreply@ikharis.kharis.org>',
+    emailFrom: '"iKharis by Kharis Ministries" <noreply@ikharis.kharis.org>',
     frontendUrl: 'https://ikharis.kharis.org',
     configurationSetName: 'kairos-transactional',
   });
@@ -125,6 +125,104 @@ describe('when the AWS credentials are missing', () => {
     expect(warn).toHaveBeenCalledWith(
       'email.not_sent.no_credentials',
       expect.objectContaining({ to: 'member@example.com' }),
+    );
+  });
+});
+
+/**
+ * `EMAIL_FROM` used to default to `"Kharis Church" <noreply@kharis.org>`, the
+ * apex, which stopped being the sending domain when production moved to
+ * `ikharis.kharis.org`. The production IAM policy is scoped to that identity
+ * with a `ses:FromAddress` condition, so the old default would have been
+ * refused by SES with `AccessDenied` on every single email.
+ *
+ * These pin the replacement: a deployed environment with no `EMAIL_FROM`
+ * fails loudly and names the variable, rather than sending as a domain the
+ * policy denies.
+ */
+describe('EMAIL_FROM fails closed', () => {
+  const ORIGINAL_VITEST = process.env['VITEST'];
+  const ORIGINAL_NODE_ENV = process.env['NODE_ENV'];
+
+  function pretendDeployed() {
+    // `isLocalOrTest()` proves "local" from these two. Both must go, or the
+    // test passes vacuously by taking the developer path it is meant to skip.
+    delete process.env['VITEST'];
+    process.env['NODE_ENV'] = 'production';
+  }
+
+  afterEach(() => {
+    if (ORIGINAL_VITEST === undefined) delete process.env['VITEST'];
+    else process.env['VITEST'] = ORIGINAL_VITEST;
+    if (ORIGINAL_NODE_ENV === undefined) delete process.env['NODE_ENV'];
+    else process.env['NODE_ENV'] = ORIGINAL_NODE_ENV;
+  });
+
+  it('throws, naming EMAIL_FROM, when deployed without it', async () => {
+    pretendDeployed();
+    bindMailerEnv({
+      awsAccessKeyId: 'AKIAEXAMPLE',
+      awsSecretAccessKey: 'secret',
+      awsRegion: 'eu-west-2',
+      // emailFrom deliberately absent
+      configurationSetName: 'kairos-transactional',
+    });
+
+    await expect(
+      sendNotificationEmail('someone@example.com', 'Subject', '<p>Body</p>'),
+    ).rejects.toThrow(/EMAIL_FROM is not set/);
+  });
+
+  it('never falls back to the apex, which the IAM policy denies', async () => {
+    pretendDeployed();
+    bindMailerEnv({
+      awsAccessKeyId: 'AKIAEXAMPLE',
+      awsSecretAccessKey: 'secret',
+      configurationSetName: 'kairos-transactional',
+    });
+
+    // Swallowed rather than asserted on, so the assertions below run whether
+    // it throws or not. Ordered this way deliberately: against the old code
+    // the send SUCCEEDS, and `rejects.toThrow()` first would stop the test
+    // before it ever looked at what was sent.
+    await sendNotificationEmail(
+      'someone@example.com',
+      'Subject',
+      '<p>Body</p>',
+    ).catch(() => undefined);
+
+    // The real regression: not that it threw, but that nothing went to SES
+    // as the old default. That send is an AccessDenied in production.
+    expect(sentBodies.join('')).not.toContain('noreply@kharis.org');
+    expect(sentBodies).toHaveLength(0);
+  });
+
+  it('a developer with no credentials still logs and returns, not throws', async () => {
+    // The point of resolving the address at the point of use: local dev has
+    // neither AWS keys nor EMAIL_FROM, and must keep working.
+    bindMailerEnv({ awsAccessKeyId: '', awsSecretAccessKey: '' });
+
+    await expect(
+      sendNotificationEmail('someone@example.com', 'Subject', '<p>Body</p>'),
+    ).resolves.toBeUndefined();
+    expect(sentBodies).toHaveLength(0);
+  });
+
+  it('still sends when EMAIL_FROM is set, with that exact address', async () => {
+    pretendDeployed();
+    bindMailerEnv({
+      awsAccessKeyId: 'AKIAEXAMPLE',
+      awsSecretAccessKey: 'secret',
+      emailFrom: '"iKharis by Kharis Ministries" <noreply@ikharis.kharis.org>',
+      configurationSetName: 'kairos-transactional',
+    });
+
+    await sendNotificationEmail('someone@example.com', 'Subject', '<p>Body</p>');
+
+    expect(sentBodies).toHaveLength(1);
+    const payload = JSON.parse(sentBodies[0]!);
+    expect(payload.FromEmailAddress).toBe(
+      '"iKharis by Kharis Ministries" <noreply@ikharis.kharis.org>',
     );
   });
 });

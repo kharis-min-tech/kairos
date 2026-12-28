@@ -48,8 +48,41 @@ export const metadata: Metadata = {
  * Splitting the versions so this page could stay at v3 would buy nothing and
  * cost the one guarantee the shared string gives, which is that an acceptance
  * identifies a known set of words.
+ *
+ * ── 2026-12-v5, 28/12/2026 ─────────────────────────────────────
+ *
+ * The registered charity is named. "Kharis Ministries" is the name on
+ * government records and it is what the privacy statement and the Gift Aid
+ * pages already use, because a statutory reader and an HMRC declaration both
+ * need the registered entity. The other three documents said "Kharis Church"
+ * throughout and named the entity nowhere, so none of them identified who the
+ * member was actually agreeing with.
+ *
+ * The terms, the acceptable use policy, the confidentiality undertaking and
+ * the email templates now say Kharis Ministries throughout. Each of the three
+ * documents keeps exactly one mention of the other name, in its opening
+ * clause, so a member who only knows the church by its common name can still
+ * tell these are the same body:
+ *
+ *   "...the internal church administration platform of Kharis Ministries
+ *    ("we", "us", "the church"), the registered charity also known as
+ *    Kharis Church."
+ *
+ * Everyday product copy is deliberately not swept: login, sign up, profile,
+ * the documentation site and the mobile app all keep Kharis Church. A
+ * charity's registered name and its common name are legitimately different,
+ * and a member signing in is not a statutory reader.
+ *
+ * Done before launch deliberately. No member has accepted anything in
+ * production yet, so this bump costs nothing today. The same edit after the
+ * first sign-in is a church-wide forced re-accept, because consent-gate.ts
+ * 403s every route but deletion and export until each member accepts again.
+ *
+ * The statement's own words are untouched, as always. Only the version moves,
+ * because the four documents are accepted as one set and three of them
+ * changed.
  */
-const PRIVACY_VERSION = '2026-12-v4';
+const PRIVACY_VERSION = '2026-12-v5';
 const PRIVACY_LAST_UPDATED = 'November 2026';
 
 export default function PrivacyPage() {

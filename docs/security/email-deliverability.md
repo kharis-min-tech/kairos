@@ -134,6 +134,21 @@ with `SigningAttributesOrigin: AWS_SES` (Easy DKIM). Anything else and §2
 applies in full. This is a **new identity**, decided in §5: whatever was
 verified on the apex for staging does not carry over.
 
+**Done on 28/12/2026.** The identity is verified, with `kairos-transactional`
+assigned as its default configuration set, so a send that forgets to name the
+set still produces bounce and complaint events instead of vanishing.
+
+**Expect only one of the three DKIM keys to resolve, and do not treat that as
+a fault.** You publish three CNAMEs; the keys themselves live at
+`<token>.dkim.amazonses.com`, which is AWS's zone, not yours. Checked against
+the authoritative nameservers for `dkim.amazonses.com` on the day, one token
+carried a 394-byte RSA key and the other two returned NOERROR with no answer.
+That is the design: the three pointers exist so AWS can rotate signing keys
+without asking you to touch DNS again, and it populates a target when it
+starts using that selector. A missing target is not a missing key, and the
+thing to check is never the count. It is whether a real message is signed,
+which is §6.
+
 **2. The `kairos-transactional` configuration set exists.**
 
 ```bash
@@ -205,6 +220,37 @@ which is the realistic harm named in `key-management.md:367`. The cost is that
 changing `EMAIL_FROM` without changing the policy breaks all mail. Keep the
 two together, or drop the condition.
 
+### Do not create this user from the SES console
+
+Learned the hard way on 28/12/2026. SES offers **Create IAM credentials** from
+its own pages, and it is the obvious path. It does not create a standalone
+user: it adds the new user to a shared IAM group called
+`AWSSESSendingGroupDoNotRename` and grants sending through an **inline group
+policy** named `AmazonSesSendingAccess`.
+
+Editing the policy on that user therefore edits it for **every other user in
+the group**, which in this account includes the senders behind the
+`kharis-app` and `kharis-website` configuration sets. Applying the scoped
+policy above to the group stopped all of them sending, and the explicit Deny
+made it absolute, because a Deny cannot be overridden by any Allow anywhere.
+
+Two things make this worse than an ordinary misconfiguration:
+
+- The group's name warns you off **renaming** it and says nothing about the
+  thing that actually causes harm, which is editing shared policy through a
+  path that looks per-user.
+- The policy is **inline**, so it has no version history and no Versions tab.
+  There is no one-click rollback. The exact original is recoverable only from
+  the CloudTrail `PutGroupPolicy` event that first wrote it, whose
+  `requestParameters.policyDocument` holds it verbatim.
+
+**So: create the IAM user in IAM, not in SES.** Add no groups, and attach the
+policy above to that user alone. If the SES path has already been taken,
+restore the group policy to what SES wrote, remove the user from the group,
+and only then attach the scoped policy to the user. Leaving the user in the
+group re-grants it `Resource: "*"`, which defeats the resource boundary that
+is the entire reason for §5's subdomain decision.
+
 ---
 
 ## 5. `EMAIL_FROM`: the decisions taken on 25/12/2026
@@ -219,7 +265,7 @@ two together, or drop the condition.
 
 ### Production sends from a subdomain, `ikharis.kharis.org`
 
-`EMAIL_FROM` becomes `"Kharis Church" <noreply@ikharis.kharis.org>`, and the
+`EMAIL_FROM` becomes `"iKharis by Kharis Ministries" <noreply@ikharis.kharis.org>`, and the
 SES identity to verify is `ikharis.kharis.org`, not the apex.
 
 The reason is that `kharis.org` is already a shared sending domain. Its SPF
@@ -240,6 +286,51 @@ SPF align as well as DKIM, which is belt and braces under `p=reject`, at the
 cost of a third set of DNS records. So §2 still holds in full: **DKIM
 alignment is the only path to a DMARC pass**, now on `ikharis.kharis.org`
 rather than the apex. Verify it there.
+
+#### The apex is verified, and the subdomain identity is still wanted
+
+Re-opened and re-decided on 28/12/2026, once `kharis.org` had been verified as
+an SES identity. Recorded here because the question will come back: the apex
+identity does cover the subdomain, so this looks like duplicated work.
+
+**What the apex alone would give.** An SES domain identity covers that domain
+and every subdomain, so a verified `kharis.org` authorises sending as
+`noreply@ikharis.kharis.org` with no second identity. SES signs subdomain mail
+with the parent identity's DKIM key, giving `d=kharis.org`. The DMARC record
+carries no `adkim=` tag, so alignment is relaxed by default, and relaxed DKIM
+alignment passes whenever the signing domain and the `From:` domain share an
+organizational domain. These do. **So the apex alone would deliver**, and that
+is not the reason to add the subdomain.
+
+**The reason is the IAM resource boundary.** The policy in §4 names an identity
+ARN, and `identity/kharis.org` authorises sending from any address on the whole
+domain. A leaked production key could then send as `pastor@kharis.org` or
+`finance@kharis.org`, and the only thing standing in the way is the
+`ses:FromAddress` condition. A condition is one policy edit or one careless
+copy away from gone; a resource boundary is not. Scoped to
+`identity/ikharis.kharis.org`, the worst a leaked key can do is send as a
+subdomain nobody trusts for anything else. For an organisation holding
+safeguarding records, a key that can impersonate the senior pastor by email is
+a materially worse incident than one that cannot.
+
+**The one real argument for the apex, and why it does not apply here.** A
+brand-new subdomain has no sending reputation. It starts cold, and a cold
+domain sending to 23 branches at once can be throttled or filtered, where the
+apex has history. That is the serious case against, and it is answered by a
+decision taken for unrelated reasons: **the rollout is the warm-up.** Reading
+is the pilot and branches open one at a time, which is the gradual volume ramp
+a deliberate domain-warming plan would have had to engineer. Do not collapse
+that phasing into a single launch without revisiting this paragraph.
+
+**The reputation argument also got stronger.** The apex carries five senders,
+not the four counted in §2: Microsoft 365, BoldDesk, Brevo, and SendGrid,
+whose selectors are published at `s1._domainkey.kharis.org` and
+`s2._domainkey.kharis.org`, plus Kairos. The SES account is shared too: it
+holds `kharis-app` and `kharis-website` configuration sets alongside
+`kairos-transactional` and `kairos-staging`. Kairos will be the highest-volume
+automated sender of the five once 23 branches are live, and mailbox providers
+score reputation partly at the DKIM `d=` domain, which is the same domain the
+church's staff mail aligns to.
 
 ### `noreply@` stays unmonitored, and that is correct
 

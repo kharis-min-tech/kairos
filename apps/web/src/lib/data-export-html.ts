@@ -384,11 +384,12 @@ export function buildDataExportHtml(payload: ExportPayload): string {
 
   const body = `
     <header class="cover">
-      <div class="brand">Kharis Church</div>
+      <div class="brand">Kharis Ministries</div>
       <h1>${esc(title)}</h1>
       <p class="cover-meta">Exported on ${esc(exportedAtDisplay)}</p>
       <p class="cover-note">
-        This document lists the information Kharis Church holds about you.
+        This document lists the information Kharis Ministries, the registered
+        charity also known as Kharis Church, holds about you.
         You can print or save it as a PDF from your browser (File → Print, then
         choose <em>Save as PDF</em>). If anything looks wrong, please contact
         <a href="mailto:dataprotection@kharis.org">dataprotection@kharis.org</a>.
@@ -442,12 +443,12 @@ export function buildDataExportHtml(payload: ExportPayload): string {
 
     <footer>
       <p>
-        This export covers Kharis Church's records about you. Additional
+        This export covers Kharis Ministries' records about you. Additional
         material held about you, such as safeguarding notes or leader
         follow-ups, is available on request to
         <a href="mailto:dataprotection@kharis.org">dataprotection@kharis.org</a>.
       </p>
-      <p class="tiny">Kharis Church, data exported ${esc(exportedAtDisplay)}</p>
+      <p class="tiny">Kharis Ministries, data exported ${esc(exportedAtDisplay)}</p>
     </footer>
   `;
 

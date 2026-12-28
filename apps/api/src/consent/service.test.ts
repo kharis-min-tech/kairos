@@ -89,11 +89,11 @@ describe('getCurrentConsentVersions', () => {
    */
   it('defaults to the current published version for terms + privacy + acceptable use + admin confidentiality, and 1.0 for marketing', () => {
     expect(getCurrentConsentVersions()).toEqual({
-      terms: '2026-12-v4',
-      privacy: '2026-12-v4',
+      terms: '2026-12-v5',
+      privacy: '2026-12-v5',
       marketing: '1.0',
-      acceptable_use: '2026-12-v4',
-      admin_confidentiality: '2026-12-v4',
+      acceptable_use: '2026-12-v5',
+      admin_confidentiality: '2026-12-v5',
     });
   });
 
@@ -108,7 +108,7 @@ describe('getCurrentConsentVersions', () => {
     expect(versions.acceptable_use).toBe('2027-01');
     expect(versions.admin_confidentiality).toBe('2027-02');
     // privacy falls back to its published default when the env var is unset
-    expect(versions.privacy).toBe('2026-12-v4');
+    expect(versions.privacy).toBe('2026-12-v5');
   });
 });
 
