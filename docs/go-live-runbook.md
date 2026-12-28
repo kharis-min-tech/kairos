@@ -122,7 +122,7 @@ Run from `apps/api` with **no `--env` flag**, which targets production:
 |---|---|
 | `JWT_SECRET`, `JWT_REFRESH_SECRET` | New values. Never staging's |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | From stage 2 |
-| `EMAIL_FROM` | `"iKharis by Kharis Church" <noreply@ikharis.kharis.org>` |
+| `EMAIL_FROM` | `"iKharis by Kharis Ministries" <noreply@ikharis.kharis.org>` |
 | `FRONTEND_URL` | `https://ikharis.kharis.org` |
 | `SELF_CHECK_IN_QR_SECRET` | `openssl rand -base64 48` |
 | `MFA_ENCRYPTION_KEY` | `openssl rand -base64 32`. **Exactly 32 bytes** |

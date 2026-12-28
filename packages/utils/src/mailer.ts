@@ -92,7 +92,7 @@ function requireEmailFrom(secrets: MailerSecrets): string {
       'and the production IAM policy denies that, which surfaces as an ' +
       'opaque SES AccessDenied. Set it with ' +
       '`wrangler secret put EMAIL_FROM` (add `--env staging` for staging), ' +
-      'to \'"iKharis by Kharis Church" <noreply@ikharis.kharis.org>\' in ' +
+      'to \'"iKharis by Kharis Ministries" <noreply@ikharis.kharis.org>\' in ' +
       'production.',
   );
 }

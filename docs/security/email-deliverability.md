@@ -265,7 +265,7 @@ is the entire reason for §5's subdomain decision.
 
 ### Production sends from a subdomain, `ikharis.kharis.org`
 
-`EMAIL_FROM` becomes `"iKharis by Kharis Church" <noreply@ikharis.kharis.org>`, and the
+`EMAIL_FROM` becomes `"iKharis by Kharis Ministries" <noreply@ikharis.kharis.org>`, and the
 SES identity to verify is `ikharis.kharis.org`, not the apex.
 
 The reason is that `kharis.org` is already a shared sending domain. Its SPF
