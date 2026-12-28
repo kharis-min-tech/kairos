@@ -14,36 +14,30 @@ environment that is not yet serving members, so a mistake in them is recoverable
 without an outage.
 
 Status as at 28/12/2026: parts 0, 1 and 2 of the plan are merged to `staging`.
-Stage 1 is the next action.
+`ikharis.kharis.org` is live on the `kairos` Pages project and serves the
+current production build, whose API is not yet routed to the new host. The next
+action is the second box of stage 1.
 
 ---
 
-## Stage 1: DNS and redirects (you)
+## Stage 1: the two new hostnames (you)
 
-Blocks stages 2, 3 and 8. About 30 minutes, plus DNS propagation.
+Blocks stages 2, 3 and 8. About 20 minutes, plus DNS propagation.
 
-- [ ] Add `ikharis.kharis.org` as a custom domain on the `kairos` Pages project
+- [x] Add `ikharis.kharis.org` as a custom domain on the `kairos` Pages project.
+      Active and serving as at 28/12/2026
 - [ ] Add `docs.ikharis.kharis.org` as a custom domain on the
       `kairos-user-documentation` Pages project
-- [ ] Confirm both resolve and serve before the next box. Redirecting to a host
-      that does not answer yet is the one way to make this stage visible to
-      members
-- [ ] 301 `kairos.kharis.org` to `ikharis.kharis.org`, and
-      `docs.kairos.kharis.org` to `docs.ikharis.kharis.org`, **excluding
-      `/.well-known/*`**
-- [ ] Repoint the `giftaid.kharis.org` redirect rule at
-      `https://ikharis.kharis.org/gift-aid`
 
-**Why `/.well-known/*` is excluded.** Apple does not follow redirects when it
-fetches `/.well-known/apple-app-site-association`. A blanket 301 on a claimed
-host returns a redirect instead of the file, and the universal links for the iOS
-app stop verifying. The failure is silent: links open the website instead of the
-app, and nothing logs an error. Android re-checks `assetlinks.json` on install,
-so the same rule protects app links too.
+If a hostname sticks at **Verifying** with a **Complete DNS setup** action, a
+proxied record for it already exists in the zone and Pages will not overwrite
+it. The symptom is an HTTP 522: Cloudflare terminates TLS but has no origin
+behind it. Click Complete DNS setup, and if it refuses, delete the existing
+record in the DNS tab first. The record it wants is a proxied CNAME to the
+project's `pages.dev` hostname.
 
-The Gift Aid QR codes need no new artwork. The printed code points at
-`giftaid.kharis.org` and only the rule's target moves, which is what the
-indirection in `requirements/gift-aid.md` was for.
+**The three redirects are not in this stage.** They were, and that was wrong.
+See stage 8.
 
 ---
 
@@ -242,6 +236,46 @@ receive the verification email, verify, complete the profile, accept the consent
 documents, and appear in the directory as name, photo and branch only. Then as
 an admin: approve them, grant a branch role, and confirm the grant notification
 **does not name who granted it**.
+
+### Only now, the three redirects
+
+**Not before this point.** Every one of them sends a member to the new host,
+and the new host cannot serve an API call until the step 2 deploy above.
+
+5. [ ] Confirm `https://ikharis.kharis.org/api/public/branches` returns 200. It
+       returns 404 until the deploy, because the Worker route for the new host
+       ships in `apps/api/wrangler.jsonc` and only reaches production when
+       `wrangler deploy` runs from `main`
+6. [ ] 301 `kairos.kharis.org` to `ikharis.kharis.org`, and
+       `docs.kairos.kharis.org` to `docs.ikharis.kharis.org`, **excluding
+       `/.well-known/*`**
+7. [ ] Repoint the `giftaid.kharis.org` redirect rule at
+       `https://ikharis.kharis.org/gift-aid`, and confirm it loads
+
+**Why the redirects wait.** A Pages custom domain and a Worker route are
+separate things. Adding the hostname to the Pages project makes the website
+answer on it, and that is all it does. Until the Worker has a route for the new
+host, `/api/*` falls through to the Pages app, which returns its own 404 page
+with an HTML body. So the site renders, looks fine, and then every single API
+call fails: no sign-in, no data, and an error no member can describe to you.
+Redirecting before the deploy is the one way to put that in front of everybody
+at once.
+
+**Why `/.well-known/*` is excluded.** Apple does not follow redirects when it
+fetches `/.well-known/apple-app-site-association`. A blanket 301 on a claimed
+host returns a redirect instead of the file, and the universal links for the iOS
+app stop verifying. The failure is silent: links open the website instead of the
+app, and nothing logs an error. Android re-checks `assetlinks.json` on install,
+so the same rule protects app links too.
+
+**The Gift Aid QR codes need no new artwork.** The printed code points at
+`giftaid.kharis.org` and only the rule's target moves, which is what the
+indirection in `requirements/gift-aid.md` was for. Note where that rule points
+today: `giftaid.kharis.org` currently 302s to
+`staging.kairos.kharis.org/gift-aid`, because production has never had the Gift
+Aid feature. Any code already in circulation is pointing at staging, so this is
+a correction as well as a move, and it should not be left until after the print
+run.
 
 ---
 
