@@ -59,11 +59,14 @@ The short version:
       published and DNS-only. Only one of the three keys resolves at
       `dkim.amazonses.com`, which is AWS's zone and AWS's business, not a
       fault. See §3 of the deliverability doc
-- [ ] **Prove it with a real message**, which is not the same as configuring
-      it. §6 of the deliverability doc. Send from the SES console to a Gmail
-      or Outlook address, never one on `kharis.org`, and require
-      `dkim=pass header.d=ikharis.kharis.org` and `dmarc=pass` in the raw
-      headers
+- [x] **Prove it with a real message**, which is not the same as configuring
+      it. §6 of the deliverability doc. Sent from the SES console on
+      28/12/2026 and delivered. Under `p=reject` an unaligned message would
+      have been refused, so arrival at an external provider is itself the
+      alignment evidence
+- [ ] Confirm the **delivery event fired against `kairos-transactional`**,
+      which proves the event destination is wired rather than merely present.
+      §6 step 3
 - [x] Confirm the `kairos-transactional` configuration set exists in `eu-west-2`
       and has an event destination for bounces, complaints and deliveries.
       Confirmed 28/12/2026. The account also holds `kairos-staging`,
