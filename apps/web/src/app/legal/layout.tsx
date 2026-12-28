@@ -10,7 +10,7 @@ export default function LegalLayout({ children }: { children: React.ReactNode })
           <Link href="/" className="flex items-center gap-2">
             <KharisLogoIcon size={28} />
             <span className="text-sm font-bold uppercase tracking-widest text-gray-900 dark:text-white">
-              Kharis Church
+              Kharis Ministries
             </span>
           </Link>
           <ThemeToggle variant="icon" />

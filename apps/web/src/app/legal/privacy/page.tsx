@@ -58,10 +58,20 @@ export const metadata: Metadata = {
  * throughout and named the entity nowhere, so none of them identified who the
  * member was actually agreeing with.
  *
- * Fixed by definition rather than by find-and-replace: each document now
- * names Kharis Ministries once, binds "Kharis Church" to it as the short
- * form, and carries on as before. A blanket swap would have been both a
- * larger change for a member to re-read and worse to read.
+ * The terms, the acceptable use policy, the confidentiality undertaking and
+ * the email templates now say Kharis Ministries throughout. Each of the three
+ * documents keeps exactly one mention of the other name, in its opening
+ * clause, so a member who only knows the church by its common name can still
+ * tell these are the same body:
+ *
+ *   "...the internal church administration platform of Kharis Ministries
+ *    ("we", "us", "the church"), the registered charity also known as
+ *    Kharis Church."
+ *
+ * Everyday product copy is deliberately not swept: login, sign up, profile,
+ * the documentation site and the mobile app all keep Kharis Church. A
+ * charity's registered name and its common name are legitimately different,
+ * and a member signing in is not a statutory reader.
  *
  * Done before launch deliberately. No member has accepted anything in
  * production yet, so this bump costs nothing today. The same edit after the
