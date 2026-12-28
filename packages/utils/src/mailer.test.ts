@@ -36,7 +36,7 @@ function liveMailer() {
     awsAccessKeyId: 'AKIAEXAMPLE',
     awsSecretAccessKey: 'secret',
     awsRegion: 'eu-west-2',
-    emailFrom: '"Kharis Church" <noreply@ikharis.kharis.org>',
+    emailFrom: '"iKharis by Kharis Church" <noreply@ikharis.kharis.org>',
     frontendUrl: 'https://ikharis.kharis.org',
     configurationSetName: 'kairos-transactional',
   });
@@ -213,7 +213,7 @@ describe('EMAIL_FROM fails closed', () => {
     bindMailerEnv({
       awsAccessKeyId: 'AKIAEXAMPLE',
       awsSecretAccessKey: 'secret',
-      emailFrom: '"Kharis Church" <noreply@ikharis.kharis.org>',
+      emailFrom: '"iKharis by Kharis Church" <noreply@ikharis.kharis.org>',
       configurationSetName: 'kairos-transactional',
     });
 
@@ -222,7 +222,7 @@ describe('EMAIL_FROM fails closed', () => {
     expect(sentBodies).toHaveLength(1);
     const payload = JSON.parse(sentBodies[0]!);
     expect(payload.FromEmailAddress).toBe(
-      '"Kharis Church" <noreply@ikharis.kharis.org>',
+      '"iKharis by Kharis Church" <noreply@ikharis.kharis.org>',
     );
   });
 });
