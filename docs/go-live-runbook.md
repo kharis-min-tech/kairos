@@ -52,10 +52,18 @@ Full detail, including the exact `aws sesv2` commands and the IAM policy JSON,
 is in [security/email-deliverability.md](security/email-deliverability.md) §3.
 The short version:
 
-- [ ] Verify `ikharis.kharis.org` as a sending identity in `eu-west-2`, with
-      Easy DKIM
-- [ ] Publish the three DKIM CNAMEs on `ikharis.kharis.org`, and wait for the
-      identity to read as verified
+- [x] Verify `ikharis.kharis.org` as a sending identity in `eu-west-2`, with
+      Easy DKIM. Verified 28/12/2026, with `kairos-transactional` as its
+      default configuration set
+- [x] Publish the three DKIM CNAMEs on `ikharis.kharis.org`. All three are
+      published and DNS-only. Only one of the three keys resolves at
+      `dkim.amazonses.com`, which is AWS's zone and AWS's business, not a
+      fault. See §3 of the deliverability doc
+- [ ] **Prove it with a real message**, which is not the same as configuring
+      it. §6 of the deliverability doc. Send from the SES console to a Gmail
+      or Outlook address, never one on `kharis.org`, and require
+      `dkim=pass header.d=ikharis.kharis.org` and `dmarc=pass` in the raw
+      headers
 - [x] Confirm the `kairos-transactional` configuration set exists in `eu-west-2`
       and has an event destination for bounces, complaints and deliveries.
       Confirmed 28/12/2026. The account also holds `kairos-staging`,

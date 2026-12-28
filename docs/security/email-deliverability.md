@@ -134,6 +134,21 @@ with `SigningAttributesOrigin: AWS_SES` (Easy DKIM). Anything else and §2
 applies in full. This is a **new identity**, decided in §5: whatever was
 verified on the apex for staging does not carry over.
 
+**Done on 28/12/2026.** The identity is verified, with `kairos-transactional`
+assigned as its default configuration set, so a send that forgets to name the
+set still produces bounce and complaint events instead of vanishing.
+
+**Expect only one of the three DKIM keys to resolve, and do not treat that as
+a fault.** You publish three CNAMEs; the keys themselves live at
+`<token>.dkim.amazonses.com`, which is AWS's zone, not yours. Checked against
+the authoritative nameservers for `dkim.amazonses.com` on the day, one token
+carried a 394-byte RSA key and the other two returned NOERROR with no answer.
+That is the design: the three pointers exist so AWS can rotate signing keys
+without asking you to touch DNS again, and it populates a target when it
+starts using that selector. A missing target is not a missing key, and the
+thing to check is never the count. It is whether a real message is signed,
+which is §6.
+
 **2. The `kairos-transactional` configuration set exists.**
 
 ```bash
