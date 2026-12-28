@@ -34,8 +34,27 @@ export const metadata: Metadata = {
  * Admins, safeguarding leads, membership admins, new believers mentors and
  * Main Pastors. `hasPrivilegedRole` was widened to match; see the comment
  * there, which is where the detail lives.
+ *
+ * ── 2026-12-v5, 28/12/2026 ─────────────────────────────────────
+ *
+ * The registered charity is named. "Kharis Ministries" is the name on
+ * government records and it is what the privacy statement and the Gift Aid
+ * pages already use, because a statutory reader and an HMRC declaration both
+ * need the registered entity. The other three documents said "Kharis Church"
+ * throughout and named the entity nowhere, so none of them identified who the
+ * member was actually agreeing with.
+ *
+ * Fixed by definition rather than by find-and-replace: each document now
+ * names Kharis Ministries once, binds "Kharis Church" to it as the short
+ * form, and carries on as before. A blanket swap would have been both a
+ * larger change for a member to re-read and worse to read.
+ *
+ * Done before launch deliberately. No member has accepted anything in
+ * production yet, so this bump costs nothing today. The same edit after the
+ * first sign-in is a church-wide forced re-accept, because consent-gate.ts
+ * 403s every route but deletion and export until each member accepts again.
  */
-const TERMS_VERSION = '2026-12-v4';
+const TERMS_VERSION = '2026-12-v5';
 const TERMS_EFFECTIVE_DATE = '23 July 2026';
 
 export default function TermsPage() {
@@ -54,8 +73,11 @@ export default function TermsPage() {
       <section className="space-y-3">
         <p>
           These terms govern your use of iKharis, the internal church
-          administration platform of Kharis Church (&ldquo;we&rdquo;,
-          &ldquo;us&rdquo;, &ldquo;the church&rdquo;). By creating an account
+          administration platform of <strong>Kharis Ministries</strong>, the
+          registered charity that operates as Kharis Church
+          (&ldquo;we&rdquo;, &ldquo;us&rdquo;, &ldquo;the church&rdquo;).
+          Throughout these terms, &ldquo;Kharis Church&rdquo; means Kharis
+          Ministries. By creating an account
           or using iKharis, you agree to be bound by them. If you do not
           accept them, please do not use iKharis.
         </p>
@@ -256,7 +278,7 @@ export default function TermsPage() {
 
       <Section title="11. Contact">
         <p>
-          Kharis Church:{' '}
+          Kharis Ministries:{' '}
           <a
             href="mailto:dataprotection@kharis.org"
             className="font-medium text-[#5D3FD3] hover:underline"

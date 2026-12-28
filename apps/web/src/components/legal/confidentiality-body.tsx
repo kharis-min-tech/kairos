@@ -28,8 +28,27 @@ import Link from 'next/link';
  * Admins, safeguarding leads, membership admins, new believers mentors and
  * Main Pastors. `hasPrivilegedRole` was widened to match; see the comment
  * there, which is where the detail lives.
+ *
+ * ── 2026-12-v5, 28/12/2026 ─────────────────────────────────────
+ *
+ * The registered charity is named. "Kharis Ministries" is the name on
+ * government records and it is what the privacy statement and the Gift Aid
+ * pages already use, because a statutory reader and an HMRC declaration both
+ * need the registered entity. The other three documents said "Kharis Church"
+ * throughout and named the entity nowhere, so none of them identified who the
+ * member was actually agreeing with.
+ *
+ * Fixed by definition rather than by find-and-replace: each document now
+ * names Kharis Ministries once, binds "Kharis Church" to it as the short
+ * form, and carries on as before. A blanket swap would have been both a
+ * larger change for a member to re-read and worse to read.
+ *
+ * Done before launch deliberately. No member has accepted anything in
+ * production yet, so this bump costs nothing today. The same edit after the
+ * first sign-in is a church-wide forced re-accept, because consent-gate.ts
+ * 403s every route but deletion and export until each member accepts again.
  */
-export const CONFIDENTIALITY_VERSION = '2026-12-v4';
+export const CONFIDENTIALITY_VERSION = '2026-12-v5';
 export const CONFIDENTIALITY_EFFECTIVE_DATE = '28 July 2026';
 
 /**
@@ -56,8 +75,8 @@ export function ConfidentialityBody() {
       <section className="space-y-3">
         <p>
           This undertaking is a written agreement between{' '}
-          <strong>Kharis Ministries / Kharis Church</strong> (&ldquo;the
-          church&rdquo;) and any person whose position lets them see personal
+          <strong>Kharis Ministries</strong>, the registered charity that
+          operates as Kharis Church (&ldquo;the church&rdquo;), and any person whose position lets them see personal
           information about other members that an ordinary member does not see.
           Most of those positions are roles inside iKharis, the church&rsquo;s
           internal platform, and section 1 lists them. It exists because that
@@ -351,7 +370,7 @@ export function ConfidentialityBody() {
           <li>you have had the opportunity to ask questions about it;</li>
           <li>you agree, personally, to be bound by the obligations above;</li>
           <li>
-            you understand that Kharis Ministries / Kharis Church will keep a
+            you understand that Kharis Ministries will keep a
             timestamped record of your acceptance as the evidence required by
             UK GDPR Article 32(4).
           </li>
