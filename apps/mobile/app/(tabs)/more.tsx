@@ -48,8 +48,8 @@ import {
 import { useAuthStore } from '@/store/auth';
 import { DIRECTORY_CAPABILITIES, useCapabilities } from '@/lib/capabilities';
 
-const HELP_URL = 'https://docs.kairos.kharis.org';
-const ABOUT_URL = 'https://docs.kairos.kharis.org/getting-started/what-is-kairos';
+const HELP_URL = 'https://docs.ikharis.kharis.org';
+const ABOUT_URL = 'https://docs.ikharis.kharis.org/start-here/what-is-ikharis';
 
 export default function More() {
   const styles = useThemedStyles(makeStyles);

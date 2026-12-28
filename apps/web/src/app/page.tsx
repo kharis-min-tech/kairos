@@ -42,7 +42,7 @@ import { KharisLogo } from "@/app/(auth)/kharis-logo";
 // Docs host — every feature card links out to its dedicated docs page so
 // prospects can dig in one click. Kept as a constant so the surface can be
 // pointed at a preview environment without hunting every href.
-const DOCS_BASE = "https://docs.kairos.kharis.org";
+const DOCS_BASE = "https://docs.ikharis.kharis.org";
 
 const FEATURES = [
   {
@@ -159,7 +159,7 @@ export default function KairosLanding() {
             <a href="#features" className="hover:text-black dark:hover:text-white transition-colors">Features</a>
             <a href="#preview" className="hover:text-black dark:hover:text-white transition-colors">Preview</a>
             <a
-              href="https://docs.kairos.kharis.org"
+              href="https://docs.ikharis.kharis.org"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 hover:text-black dark:hover:text-white transition-colors"
@@ -490,7 +490,7 @@ export default function KairosLanding() {
               {/* ── Left card: Members directory ────────────────────────── */}
               <div className="md:translate-x-3 md:translate-y-6 md:rotate-[-2deg] z-10">
                 <Assemble ax={-420} ay={120} ar={-14}>
-                <PreviewWindow url="kairos.kharis.org/members">
+                <PreviewWindow url="ikharis.kharis.org/members">
                   <div className="flex items-center justify-between mb-4">
                     <h4 className="text-[#1a1c1c] dark:text-white text-sm font-bold">Members</h4>
                     <span className="text-[10px] text-black/45 dark:text-white/40">1,847 active</span>
@@ -547,7 +547,7 @@ export default function KairosLanding() {
               {/* ── Center card: Dashboard (prominent) ──────────────────── */}
               <div className="md:scale-[1.04] md:-translate-y-2 md:z-20 relative">
                 <Assemble ax={0} ay={260} ar={6}>
-                <PreviewWindow url="kairos.kharis.org/dashboard" prominent>
+                <PreviewWindow url="ikharis.kharis.org/dashboard" prominent>
                   <div className="flex items-center justify-between mb-5">
                     <div>
                       <p className="text-[10px] uppercase tracking-widest text-black/45 dark:text-white/40">Branch</p>
@@ -609,7 +609,7 @@ export default function KairosLanding() {
               {/* ── Right card: Branch performance ──────────────────────── */}
               <div className="md:-translate-x-3 md:translate-y-6 md:rotate-[2deg] z-10">
                 <Assemble ax={420} ay={140} ar={12}>
-                <PreviewWindow url="kairos.kharis.org/reports">
+                <PreviewWindow url="ikharis.kharis.org/reports">
                   <div className="flex items-center justify-between mb-4">
                     <h4 className="text-[#1a1c1c] dark:text-white text-sm font-bold">Branch Performance</h4>
                     <span className="text-[10px] text-black/45 dark:text-white/40">Q3</span>
@@ -649,7 +649,7 @@ export default function KairosLanding() {
           {/* ── Control Centre: full post-login overview ──────────────── */}
           <div className="relative mx-auto max-w-6xl mt-20 md:mt-28">
             <Assemble ax={0} ay={160} ar={-3}>
-            <PreviewWindow url="kairos.kharis.org/dashboard" prominent>
+            <PreviewWindow url="ikharis.kharis.org/dashboard" prominent>
               <div className="flex gap-3 md:gap-4">
                 {/* ── Sidebar ──────────────────────────────────────── */}
                 <aside className="w-32 md:w-40 shrink-0 border-r border-black/[0.06] dark:border-white/[0.06] pr-2 md:pr-3 flex flex-col">
@@ -915,7 +915,7 @@ export default function KairosLanding() {
           {/* ── 5th card: Discipleship pipeline (wider, no rotation) ───── */}
           <div className="relative mx-auto max-w-4xl mt-20 md:mt-28">
             <Assemble ax={0} ay={140} ar={3}>
-            <PreviewWindow url="kairos.kharis.org/new-believers" prominent>
+            <PreviewWindow url="ikharis.kharis.org/new-believers" prominent>
               <div className="flex items-center justify-between mb-5">
                 <div>
                   <p className="text-[10px] uppercase tracking-widest text-black/45 dark:text-white/40">Module</p>
@@ -1069,7 +1069,7 @@ export default function KairosLanding() {
         </div>
         <div className="flex items-center gap-6 self-start md:self-auto">
           <a
-            href="https://docs.kairos.kharis.org"
+            href="https://docs.ikharis.kharis.org"
             target="_blank"
             rel="noopener noreferrer"
             className="text-black/45 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70 uppercase tracking-[0.15em] transition-colors inline-flex items-center gap-1.5"

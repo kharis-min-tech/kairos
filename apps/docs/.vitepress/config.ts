@@ -9,7 +9,7 @@ import { asset } from './assets';
  * host: when the app moves to its own domain at rollout, this one line is the
  * whole change.
  */
-const APP_ORIGIN = 'https://kairos.kharis.org';
+const APP_ORIGIN = 'https://ikharis.kharis.org';
 
 /**
  * The sidebar is the table of contents for a handbook, not an index of the

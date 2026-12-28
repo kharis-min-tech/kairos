@@ -161,7 +161,7 @@ const INVARIANTS: Invariant[] = [
     file: 'apps/mobile/app.config.ts',
     literal: "'kairos.kharis.org'",
     breaks:
-      'universal links stop resolving for every installed app. If the domain really is moving, the app must claim BOTH hosts for at least one release cycle first',
+      'universal links stop resolving for every installed app. The domain DID move on 25/12/2026: production is ikharis.kharis.org, and this entry now pins the OLD host, which app.config.ts keeps claiming alongside the new one. That is the migration this file asks for, taken in the right order. A build already on a tester phone claims whatever it claimed when it was built and cannot be told otherwise, so the old host stays claimed until one release AFTER the first store release',
   },
 
   // ── Cloudflare and SES: renaming creates new resources ──────────────────
@@ -182,6 +182,51 @@ const INVARIANTS: Invariant[] = [
       'email starts sending through a configuration set that does not exist, losing bounce and complaint handling and the suppression list built up so far',
   },
 ];
+
+/**
+ * The other direction: surfaces that must NOT say `kairos` any more.
+ *
+ * Production moved to `ikharis.kharis.org` on 25/12/2026, on the ruling that
+ * nothing in production should carry the old product name. The list above is
+ * what a careless sweep would wrongly change; this list is what a careless
+ * revert would wrongly change back, and the two fail for opposite reasons on
+ * purpose.
+ *
+ * Deliberately NOT here: `staging.kairos.kharis.org`, which no member sees,
+ * and the retained production claim in `DEEP_LINK_HOSTS`, which the entry
+ * above requires.
+ */
+const MOVED_HOSTS: { file: string; literal: string; why: string }[] = [
+  {
+    file: 'apps/api/wrangler.jsonc',
+    literal: '"ikharis.kharis.org/api/*"',
+    why: 'the production Worker serves no route, so every API call 404s at the edge',
+  },
+  {
+    file: 'apps/mobile/eas.json',
+    literal: '"https://ikharis.kharis.org"',
+    why: 'production builds point at the old host and break when it is retired',
+  },
+  {
+    file: 'apps/mobile/app.config.ts',
+    literal: "'ikharis.kharis.org'",
+    why: 'the app stops claiming the production host, so password-reset and verify links open Safari instead of the app',
+  },
+];
+
+describe('rebrand invariants: production hosts that moved', () => {
+  it.each(MOVED_HOSTS.map((m) => [`${m.file} :: ${m.literal}`, m] as const))(
+    '%s',
+    (_label, m) => {
+      const content = readFileSync(root + m.file, 'utf8');
+      expect(
+        content.includes(m.literal),
+        `${m.file} no longer contains ${m.literal}.\n\n` +
+          `Production is ikharis.kharis.org. Consequence of the change:\n  ${m.why}`,
+      ).toBe(true);
+    },
+  );
+});
 
 describe('rebrand invariants: identifiers that must keep the old name', () => {
   it.each(INVARIANTS.map((inv) => [`${inv.file} :: ${inv.literal}`, inv] as const))(

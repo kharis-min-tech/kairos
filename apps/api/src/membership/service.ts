@@ -643,12 +643,12 @@ async function notifyMembershipInterestEnded(
 }
 
 function buildPoolUrl(): string {
-  const base = (typeof process !== 'undefined' && process.env?.PORTAL_URL) || 'https://kairos.kharis.org';
+  const base = (typeof process !== 'undefined' && process.env?.PORTAL_URL) || 'https://ikharis.kharis.org';
   return `${base.replace(/\/$/, '')}/membership/interest`;
 }
 
 function buildCohortUrl(cohortId: string): string {
-  const base = (typeof process !== 'undefined' && process.env?.PORTAL_URL) || 'https://kairos.kharis.org';
+  const base = (typeof process !== 'undefined' && process.env?.PORTAL_URL) || 'https://ikharis.kharis.org';
   return `${base.replace(/\/$/, '')}/membership/${cohortId}`;
 }
 

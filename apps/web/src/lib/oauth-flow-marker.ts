@@ -7,7 +7,7 @@
  * The fragment is whatever the address bar says, so without this anyone could
  * send a link of the form
  *
- *     https://kairos.kharis.org/oauth-callback#accessToken=…&refreshToken=…
+ *     https://ikharis.kharis.org/oauth-callback#accessToken=…&refreshToken=…
  *
  * carrying *their own* session, and a victim who clicked it would be silently
  * signed in as the sender. Nothing is stolen that way - no access to the

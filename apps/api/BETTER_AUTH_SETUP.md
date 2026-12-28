@@ -14,13 +14,13 @@ Same three environments for every provider. Path is fixed: `/api/auth/oauth/{pro
 
 | Env | Redirect URI |
 |---|---|
-| Production | `https://kairos.kharis.org/api/auth/oauth/{provider}/callback` |
+| Production | `https://ikharis.kharis.org/api/auth/oauth/{provider}/callback` |
 | Staging    | `https://staging.kairos.kharis.org/api/auth/oauth/{provider}/callback` |
 | Local dev  | `http://localhost:3001/api/auth/oauth/{provider}/callback` |
 
 Substitute `{provider}` with `google`, `microsoft`, or `apple`. That's nine URIs total per environment triple across the three providers.
 
-> The Cloudflare Worker for kairos-api serves `/api/*` on `kairos.kharis.org` and `staging.kairos.kharis.org` (see `wrangler.jsonc` routes). Local dev binds the Hono server on `http://localhost:3001` via `npm run dev` in `apps/api`.
+> The Cloudflare Worker for kairos-api serves `/api/*` on `ikharis.kharis.org`, `kairos.kharis.org` (retained) and `staging.kairos.kharis.org` (see `wrangler.jsonc` routes). Local dev binds the Hono server on `http://localhost:3001` via `npm run dev` in `apps/api`.
 
 ---
 
@@ -97,7 +97,7 @@ Apple's flow is the fiddliest because the client secret is a signed JWT you rege
    - Identifier: `com.kharis.kairos.web` (this is the **client_id** for the web/Worker flow — Apple treats mobile bundle IDs and web service IDs as separate clients)
    - Enable **Sign In with Apple → Configure**
      - Primary App ID: `com.kharis.kairos`
-     - Web Domain: `kairos.kharis.org` (add `staging.kairos.kharis.org` too if Apple lets you list multiple; otherwise register a second Services ID for staging — see note below)
+     - Web Domain: `ikharis.kharis.org` (add `staging.kairos.kharis.org` too if Apple lets you list multiple; otherwise register a second Services ID for staging — see note below)
      - Return URLs: paste all three redirect URIs from §0
 3. **Keys → +**
    - Key name: `kairos-signin-with-apple`
@@ -189,7 +189,7 @@ If any of these are absent at runtime, that provider's `/start` endpoint returns
 
 ### 4d. Mobile (EAS)
 
-Mobile does not hold the client secrets — it opens the system browser to `/api/auth/oauth/{provider}/start` and lets the Worker handle everything. Only the mobile app scheme matters, and it's already configured in `apps/mobile/app.config.ts` (universal-links on `kairos.kharis.org/oauth-callback` and `staging.kairos.kharis.org/oauth-callback` — added by this Phase 1 patch).
+Mobile does not hold the client secrets — it opens the system browser to `/api/auth/oauth/{provider}/start` and lets the Worker handle everything. Only the mobile app scheme matters, and it's already configured in `apps/mobile/app.config.ts` (universal-links on `ikharis.kharis.org/oauth-callback`, `kairos.kharis.org/oauth-callback` and `staging.kairos.kharis.org/oauth-callback` — added by this Phase 1 patch).
 
 If you later add a native "Sign in with Apple" button (Phase 2 mobile), those credentials go into EAS:
 

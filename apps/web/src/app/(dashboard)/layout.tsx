@@ -521,7 +521,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           );
         })}
         <a
-          href="https://docs.kairos.kharis.org"
+          href="https://docs.ikharis.kharis.org"
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => setMobileOpen(false)}

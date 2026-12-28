@@ -35,7 +35,7 @@
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://kairos.kharis.org"
+        "EXPO_PUBLIC_API_URL": "https://ikharis.kharis.org"
       }
     },
     "preview-ios": {

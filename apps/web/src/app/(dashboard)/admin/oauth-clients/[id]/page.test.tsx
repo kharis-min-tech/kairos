@@ -53,12 +53,12 @@ vi.mock('@/hooks/use-oauth-server', () => ({
   }),
   useOAuthDiscovery: () => ({
     data: {
-      issuer: 'https://kairos.kharis.org/api/oauth',
-      authorization_endpoint: 'https://kairos.kharis.org/oauth/authorize',
-      token_endpoint: 'https://kairos.kharis.org/api/oauth/token',
-      userinfo_endpoint: 'https://kairos.kharis.org/api/oauth/userinfo',
-      jwks_uri: 'https://kairos.kharis.org/api/oauth/jwks',
-      revocation_endpoint: 'https://kairos.kharis.org/api/oauth/revoke',
+      issuer: 'https://ikharis.kharis.org/api/oauth',
+      authorization_endpoint: 'https://ikharis.kharis.org/oauth/authorize',
+      token_endpoint: 'https://ikharis.kharis.org/api/oauth/token',
+      userinfo_endpoint: 'https://ikharis.kharis.org/api/oauth/userinfo',
+      jwks_uri: 'https://ikharis.kharis.org/api/oauth/jwks',
+      revocation_endpoint: 'https://ikharis.kharis.org/api/oauth/revoke',
     },
     isError: false,
   }),
@@ -90,8 +90,8 @@ describe('OAuthClientDetailPage', () => {
     render(<OAuthClientDetailPage />);
     expect(screen.getByRole('heading', { name: 'Kharis Analytics' })).toBeDefined();
     expect(screen.getByText('kc_abc')).toBeDefined();
-    expect(screen.getByText('https://kairos.kharis.org/api/oauth/token')).toBeDefined();
-    expect(screen.getByText('https://kairos.kharis.org/api/oauth/.well-known/openid-configuration')).toBeDefined();
+    expect(screen.getByText('https://ikharis.kharis.org/api/oauth/token')).toBeDefined();
+    expect(screen.getByText('https://ikharis.kharis.org/api/oauth/.well-known/openid-configuration')).toBeDefined();
   });
 
   it('does not rotate when the admin backs out of the confirmation', async () => {

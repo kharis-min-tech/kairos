@@ -26,7 +26,7 @@ import { CanvasButton } from '@/components/motion/canvas-button';
 
 /**
  * Email verification screen. Reached when the OS routes an
- * `https://kairos.kharis.org/verify-email?token=XXX` universal-link to the
+ * `https://ikharis.kharis.org/verify-email?token=XXX` universal-link to the
  * app instead of the browser. Auto-posts the token on mount.
  */
 export default function VerifyEmailScreen() {
