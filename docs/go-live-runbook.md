@@ -14,20 +14,22 @@ environment that is not yet serving members, so a mistake in them is recoverable
 without an outage.
 
 Status as at 28/12/2026: parts 0, 1 and 2 of the plan are merged to `staging`.
-`ikharis.kharis.org` is live on the `kairos` Pages project and serves the
-current production build, whose API is not yet routed to the new host. The next
-action is the second box of stage 1.
+**Stage 1 is complete.** Both new hostnames are live. `ikharis.kharis.org`
+serves the current production build, whose API is not yet routed to the new
+host, and `docs.ikharis.kharis.org` serves the documentation site. The next
+action is stage 2.
 
 ---
 
-## Stage 1: the two new hostnames (you)
+## Stage 1: the two new hostnames (you). Done 28/12/2026
 
 Blocks stages 2, 3 and 8. About 20 minutes, plus DNS propagation.
 
 - [x] Add `ikharis.kharis.org` as a custom domain on the `kairos` Pages project.
       Active and serving as at 28/12/2026
-- [ ] Add `docs.ikharis.kharis.org` as a custom domain on the
-      `kairos-user-documentation` Pages project
+- [x] Add `docs.ikharis.kharis.org` as a custom domain on the
+      `kairos-user-documentation` Pages project. Active and serving as at
+      28/12/2026
 
 If a hostname sticks at **Verifying** with a **Complete DNS setup** action, a
 proxied record for it already exists in the zone and Pages will not overwrite
