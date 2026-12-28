@@ -125,12 +125,27 @@ Run from `apps/api` with **no `--env` flag**, which targets production:
 | `EMAIL_FROM` | `"Kharis Church" <noreply@ikharis.kharis.org>` |
 | `FRONTEND_URL` | `https://ikharis.kharis.org` |
 | `SELF_CHECK_IN_QR_SECRET` | `openssl rand -base64 48` |
+| `MFA_ENCRYPTION_KEY` | `openssl rand -base64 32`. **Exactly 32 bytes** |
 | `OAUTH_SIGNING_KEY` | `node apps/api/scripts/generate-oauth-key.mjs` |
 
 `SELF_CHECK_IN_QR_SECRET` fails closed, so self check-in stops without it and
 the only symptom is that no QR scan works. Without `OAUTH_SIGNING_KEY` a
 throwaway key is minted per process, so tokens stop verifying across cold starts
 and sign-ins fail intermittently rather than cleanly.
+
+**`MFA_ENCRYPTION_KEY` is missing from the production plan's Part 3 list and
+was nearly missed here.** It seals the TOTP secrets in `member_mfa`, it is one
+of the four secrets read through `requireSecret`, and it therefore throws in a
+deployed environment rather than defaulting. **It bites at stage 6, not at the
+deploy**: `MFA_REQUIRED_FROM` is a date in the past, so the two administrators
+have to enrol before any data loads, and without this key they cannot. That is
+the gate that stops a total lockout, so it fails at the worst possible moment.
+
+Mint it with `openssl rand -base64 32`, which is verified to decode to exactly
+the 32 bytes `importSecretBoxKey` demands. A key of any other length throws.
+**Rotation is not transparent**: nothing records which key sealed which row, so
+changing it later makes every enrolled member re-enrol from a backup code or an
+admin reset. Treat it as break-glass, never routine.
 
 **Required only if wanted at launch:** `CF_IMAGES_ACCOUNT_ID`,
 `CF_IMAGES_ACCOUNT_HASH`, `CF_IMAGES_TOKEN` for profile photos; the Google,
