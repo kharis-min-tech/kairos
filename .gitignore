@@ -1,3 +1,16 @@
+# Dependencies and build output
+node_modules
+dist
+.next
+.turbo
+
+# Test and TypeScript output
+*.tsbuildinfo
+coverage
+playwright-report
+test-results
+.claude/worktrees
+
 # macOS
 .DS_Store
 .AppleDouble
@@ -29,10 +42,16 @@ logs/
 tmp/
 temp/
 *.tmp
-node_modules
+
+# Python
+__pycache__/
+*.py[cod]
 
 # Real branch onboarding data contains personal information - never commit it
 database/onboarding/branches/*
 !database/onboarding/branches/.gitkeep
 database/onboarding/fellowships/*
 !database/onboarding/fellowships/.gitkeep
+
+grant-proposal/
+estate/
