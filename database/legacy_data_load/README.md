@@ -7,7 +7,7 @@ Regenerate with `python3 build_legacy_load_files.py` (needs `openpyxl`). Re-runn
 
 | File | Target table | Rows | Notes |
 |---|---|---|---|
-| `branches.csv` | `dev.branches` | 22 | Legacy-group branches merged with kharis.org data (address = main Sunday venue, postcode, region, type). Phone/email/established date still blank. |
+| `branches.csv` | `dev.branches` | 22 | Legacy-group branches merged with kharis.org data (address = main Sunday venue, postcode, region, type). Phone/email/established date still blank. **Also the master branch list**: it feeds the branch dropdown in the onboarding sheets and the onboarding validator (`database/onboarding/`), so spell branch names carefully and keep `region_name` to a region in `onboarding/reference/regions.csv`. |
 | `branch_service_schedule.csv` | reference only | 22 | Recurring Sunday/midweek service times and venues (`dev.services` holds dated instances, so this is not loadable as is). |
 | `fellowships.csv` | `dev.fellowships` | 41 | Kgroups. Branch resolved by name; `leader_email` / `co_leader_email` resolve to `dev.members.email`. |
 | `departments.csv` | `dev.departments` | 53 | Branch suffix stripped, names normalised (unique by name). 19 have descriptions from kharis.org. |

@@ -25,6 +25,7 @@
     "db:seed-admin": "tsx src/seed-admin.ts",
     "onboard:validate": "tsx src/onboard.ts validate",
     "onboard:load": "tsx src/onboard.ts load",
+    "onboard:load-fellowships": "tsx src/onboard.ts load --set fellowships",
     "onboard:build-template": "tsx src/build-onboarding-template.ts",
     "test": "vitest run"
   },

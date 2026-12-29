@@ -67,7 +67,7 @@ Migrations are numbered sequentially (0001, 0002, ...). Never reuse a number, ne
 
 ## Branch onboarding
 
-Leadership data for each branch is captured in Google Sheets, exported to CSV and loaded with `npm run onboard:validate` / `npm run onboard:load` (`src/onboard.ts`, `src/onboarding/`). See `database/onboarding/README.md`. The loader reproduces the API's write-through for fellowship and department leaders (membership rows plus scoped `member_roles` grants). If you change those rules in `apps/api` (`lib/role-sync.ts`, fellowship/department services), mirror the change in `src/onboarding/load.ts`.
+Leadership data for each branch is captured in two Google Sheets (leadership and fellowships), exported to CSV, validated with `npm run onboard:validate` and loaded separately with `npm run onboard:load` and `npm run onboard:load-fellowships` (`src/onboard.ts`, `src/onboarding/`). See `database/onboarding/README.md`. The branch dropdown and validator read the master list `database/legacy_data_load/groups/branches.csv`. The Apps Scripts in `database/onboarding/template/` are generated (`npm run onboard:build-template`); never edit them by hand. The loader reproduces the API's write-through for fellowship and department leaders (membership rows plus scoped `member_roles` grants). If you change those rules in `apps/api` (`lib/role-sync.ts`, fellowship/department services), mirror the change in `src/onboarding/load.ts`.
 
 ## Row-level security and auditing
 

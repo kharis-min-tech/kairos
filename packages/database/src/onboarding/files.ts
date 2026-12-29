@@ -3,20 +3,37 @@ import { join } from 'node:path';
 import { parseTable } from './csv';
 import {
   SHEET_COLUMNS,
-  type BranchData,
+  type FellowshipData,
+  type LeadershipData,
   type Reference,
-  type SheetFile,
+  type SheetSet,
 } from './types';
 
 function table(path: string) {
   return parseTable(readFileSync(path, 'utf8'));
 }
 
-export function readReference(dir: string): Reference {
+/**
+ * @param dir reference folder (database/onboarding/reference)
+ * @param branchesFile master branch list; its branch_name column feeds the
+ *   branch dropdown and is what the validator checks branch names against
+ */
+export function readReference(dir: string, branchesFile: string): Reference {
   const t = (name: string) => table(join(dir, name)).rows.map((r) => r.v);
+
+  if (!existsSync(branchesFile)) {
+    throw new Error(`Master branch list not found: ${branchesFile}`);
+  }
+  const branchRows = table(branchesFile).rows.map((r) => r.v).filter((r) => (r['branch_name'] ?? '') !== '');
 
   return {
     regions: new Map(t('regions.csv').map((r) => [r['region_name']!, r['country']!])),
+    branches: new Map(
+      branchRows.map((r) => [
+        r['branch_name']!,
+        { regionName: r['region_name'] ?? '', branchType: r['branch_type'] ?? '' },
+      ]),
+    ),
     branchTypes: new Set(t('branch_types.csv').map((r) => r['branch_type']!)),
     leadershipRoles: new Set(t('leadership_roles.csv').map((r) => r['leadership_role']!)),
     fellowshipTypes: new Set(t('fellowship_types.csv').map((r) => r['fellowship_type']!)),
@@ -34,22 +51,21 @@ export function readReference(dir: string): Reference {
   };
 }
 
-/** Folder names under branches/ (skipping hidden and "_" folders such as _example). */
-export function listBranchSlugs(branchesDir: string): string[] {
-  if (!existsSync(branchesDir)) return [];
-  return readdirSync(branchesDir)
+/** Folder names under branches/ or fellowships/ (skipping hidden and "_" folders). */
+export function listBranchSlugs(setDir: string): string[] {
+  if (!existsSync(setDir)) return [];
+  return readdirSync(setDir)
     .filter((n) => !n.startsWith('.') && !n.startsWith('_'))
-    .filter((n) => statSync(join(branchesDir, n)).isDirectory())
+    .filter((n) => statSync(join(setDir, n)).isDirectory())
     .sort();
 }
 
-export function readBranch(branchesDir: string, slug: string): BranchData {
-  const dir = join(branchesDir, slug);
-  const files = Object.keys(SHEET_COLUMNS) as SheetFile[];
-  const headers = {} as Record<SheetFile, string[]>;
-  const rows = {} as Record<SheetFile, ReturnType<typeof table>['rows']>;
+function readSet(set: SheetSet, setDir: string, slug: string) {
+  const dir = join(setDir, slug);
+  const headers: Record<string, string[]> = {};
+  const rows: Record<string, ReturnType<typeof table>['rows']> = {};
 
-  for (const f of files) {
+  for (const f of Object.keys(SHEET_COLUMNS[set])) {
     const path = join(dir, f);
     if (!existsSync(path)) {
       throw new Error(`Branch "${slug}" is missing ${f} (${path})`);
@@ -58,14 +74,28 @@ export function readBranch(branchesDir: string, slug: string): BranchData {
     headers[f] = t.headers;
     rows[f] = t.rows;
   }
+  return { slug, headers, rows };
+}
 
+export function readLeadership(setDir: string, slug: string): LeadershipData {
+  const { headers, rows } = readSet('leadership', setDir, slug);
   return {
     slug,
-    branch: rows['branch.csv'],
-    people: rows['people.csv'],
-    leadership: rows['leadership.csv'],
-    fellowships: rows['fellowships.csv'],
-    departments: rows['departments.csv'],
+    branch: rows['branch.csv']!,
+    people: rows['people.csv']!,
+    leadership: rows['leadership.csv']!,
+    departments: rows['departments.csv']!,
+    headers,
+  };
+}
+
+export function readFellowships(setDir: string, slug: string): FellowshipData {
+  const { headers, rows } = readSet('fellowships', setDir, slug);
+  return {
+    slug,
+    branch: rows['branch.csv']!,
+    people: rows['people.csv']!,
+    fellowships: rows['fellowships.csv']!,
     headers,
   };
 }
