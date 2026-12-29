@@ -109,9 +109,20 @@ nothing else. About 20 minutes.
 
 ---
 
-## Stage 4: Worker and Pages secrets (you)
+## Stage 4: Worker and Pages secrets (you). Worker done 29/12/2026
 
 Needs the IAM keys from stage 2. Blocks stages 6 and 8. About 2 hours.
+
+- [x] All nine required Worker secrets set on production, verified against the
+      code by `wrangler secret list` on 29/12/2026: the two JWT secrets, the two
+      AWS keys, `EMAIL_FROM`, `FRONTEND_URL`, `SELF_CHECK_IN_QR_SECRET`,
+      `MFA_ENCRYPTION_KEY` and `OAUTH_SIGNING_KEY`
+- [x] The three `CF_IMAGES_*` values and all three OAuth client triples set, so
+      profile photos and social sign-in work from the first deploy
+- [x] No `CONSENT_VERSION_*` secret set, which is correct. See below
+- [ ] **On the Pages project**, confirm `NEXT_PUBLIC_API_URL` is
+      `https://ikharis.kharis.org` and `NEXT_PUBLIC_MAPBOX_TOKEN` is set.
+      `wrangler secret list` cannot see these, so check the dashboard
 
 Run from `apps/api` with **no `--env` flag**, which targets production:
 `wrangler secret put <NAME>`.
@@ -163,7 +174,18 @@ re-accept.
 **Already plain vars in `wrangler.jsonc`, nothing to do:** `AWS_REGION`,
 `SES_CONFIGURATION_SET`, `MFA_REQUIRED_FROM` and all six retention periods.
 
-**Two secrets cannot be set yet.** See stage 6.
+**`PILOT_INTEREST_NOTIFY_TO` is not set, and does not need to be.**
+`pilot-interest/service.ts` falls back to `tech@kharis.org`, which is the right
+inbox, so an unset value sends nowhere unexpected. Set it only to divert the
+notifications elsewhere.
+
+**`ENABLE_CONSENT_GATE` is not a production switch.** It is read in one place,
+`middleware/consent-gate.ts`, and only alongside `VITEST`, so the gate is on in
+production whether or not the variable exists. Do not set it.
+
+**Two values cannot be set yet**, because neither exists until stage 6 builds
+the branches: `DEFAULT_HOME_BRANCH_ID` on the Worker, and
+`NEXT_PUBLIC_MAPBOX_TOKEN` on Pages if it is still missing. See stage 6 step 6.
 
 ---
 
