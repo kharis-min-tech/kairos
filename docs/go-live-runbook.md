@@ -96,16 +96,44 @@ email carries `tech@kharis.org` in its footer for members who need a human.
 
 ---
 
-## Stage 3: OAuth consoles (you)
+## Stage 3: OAuth consoles (you). Done 29/12/2026
 
 Blocks stage 8 for the social sign-in paths only. Each missing provider returns
 501 cleanly, so getting this wrong delays Google, Microsoft or Apple sign-in and
 nothing else. About 20 minutes.
 
-- [ ] Add the `ikharis.kharis.org` redirect URIs in the Google, Microsoft and
+- [x] Add the `ikharis.kharis.org` redirect URIs in the Google, Microsoft and
       Apple consoles, per
       [../apps/api/BETTER_AUTH_SETUP.md](../apps/api/BETTER_AUTH_SETUP.md)
-- [ ] Leave the `kairos.kharis.org` URIs in place until the old host is retired
+- [x] Leave the `kairos.kharis.org` URIs in place until the old host is retired
+- [ ] **Re-run the sign-in walk for Microsoft and Apple after stage 8.** Only
+      Google could be verified from outside. See below
+
+**Google is verified, the other two are not, and the difference is real.**
+Each provider's client id is readable from staging's `/start` endpoint, which
+is public by design: it 302s to the provider with `client_id` in the query
+string. Replaying that authorize URL with the production `redirect_uri`
+substituted asks the provider directly whether the URI is registered.
+
+Google answers immediately. The production URI redirects to the sign-in page;
+an unregistered one redirects to `accounts.google.com/signin/oauth/error` with
+`redirect_uri_mismatch` in the payload. Both were run, so the pass means
+something.
+
+**Microsoft and Apple return their sign-in page either way.** A deliberately
+unregistered URI gets the same 200 and the same page title as the real one, so
+the check cannot tell them apart: both defer redirect validation until after
+the member authenticates. There is no way to prove those two from outside
+without completing a real sign-in, which is why they stay open until the stage
+8 smoke test walks each provider end to end.
+
+**Where the Google client lives**, because it took a while to find. The
+project number is the numeric prefix of the client id. OAuth clients moved out
+of APIs & Services into Google Auth Platform, at
+`console.cloud.google.com/auth/clients`, so the old Credentials page shows
+"No OAuth clients to display" on a migrated project even when one exists.
+Editing one needs `clientauthconfig.clients.update`, which Owner and OAuth
+Config Editor carry and the basic Editor role deliberately does not.
 
 ---
 
@@ -288,6 +316,12 @@ Needs stages 1, 2, 4, 6 and 7. About 2 hours.
 4. [ ] Smoke test on the live domain before telling anyone: sign in as both
        admins, grant a role, submit a Gift Aid declaration, trigger a password
        reset and confirm the email arrives through SES
+4b.[ ] **Walk a real sign-in through Microsoft and Apple**, not just Google.
+       Stage 3 verified Google's redirect URI from outside and could not verify
+       the other two, because both return their ordinary sign-in page for an
+       unregistered URI and only reject it after the member authenticates. This
+       is the first point at which that can be proved. A failure here is a
+       console fix, not a redeploy
 
 Then end to end as a real member rather than as an admin: sign up at Reading,
 receive the verification email, verify, complete the profile, accept the consent
