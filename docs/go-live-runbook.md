@@ -43,7 +43,7 @@ See stage 8.
 
 ---
 
-## Stage 2: AWS SES (you)
+## Stage 2: AWS SES (you). Done 29/12/2026
 
 Blocks stage 4 (it produces the IAM keys) and stage 8. About 1 hour, plus DKIM
 propagation.
@@ -64,7 +64,7 @@ The short version:
       28/12/2026 and delivered. Under `p=reject` an unaligned message would
       have been refused, so arrival at an external provider is itself the
       alignment evidence
-- [ ] Confirm the **delivery event fired against `kairos-transactional`**,
+- [x] Confirm the **delivery event fired against `kairos-transactional`**,
       which proves the event destination is wired rather than merely present.
       §6 step 3
 - [x] Confirm the `kairos-transactional` configuration set exists in `eu-west-2`
@@ -106,26 +106,36 @@ nothing else. About 20 minutes.
       Apple consoles, per
       [../apps/api/BETTER_AUTH_SETUP.md](../apps/api/BETTER_AUTH_SETUP.md)
 - [x] Leave the `kairos.kharis.org` URIs in place until the old host is retired
-- [ ] **Re-run the sign-in walk for Microsoft and Apple after stage 8.** Only
-      Google could be verified from outside. See below
+- [ ] **Re-run the sign-in walk for Microsoft after stage 8.** Google and
+      Apple are verified; Microsoft cannot be checked from outside. See below
 
-**Google is verified, the other two are not, and the difference is real.**
-Each provider's client id is readable from staging's `/start` endpoint, which
-is public by design: it 302s to the provider with `client_id` in the query
-string. Replaying that authorize URL with the production `redirect_uri`
-substituted asks the provider directly whether the URI is registered.
+**Google and Apple are verified. Microsoft is not, and the difference is
+real.** Each provider's client id is readable from staging's `/start`
+endpoint, which is public by design: it 302s to the provider with `client_id`
+in the query string. Replaying that authorize URL with the production
+`redirect_uri` substituted asks the provider directly whether the URI is
+registered. Every probe below was run twice, once with the production URI and
+once with a deliberately unregistered one, because a check that cannot fail
+proves nothing.
 
-Google answers immediately. The production URI redirects to the sign-in page;
-an unregistered one redirects to `accounts.google.com/signin/oauth/error` with
-`redirect_uri_mismatch` in the payload. Both were run, so the pass means
-something.
+| Provider | Production URI | Unregistered control |
+|---|---|---|
+| Google | 302 to the sign-in page | 302 to `signin/oauth/error`, payload `redirect_uri_mismatch` |
+| Apple | page state carries `"redirectUri":"https://ikharis.kharis.org/..."` | same title, but `"errorCode":"invalid_request"` |
+| Microsoft | sign-in page | **identical sign-in page** |
 
-**Microsoft and Apple return their sign-in page either way.** A deliberately
-unregistered URI gets the same 200 and the same page title as the real one, so
-the check cannot tell them apart: both defer redirect validation until after
-the member authenticates. There is no way to prove those two from outside
-without completing a real sign-in, which is why they stay open until the stage
-8 smoke test walks each provider end to end.
+**Apple looks like it does not discriminate and does.** Both responses return
+200 and both are titled `Sign in to Apple Account`, so comparing status codes
+or titles says they are the same. The difference is in the embedded page
+state: the accepted request echoes the redirect URI back, the rejected one
+carries `invalid_request` and is a tenth the size.
+
+**Microsoft genuinely does not discriminate.** The unregistered URI is echoed
+back in the page exactly as the real one is, and `prompt=none` does not force
+an early answer either. Normalising both responses and diffing them leaves
+only the CDN hostname, the canary and the datacentre code. Microsoft defers
+redirect validation until after the member authenticates, so the first honest
+test is a real sign-in, which is why it stays open until stage 8.
 
 **Where the Google client lives**, because it took a while to find. The
 project number is the numeric prefix of the client id. OAuth clients moved out
@@ -137,7 +147,7 @@ Config Editor carry and the basic Editor role deliberately does not.
 
 ---
 
-## Stage 4: Worker and Pages secrets (you). Worker done 29/12/2026
+## Stage 4: Worker and Pages secrets (you). Done 29/12/2026
 
 Needs the IAM keys from stage 2. Blocks stages 6 and 8. About 2 hours.
 
@@ -148,9 +158,10 @@ Needs the IAM keys from stage 2. Blocks stages 6 and 8. About 2 hours.
 - [x] The three `CF_IMAGES_*` values and all three OAuth client triples set, so
       profile photos and social sign-in work from the first deploy
 - [x] No `CONSENT_VERSION_*` secret set, which is correct. See below
-- [ ] **On the Pages project**, confirm `NEXT_PUBLIC_API_URL` is
+- [x] **On the Pages project**, `NEXT_PUBLIC_API_URL` is
       `https://ikharis.kharis.org` and `NEXT_PUBLIC_MAPBOX_TOKEN` is set.
-      `wrangler secret list` cannot see these, so check the dashboard
+      Confirmed from the dashboard on 29/12/2026, because
+      `wrangler secret list` cannot see these
 
 Run from `apps/api` with **no `--env` flag**, which targets production:
 `wrangler secret put <NAME>`.
@@ -316,12 +327,13 @@ Needs stages 1, 2, 4, 6 and 7. About 2 hours.
 4. [ ] Smoke test on the live domain before telling anyone: sign in as both
        admins, grant a role, submit a Gift Aid declaration, trigger a password
        reset and confirm the email arrives through SES
-4b.[ ] **Walk a real sign-in through Microsoft and Apple**, not just Google.
-       Stage 3 verified Google's redirect URI from outside and could not verify
-       the other two, because both return their ordinary sign-in page for an
-       unregistered URI and only reject it after the member authenticates. This
-       is the first point at which that can be proved. A failure here is a
-       console fix, not a redeploy
+4b.[ ] **Walk a real sign-in through Microsoft.** Stage 3 verified Google's
+       and Apple's redirect URIs from outside and could not verify Microsoft's,
+       because Microsoft returns its ordinary sign-in page for an unregistered
+       URI and rejects it only after the member authenticates. This is the
+       first point at which that can be proved. A failure here is a console
+       fix, not a redeploy. Walk Google and Apple too while you are there, but
+       those two are expected to pass
 
 Then end to end as a real member rather than as an admin: sign up at Reading,
 receive the verification email, verify, complete the profile, accept the consent
