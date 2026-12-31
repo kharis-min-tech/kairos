@@ -338,7 +338,7 @@ administrators before any real data loads is what stops a total lockout.
 
 ---
 
-## Stage 7: Gift Aid declarations (dev). Imported 31/12/2026
+## Stage 7: Gift Aid declarations (dev). Done 31/12/2026
 
 Needs stage 6. Blocks stage 8.
 
@@ -357,8 +357,9 @@ writes production, and only a JSON Lines file moves between them.
        stored on the row rather than by reference, so each row stands alone
 4. [x] Import, then compare every column of every row against the file. Not a
        sample. **VERIFIED: 1002 rows, 32 columns each**
-5. [ ] Delete from staging with `db:giftaid-purge-staging`, then delete the
-       local export file
+5. [x] Delete from staging with `db:giftaid-purge-staging`, then delete the
+       local export file. Done 31/12/2026: 1002 deleted, 0 had arrived since
+       the export, staging now holds none
 6. [x] Correct [security/backup-recovery.md](security/backup-recovery.md) §1,
        which said staging holds seeded data rather than production data
 
