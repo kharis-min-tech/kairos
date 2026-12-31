@@ -59,3 +59,4 @@ scripts/.out/
 # declarations. Never commit these; delete them once the import verifies.
 giftaid*.jsonl
 giftaid*.manifest.json
+giftaid*.branch-map.json

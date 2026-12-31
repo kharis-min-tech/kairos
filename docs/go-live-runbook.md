@@ -387,6 +387,19 @@ the generic comparison and checked against the mapped branch instead, and
 declaration submitted after the export was taken is not in that list and
 survives, so a late donor cannot be lost to a migration that never saw them.
 
+**This is not finished, and not because of anything in the database.**
+`giftaid.kharis.org` still 302s to `staging.kairos.kharis.org/gift-aid`, so
+real donors are submitting to staging as you read this. That is how 1002
+declarations arrived in an environment that was documented as holding none,
+and purging the table did not stop it. It stops at stage 8 step 7, which
+repoints the redirect at production.
+
+Until then, expect to run export, import and purge again. **Once the redirect
+has moved, delete `giftaid-export.ts`, `giftaid-import.ts` and
+`giftaid-purge-staging.ts`**: they are migration tooling, and tooling that
+outlives its migration rots unread until somebody runs it against the wrong
+database.
+
 **The export file holds donor names, addresses and financial declarations.**
 It landed in `packages/database` as an untracked file, one `git add -A` from
 being committed, and is now gitignored. Delete it once the purge is done.
