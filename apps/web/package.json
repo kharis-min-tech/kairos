@@ -25,7 +25,7 @@
     "@zxing/browser": "^0.1.5",
     "@zxing/library": "^0.21.3",
     "date-fns": "^4.1.0",
-    "lucide-react": "^0.577.0",
+    "lucide-react": "^1.96.0",
     "mapbox-gl": "^3.28.1",
     "next": "^15.1.6",
     "next-themes": "^0.4.6",
