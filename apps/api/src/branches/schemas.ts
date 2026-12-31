@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailField } from '../lib/email';
 import { booleanFlag } from '../lib/query-flags';
 
 const serviceScheduleItemSchema = z.object({
@@ -17,7 +18,7 @@ export const createBranchSchema = z.object({
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   phone: z.string().max(20).optional(),
-  email: z.string().email().max(100).optional(),
+  email: emailField().optional(),
   establishedDate: z.string().optional(),
   serviceSchedule: z.array(serviceScheduleItemSchema).optional(),
   // Self-check-in configuration — tuned per branch via the mobile My-Branch
