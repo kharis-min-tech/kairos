@@ -54,3 +54,8 @@ scripts/.out/
 
 # Impeccable design-hook state, written into the repo root by the hook itself.
 .impeccable/
+
+# Gift Aid migration exports. Donor names, addresses and financial
+# declarations. Never commit these; delete them once the import verifies.
+giftaid*.jsonl
+giftaid*.manifest.json

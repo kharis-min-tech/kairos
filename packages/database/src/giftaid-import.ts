@@ -21,11 +21,23 @@
  * name and address on the row itself precisely so a declaration survives
  * without them. The Gift Aid admin screen reconciles donors to members later.
  *
+ * Branch names that no longer exist are remapped with an optional overrides
+ * file, `<prefix>.branch-map.json`:
+ *
+ *   {
+ *     "byName": { "Kharis London Central": "London" },
+ *     "byId":   { "<declaration uuid>": "Chatham" }
+ *   }
+ *
+ * `byId` wins over `byName`, because two declarations captured at the same
+ * old branch do not necessarily belong at the same new one. It holds uuids
+ * and branch names only, never donor details, so it is safe to keep.
+ *
  *   DATABASE_URL='<production>' npm run db:giftaid-import --workspace=@kairos/database -- ./giftaid --dry-run
  *   DATABASE_URL='<production>' npm run db:giftaid-import --workspace=@kairos/database -- ./giftaid
  */
 import postgres from 'postgres';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 type Row = Record<string, unknown>;
@@ -54,9 +66,14 @@ async function main() {
     throw new Error(`Manifest says ${manifest.rowCount} rows; the file holds ${rows.length}.`);
   }
 
+  const overrides = readBranchMap(prefix);
+  if (overrides.byName.size || overrides.byId.size) {
+    console.log(`Branch map: ${overrides.byName.size} by name, ${overrides.byId.size} by id\n`);
+  }
+
   const sql = postgres(url, { max: 1, prepare: false });
   try {
-    const branchIds = await resolveBranches(sql, rows);
+    const branchIds = await resolveBranches(sql, rows, overrides);
 
     const [existingRow] = await sql<{ n: string }[]>`SELECT count(*)::text AS n FROM gift_aid_declarations`;
     const existing = Number(existingRow?.n ?? 0);
@@ -75,7 +92,8 @@ async function main() {
       for (const r of rows) {
         const values: Row = {};
         for (const c of columns) values[c] = r[c] ?? null;
-        values['branch_id'] = r['__branch_name'] ? branchIds.get(r['__branch_name'] as string)! : null;
+        const target = targetBranch(r, overrides);
+        values['branch_id'] = target ? branchIds.get(target)! : null;
         values['member_id'] = null;
         values['captured_by_id'] = null;
         await (tx as unknown as Sql)`INSERT INTO gift_aid_declarations ${(tx as unknown as Sql)(values as never)}`;
@@ -83,7 +101,7 @@ async function main() {
     });
     console.log(`Inserted ${rows.length} rows.\n`);
 
-    await verify(sql, rows, branchIds, columns);
+    await verify(sql, rows, branchIds, columns, overrides);
   } finally {
     await sql.end({ timeout: 5 });
   }
@@ -106,8 +124,8 @@ function readExport(prefix: string) {
  * A renamed branch must not silently detach a declaration, so an unresolved
  * name ends the run before anything is written.
  */
-async function resolveBranches(sql: Sql, rows: Row[]): Promise<Map<string, string>> {
-  const wanted = new Set(rows.map((r) => r['__branch_name']).filter((n): n is string => typeof n === 'string'));
+async function resolveBranches(sql: Sql, rows: Row[], overrides: BranchMap): Promise<Map<string, string>> {
+  const wanted = new Set(rows.map((r) => targetBranch(r, overrides)).filter((n): n is string => typeof n === 'string'));
   const found = await sql<{ id: string; branch_name: string }[]>`SELECT id, branch_name FROM branches`;
   const byName = new Map(found.map((b) => [b.branch_name, b.id]));
 
@@ -115,7 +133,7 @@ async function resolveBranches(sql: Sql, rows: Row[]): Promise<Map<string, strin
   if (unresolved.length > 0) {
     console.error('STOP. These branch names on the export match no production branch:\n');
     for (const n of unresolved) {
-      const n2 = rows.filter((r) => r['__branch_name'] === n).length;
+      const n2 = rows.filter((r) => targetBranch(r, overrides) === n).length;
       console.error(`  ${n}  (${n2} declarations)`);
     }
     console.error('\nProduction has:', found.map((b) => b.branch_name).sort().join(', '));
@@ -123,7 +141,7 @@ async function resolveBranches(sql: Sql, rows: Row[]): Promise<Map<string, strin
     console.error('the branch that holds it. Map the names first. Nothing was written.');
     process.exit(2);
   }
-  const nulls = rows.filter((r) => !r['__branch_name']).length;
+  const nulls = rows.filter((r) => !targetBranch(r, overrides)).length;
   console.log(`branches: ${wanted.size} distinct names, all resolved${nulls ? `; ${nulls} rows carried no branch and stay null` : ''}`);
   return byName;
 }
@@ -132,7 +150,7 @@ async function resolveBranches(sql: Sql, rows: Row[]): Promise<Map<string, strin
  * Every column of every row, against the file. Not a sample: the volume is
  * small and a silent truncation costs an HMRC repayment with interest.
  */
-async function verify(sql: Sql, rows: Row[], branchIds: Map<string, string>, columns: string[]): Promise<void> {
+async function verify(sql: Sql, rows: Row[], branchIds: Map<string, string>, columns: string[], overrides: BranchMap): Promise<void> {
   const [countRow] = await sql<{ n: string }[]>`SELECT count(*)::text AS n FROM gift_aid_declarations`;
   const n = Number(countRow?.n ?? 0);
   if (n !== rows.length) throw new Error(`VERIFY FAILED: imported ${n} rows, the export holds ${rows.length}.`);
@@ -149,7 +167,8 @@ async function verify(sql: Sql, rows: Row[], branchIds: Map<string, string>, col
         problems.push(`row ${String(r['id'])} column ${c}: exported ${JSON.stringify(r[c])}, stored ${JSON.stringify(got[c])}`);
       }
     }
-    const wantBranch = r['__branch_name'] ? branchIds.get(r['__branch_name'] as string) : null;
+    const t = targetBranch(r, overrides);
+    const wantBranch = t ? branchIds.get(t) : null;
     if (String(got['branch_id'] ?? '') !== String(wantBranch ?? '')) {
       problems.push(`row ${String(r['id'])} branch_id: expected ${wantBranch}, stored ${String(got['branch_id'])}`);
     }
@@ -164,6 +183,32 @@ async function verify(sql: Sql, rows: Row[], branchIds: Map<string, string>, col
 
   console.log(`VERIFIED: ${n} rows, ${columns.length} columns each, every value equal to the export.`);
   console.log('Only now is it safe to delete the staging rows and the local export file.');
+}
+
+interface BranchMap { byName: Map<string, string>; byId: Map<string, string>; }
+
+/**
+ * Where a declaration should land. byId first: two rows captured at the same
+ * retired branch do not necessarily belong at the same new one.
+ */
+function targetBranch(r: Row, m: BranchMap): string | null {
+  const byId = m.byId.get(String(r['id']));
+  if (byId) return byId;
+  const name = r['__branch_name'];
+  if (typeof name !== 'string' || !name) return null;
+  return m.byName.get(name) ?? name;
+}
+
+function readBranchMap(prefix: string): BranchMap {
+  const path = `${prefix}.branch-map.json`;
+  if (!existsSync(path)) return { byName: new Map(), byId: new Map() };
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as {
+    byName?: Record<string, string>; byId?: Record<string, string>;
+  };
+  return {
+    byName: new Map(Object.entries(raw.byName ?? {})),
+    byId: new Map(Object.entries(raw.byId ?? {})),
+  };
 }
 
 /** Dates arrive as ISO strings from JSON and as Date objects from pg. */
