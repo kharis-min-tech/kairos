@@ -24,10 +24,10 @@
   "peerDependencies": {
     "expo-linear-gradient": "*",
     "react": "*",
-    "react-native": "*"
+    "react-native": "^0.89.1"
   },
   "devDependencies": {
-    "@types/react": "^19.0.0",
+    "@types/react": "^19.3.4",
     "jest": "^29.7.0",
     "typescript": "^5.7.3"
   }
