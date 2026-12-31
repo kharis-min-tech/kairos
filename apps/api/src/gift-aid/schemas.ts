@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailField } from '../lib/email';
 import {
   GIFT_AID_CANCELLATION_METHOD_VALUES,
   GIFT_AID_COVERAGE_VALUES,
@@ -41,7 +42,7 @@ const declarantShape = {
   city: z.string().trim().max(100).optional(),
   postcode: z.string().trim().max(10).optional(),
   countryCode: z.string().trim().length(2).toUpperCase().default('GB'),
-  email: z.string().trim().email('Enter a valid email address').max(100).optional(),
+  email: emailField('Enter a valid email address').optional(),
   phone: z.string().trim().max(20).optional(),
 };
 
@@ -117,7 +118,7 @@ export const publicDeclarationSchema = z
   .object({
     ...declarantShape,
     ...coverageShape,
-    email: z.string().trim().email('Enter a valid email address').max(100),
+    email: emailField('Enter a valid email address'),
     branchId: z.string().uuid().optional(),
     confirmedDeclaration: z.literal(true, {
       errorMap: () => ({ message: 'Tick the box to make your Gift Aid declaration' }),

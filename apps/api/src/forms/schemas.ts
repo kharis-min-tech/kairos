@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailField } from '../lib/email';
 import { evaluateCondition, FORM_TYPES, isMinorMember, type FormType } from '@kairos/types';
 
 // ── Form type enum ─────────────────────────────────────────
@@ -122,7 +123,7 @@ export const babyNamingPayloadSchema = z.object({
   mothersName: z.string().max(200).optional(),
   motherMemberId: z.string().uuid().optional(),
   parentContactPhone: z.string().min(1).max(20),
-  parentContactEmail: z.string().email().optional(),
+  parentContactEmail: emailField().optional(),
   godparentOneName: z.string().max(200).optional(),
   godparentOneMemberId: z.string().uuid().optional(),
   godparentTwoName: z.string().max(200).optional(),
@@ -142,7 +143,7 @@ export const babyDedicationPayloadSchema = z.object({
   mothersName: z.string().max(200).optional(),
   motherMemberId: z.string().uuid().optional(),
   parentContactPhone: z.string().min(1).max(20),
-  parentContactEmail: z.string().email().optional(),
+  parentContactEmail: emailField().optional(),
   godparentOneName: z.string().max(200).optional(),
   godparentOneMemberId: z.string().uuid().optional(),
   godparentTwoName: z.string().max(200).optional(),
@@ -194,7 +195,7 @@ export const firstTimeVisitorPayloadSchema = z
     gender: genderEnum.optional(),
     isUnder16: z.enum(['Yes', 'No']).optional(),
     // Contact (conditionally required — see superRefine)
-    email: z.string().email().optional(),
+    email: emailField().optional(),
     phone: z.string().max(20).optional(),
     address: z.string().max(300).optional(),
     city: z.string().max(100).optional(),
@@ -348,11 +349,11 @@ export const marriagePackPayloadSchema = z
     firstName: z.string().min(1).max(100),
     lastName: z.string().min(1).max(100),
     phone: z.string().min(1).max(20),
-    email: z.string().email().optional(),
+    email: emailField().optional(),
     spouseMemberId: z.string().uuid().optional(),
     spouseName: z.string().max(200).optional(),
     spousePhone: z.string().min(1).max(20),
-    spouseEmail: z.string().email().optional(),
+    spouseEmail: emailField().optional(),
   })
   .superRefine(requireSpouse);
 
@@ -360,7 +361,7 @@ export const kgroupHostPayloadSchema = z.object({
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   phone: z.string().min(1).max(20),
-  email: z.string().email().optional(),
+  email: emailField().optional(),
   address: z.string().min(1).max(500),
   city: z.string().min(1).max(100),
   postalCode: z.string().min(1).max(20),
