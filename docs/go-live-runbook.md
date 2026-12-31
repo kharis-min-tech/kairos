@@ -406,7 +406,7 @@ being committed, and is now gitignored. Delete it once the purge is done.
 
 ---
 
-## Stage 8: deploy (dev, with your approval)
+## Stage 8: deploy (dev, with your approval). Deployed 31/12/2026
 
 Needs stages 1, 2, 4, 6 and 7. About 2 hours.
 
@@ -446,15 +446,51 @@ an admin: approve them, grant a branch role, and confirm the grant notification
 **Not before this point.** Every one of them sends a member to the new host,
 and the new host cannot serve an API call until the step 2 deploy above.
 
-5. [ ] Confirm `https://ikharis.kharis.org/api/public/branches` returns 200. It
+5. [x] Confirm `https://ikharis.kharis.org/api/public/branches` returns 200.
+       Done 31/12/2026, 23 branches. It
        returns 404 until the deploy, because the Worker route for the new host
        ships in `apps/api/wrangler.jsonc` and only reaches production when
        `wrangler deploy` runs from `main`
-6. [ ] 301 `kairos.kharis.org` to `ikharis.kharis.org`, and
+6. [x] Redirect `kairos.kharis.org` to `ikharis.kharis.org`, and
        `docs.kairos.kharis.org` to `docs.ikharis.kharis.org`, **excluding
-       `/.well-known/*`**
-7. [ ] Repoint the `giftaid.kharis.org` redirect rule at
-       `https://ikharis.kharis.org/gift-aid`, and confirm it loads
+       `/.well-known/*`**. Done 31/12/2026
+7. [x] Repoint the `giftaid.kharis.org` redirect rule at
+       `https://ikharis.kharis.org/gift-aid`. Done 31/12/2026, and done first,
+       out of order, because it was still sending real donors to staging
+
+**Use 308, not 301.** This runbook said 301 and that was the weaker answer.
+Redirect Rules run before Workers, so the rule catches `kairos.kharis.org/api/*`
+as well as the site. A 301 or 302 lets a client turn a POST into a GET and drop
+the body; 308 preserves the method. Nothing should still be calling the old API
+host, but a sign-in that silently becomes a GET is not a failure anyone would
+diagnose quickly.
+
+**Turn "preserve query string" off.** The dynamic expression is
+`concat("https://ikharis.kharis.org", http.request.uri)`, and
+`http.request.uri` already carries the path and the query. With preserve on you
+get `?a=1?a=1`.
+
+**Verified 31/12/2026**, one hop each, no chains:
+
+| From | To | |
+|---|---|---|
+| `kairos.kharis.org/login?next=…` | `ikharis.kharis.org/login?next=…` | query kept once |
+| `kairos.kharis.org/api/public/branches` | follows through, 23 branches | 308 survives the API |
+| `docs.kairos.kharis.org/start-here/…` | `docs.ikharis.kharis.org/start-here/…` | 200 |
+| `giftaid.kharis.org` | `ikharis.kharis.org/gift-aid` | 200 |
+
+`/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`
+both return 200 `application/json` on **both** hosts, so the exclusion works
+and universal links keep verifying.
+
+**Cloudflare Access blocked the new host, and the deploy was not at fault.**
+Every path on `ikharis.kharis.org` 302'd to `kharischurch.cloudflareaccess.com`,
+including `/login` and the API, while `docs.ikharis.kharis.org` and
+`kairos.kharis.org` were untouched. The Stage 1 check had returned 200 on the
+root, so the application was added or widened in between. Check for a wildcard
+Access app on `*.kharis.org` before adding a hostname, because a new one can
+pick it up on its own. Removing it took a few minutes to propagate: the first
+check afterwards still 404'd.
 
 **Why the redirects wait.** A Pages custom domain and a Worker route are
 separate things. Adding the hostname to the Pages project makes the website
