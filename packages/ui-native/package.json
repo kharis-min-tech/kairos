@@ -22,7 +22,7 @@
     "@kairos/core": "*"
   },
   "peerDependencies": {
-    "expo-linear-gradient": "*",
+    "expo-linear-gradient": "^58.0.4",
     "react": "*",
     "react-native": "*"
   },
