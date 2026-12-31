@@ -644,6 +644,10 @@ export async function getMember(db: Database, memberId: string, auth: AuthContex
       secondaryAddress: members.secondaryAddress,
       secondaryCity: members.secondaryCity,
       secondaryPostalCode: members.secondaryPostalCode,
+      // Selected, not inferred. Omitting it here was why an edit to
+      // Profession saved to the row and then read back empty: the write
+      // path accepts it, the read path never returned it.
+      profession: members.profession,
       membershipDate: members.membershipDate,
       isActive: members.isActive,
       photoUrl: members.photoUrl,
