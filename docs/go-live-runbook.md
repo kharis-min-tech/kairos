@@ -248,17 +248,37 @@ branch causes no outage, so the only cost is the time.
 
 Needs stage 4. Blocks stages 7 and 8. Half a day.
 
-1. [ ] **Audit before destroying.** A read-only row count per table, written
-       into the PR. Production has had a reachable signup page for weeks. **If
-       the audit finds anything that is not the admin bootstrap, stop.** The
-       decision to rebuild assumed production is empty, and this step is what
-       makes that true rather than assumed
+Every command below takes `DATABASE_URL` from the environment and prints the
+target with the credentials redacted before it does anything. Set it in your
+shell; do not paste it anywhere.
+
+1. [ ] **Audit before destroying.** Production has had a reachable signup page
+       for weeks. **The decision to rebuild assumed it is empty, and this step
+       is what makes that true rather than assumed.**
+
+       ```
+       DATABASE_URL='…' npm run db:audit --workspace=@kairos/database
+       ```
+
+       Read-only, SELECTs only. It **exits 2** if any table holds rows no
+       migration inserted, so a chained command cannot walk past a surprise
+       into a rebuild. Paste its output into the PR either way. If it says
+       STOP, bring it to the owner before anything is dropped
 2. [ ] **Take a PlanetScale backup** and confirm it is listed, whatever the
        audit found
-3. [ ] **Apply migrations 0000 to 0077** with
+3. [ ] **Apply migrations 0000 to 0078**, all 79 files, with
        `npm run db:bootstrap --workspace=@kairos/database`, `--dry-run` first
-4. [ ] **Reference data, in order:** 3 regions, then 23 branches with their
-       latitude and longitude, then 46 `branch_departments` rows, two per branch
+4. [ ] **Reference data:** 3 regions, 23 branches with coordinates, 46
+       `branch_departments` rows.
+
+       ```
+       DATABASE_URL='…' npm run db:seed-reference --workspace=@kairos/database -- --dry-run
+       DATABASE_URL='…' npm run db:seed-reference --workspace=@kairos/database
+       ```
+
+       One transaction, idempotent by name, and it refuses to start unless
+       0078 is applied and the day-one departments are in the catalogue. It
+       prints Reading's id at the end, which is what step 6 needs
 5. [ ] **Two administrators** via `seed-admin.ts`. Both enrol in MFA and both
        sign in. Then **one resets the other's MFA**, which proves the lockout
        escape hatch before it is needed
@@ -275,6 +295,20 @@ Without it, a social sign-in that carries no branch falls through to the oldest
 branch row, which in a database built by one script is whichever row the script
 inserted first. The pilot is Reading, so Reading is the right answer and the
 insertion order is not.
+
+**This sequence was rehearsed before it was written down.**
+`seed-production-reference.pg.test.ts` applies all 79 migrations to an
+in-process Postgres and then drives the same functions `db:seed-reference`
+runs, asserting 3 regions, 23 branches, 46 open departments, no null
+coordinate, 17 Main and 6 Phase2, and that a second run inserts nothing. Both
+failure modes were proved by breaking them first: a day-one department the
+catalogue does not carry, and a branch type 0078 rejects. The first time this
+runs must not be against the live church database, and now it is not.
+
+**Where the coordinates came from** is recorded at the top of
+`production-reference-data.ts`, along with the two things that look like
+mistakes and are not: London and KP2 London share a building and so share a
+point, and London now sits 3.2 km from Croydon rather than 11 km.
 
 **`seed.ts` must never run against production.** It `TRUNCATE`s `roles` among
 other tables, so one accidental run removes the catalogue the migrations just
