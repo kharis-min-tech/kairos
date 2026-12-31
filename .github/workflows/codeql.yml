@@ -44,7 +44,7 @@ jobs:
           node-version: 22
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript
           # `security-and-quality` adds maintainability queries that would bury
@@ -57,6 +57,6 @@ jobs:
       # No build step. For JavaScript/TypeScript, CodeQL extracts from source,
       # and `autobuild` on this monorepo would try to drive turbo for no gain.
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: /language:javascript-typescript
