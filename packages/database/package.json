@@ -28,7 +28,9 @@
     "db:seed-admin": "tsx src/seed-admin.ts",
     "db:audit": "tsx src/audit.ts",
     "db:seed-reference": "tsx src/seed-production-reference.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:giftaid-export": "tsx src/giftaid-export.ts",
+    "db:giftaid-import": "tsx src/giftaid-import.ts"
   },
   "dependencies": {
     "@kairos/utils": "*",
