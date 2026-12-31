@@ -114,6 +114,13 @@ export const members = pgTable('members', {
   uniqueIndex('idx_members_phone_active')
     .on(table.phone)
     .where(sql`phone IS NOT NULL AND is_active = TRUE`),
+  // Email addresses are case-insensitive in practice, and the column's own
+  // UNIQUE is not: it would happily hold `Daniel@kharis.org` alongside
+  // `daniel@kharis.org` as two members, which is how a social sign-in used to
+  // mint a second account for somebody who already had one. Migration 0079
+  // lowercases what was stored and adds this. Declared here, not only in the
+  // migration, so a later `drizzle-kit generate` does not propose dropping it.
+  uniqueIndex('idx_members_email_lower').on(sql`lower(email)`),
   sql`CHECK (gender IN ('Male', 'Female'))`,
   sql`CHECK (approval_status IN ('pending', 'approved', 'rejected'))`,
   sql`CHECK (system_role IN ('admin', 'member'))`,

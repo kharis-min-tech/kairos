@@ -400,6 +400,12 @@ has moved, delete `giftaid-export.ts`, `giftaid-import.ts` and
 outlives its migration rots unread until somebody runs it against the wrong
 database.
 
+**Done 31/12/2026.** The redirect moved in stage 8 step 7 and all three
+scripts are deleted, along with their `db:giftaid-*` entries in
+`packages/database/package.json`. The run they performed is recorded above
+and in `docs/security/backup-recovery.md`; recovering the scripts themselves
+is a `git log` away if a second migration ever needs them.
+
 **The export file holds donor names, addresses and financial declarations.**
 It landed in `packages/database` as an untracked file, one `git add -A` from
 being committed, and is now gitignored. Delete it once the purge is done.

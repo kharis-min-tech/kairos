@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailField } from '../lib/email';
 
 export const signupSchema = z.object({
   // Step 1: Personal info
@@ -7,7 +8,7 @@ export const signupSchema = z.object({
   middleName: z.string().max(100).optional(),
   dateOfBirth: z.string().optional(),
   gender: z.enum(['Male', 'Female']).optional(),
-  email: z.string().email('Invalid email address'),
+  email: emailField(),
   phone: z.string().max(20).optional(),
   // Step 2: Emergency / Ministry
   address: z.string().optional(),
@@ -25,7 +26,7 @@ export const signupSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().email('Invalid email address'),
+  email: emailField(),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -38,11 +39,11 @@ export const verifyEmailSchema = z.object({
 });
 
 export const resendCodeSchema = z.object({
-  email: z.string().email('Invalid email address'),
+  email: emailField(),
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email('Invalid email address'),
+  email: emailField(),
 });
 
 export const resetPasswordSchema = z.object({
@@ -57,7 +58,7 @@ export const changePasswordSchema = z.object({
 
 export const requestEmailChangeSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
-  newEmail: z.string().email('Invalid email address'),
+  newEmail: emailField(),
 });
 
 export const tokenSchema = z.object({

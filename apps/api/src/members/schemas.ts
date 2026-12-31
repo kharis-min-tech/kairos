@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailField } from '../lib/email';
 
 export const updateMemberSchema = z.object({
   firstName: z.string().min(1).max(100).optional(),
@@ -60,7 +61,7 @@ export const assignRoleSchema = z.object({
 export const createMemberSchema = z.object({
   firstName: z.string().min(1, 'First name is required').max(100),
   lastName: z.string().min(1, 'Last name is required').max(100),
-  email: z.string().email('Invalid email address'),
+  email: emailField(),
   homeBranchId: z.string().uuid('Invalid branch ID'),
   phone: z.string().max(20).optional(),
   gender: z.enum(['Male', 'Female']).optional(),
@@ -105,7 +106,7 @@ export const importMembersFormSchema = z.object({
 export const importMemberRowSchema = z.object({
   firstName: z.string().min(1, 'firstName is required').max(100),
   lastName: z.string().min(1, 'lastName is required').max(100),
-  email: z.string().email('email is not a valid email address'),
+  email: emailField('email is not a valid email address'),
   homeBranchId: z.string().uuid('homeBranchId must be a branch UUID').optional(),
   phone: z.string().max(20).optional(),
   gender: z.enum(['Male', 'Female'], { message: 'gender must be Male or Female' }).optional(),
