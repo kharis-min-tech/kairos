@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailField } from '../lib/email';
 import { booleanFlag } from '../lib/query-flags';
 
 // ── Outreach Programs ──────────────────────────────────────
@@ -61,7 +62,7 @@ export const captureSoulSchema = z.object({
     .min(1, 'Phone is required')
     .max(20)
     .regex(/^[\d\s\-\+\(\)]+$/, 'Invalid phone format'),
-  email: z.string().email('Invalid email address').max(100).optional(),
+  email: emailField().optional(),
   address: z.string().optional(),
   city: z.string().max(100).optional(),
   gender: z.enum(['Male', 'Female']).optional(),

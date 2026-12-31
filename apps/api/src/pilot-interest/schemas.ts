@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailField } from '../lib/email';
 import { PILOT_BRANCHES, PILOT_EMAIL_MAX, PILOT_NAME_MAX } from '@kairos/types';
 
 /**
@@ -12,7 +13,7 @@ import { PILOT_BRANCHES, PILOT_EMAIL_MAX, PILOT_NAME_MAX } from '@kairos/types';
 export const submitPilotInterestSchema = z.object({
   firstName: z.string().trim().min(1, 'Your first name is required').max(PILOT_NAME_MAX),
   lastName: z.string().trim().min(1, 'Your last name is required').max(PILOT_NAME_MAX),
-  email: z.string().trim().email('A valid email address is required').max(PILOT_EMAIL_MAX),
+  email: emailField('A valid email address is required', PILOT_EMAIL_MAX),
 
   branchName: z.enum(PILOT_BRANCHES as unknown as [string, ...string[]], {
     errorMap: () => ({ message: 'Please choose your branch' }),
