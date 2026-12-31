@@ -29,14 +29,18 @@ updates:
       prefix-development: chore
       include: scope
 
+    # A mapping keyed by group name, not a list. Dependabot rejects the whole
+    # file if this is a sequence, with "property '#/updates/0/groups' of type
+    # array did not match the following type: object", and the rejection is
+    # not a CI failure anyone sees until it appears on a push to main.
     groups:
-      - name: npm-minor-and-patch
+      npm-minor-and-patch:
         applies-to: version-updates
         patterns: ['*']
         update-types: [minor, patch]
 
     # Majors on these are upgrade projects with their own testing, not
-    # dependency hygiene — and several are version-coupled to each other
+    # dependency hygiene, and several are version-coupled to each other
     # (next <-> @cloudflare/next-on-pages, expo <-> react-native <-> react).
     # A Dependabot PR bumping one of them in isolation cannot pass CI, so
     # asking for it only produces a PR someone has to close.
@@ -67,7 +71,7 @@ updates:
       include: scope
 
     groups:
-      - name: github-actions
+      github-actions:
         applies-to: version-updates
         patterns: ['*']
         update-types: [minor, patch]
