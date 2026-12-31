@@ -9,7 +9,7 @@
     "This array is regenerated, so write the rationale in that document, not here."
   ],
   "threshold": "high",
-  "generated": "2026-12-24",
+  "generated": "2026-12-31",
   "accepted": [
     {
       "id": "GHSA-2464-fhr4-w9xw",
@@ -28,6 +28,14 @@
       "title": "node-tar UnpackSync never completes sync-stream extraction after any failing entry (PEND/UNPEND imbalance)"
     },
     {
+      "id": "GHSA-25qv-j4h4-x525",
+      "severity": "high",
+      "modules": [
+        "ws"
+      ],
+      "title": "ws: DoS via event loop blocking when parsing WebSocket frames"
+    },
+    {
       "id": "GHSA-27p8-2357-5qqv",
       "severity": "high",
       "modules": [
@@ -44,12 +52,36 @@
       "title": "js-yaml: maxTotalMergeKeys does not limit CPU use for empty merge sources"
     },
     {
+      "id": "GHSA-2c5r-wgj8-9fr5",
+      "severity": "low",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: pem.decode() reads a different PEM message than other parsers"
+    },
+    {
       "id": "GHSA-2gqq-gqf2-x968",
       "severity": "low",
       "modules": [
         "undici"
       ],
       "title": "undici vulnerable to response truncation via oversized chunked responses in the dump interceptor"
+    },
+    {
+      "id": "GHSA-2h56-6pjq-xv8m",
+      "severity": "low",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: A header with a checksum of 8 digits fails, so the parser reads the body of the entry as headers and shows entries that other tar programs do not show"
+    },
+    {
+      "id": "GHSA-2j99-9xr9-8qvj",
+      "severity": "low",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Incomplete PKCS#7 padding validation in RC2 decryption"
     },
     {
       "id": "GHSA-2jfj-6hjv-fm6j",
@@ -84,6 +116,14 @@
       "title": "Next.js: Unauthenticated Remote Code Execution in Image Optimization API when AVIF files are used"
     },
     {
+      "id": "GHSA-2xrw-5p2q-h55j",
+      "severity": "high",
+      "modules": [
+        "js-yaml"
+      ],
+      "title": "js-yaml: Uncontrolled Resource Consumption"
+    },
+    {
       "id": "GHSA-333x-w4r6-6crp",
       "severity": "low",
       "modules": [
@@ -106,6 +146,14 @@
         "undici"
       ],
       "title": "undici vulnerable to HTTP response queue poisoning via keep-alive socket reuse"
+    },
+    {
+      "id": "GHSA-3749-gxg9-4qm7",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: X.509 name constraints bypass via the deprecated subjectAltName extension OID"
     },
     {
       "id": "GHSA-37g9-w4hg-h9qr",
@@ -170,6 +218,22 @@
         "undici"
       ],
       "title": "undici vulnerable to cross-user information disclosure and parse-time crash via degenerate private cache directives"
+    },
+    {
+      "id": "GHSA-4f24-j528-49r3",
+      "severity": "low",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Certificates can be changed without invalidating their signature through another encoding"
+    },
+    {
+      "id": "GHSA-4f2g-8g52-xpr2",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: basicConstraints bypass via duplicate extensions in verifyCertificateChain()"
     },
     {
       "id": "GHSA-4jqv-mc3x-m676",
@@ -260,6 +324,14 @@
       "title": "fast-uri vulnerable to host confusion via skipped IDN canonicalization on scheme-relative references"
     },
     {
+      "id": "GHSA-5mp5-f8vr-fwgg",
+      "severity": "moderate",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: Oversized PAX header is silently ignored, causing a parser differential that hides archive entries from other tar implementations"
+    },
+    {
       "id": "GHSA-5p2g-fcmc-qvqq",
       "severity": "high",
       "modules": [
@@ -282,6 +354,14 @@
         "tar"
       ],
       "title": "node-tar async extract: deep symlink linkpath reaches quadratic getDirs, causing uncatchable heap-exhaustion DoS"
+    },
+    {
+      "id": "GHSA-5vw7-xqq4-x9hg",
+      "severity": "moderate",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: Quadratic splitPrefix() on header re-encode (delete / create @archive) enables O(N^2) CPU-amplification DoS from untrusted archive bytes"
     },
     {
       "id": "GHSA-67qx-9g9r-35qr",
@@ -340,12 +420,28 @@
       "title": "brace-expansion: DoS via uncontrolled recursion in parseCommaParts causing stack exhaustion"
     },
     {
+      "id": "GHSA-6jp5-wpxx-g65c",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Denial of service via many signature checks in certificate chain verification"
+    },
+    {
       "id": "GHSA-6mj3-qw4j-hgrw",
       "severity": "high",
       "modules": [
         "@xmldom/xmldom"
       ],
       "title": "xmldom: HTML raw-text closing-tag case mismatch causes output amplification"
+    },
+    {
+      "id": "GHSA-6pgf-8pq2-6hv6",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Denial of service via unbounded PBE iteration counts in PKCS#12 and encrypted private keys"
     },
     {
       "id": "GHSA-6wwr-g865-f46r",
@@ -364,6 +460,14 @@
       "title": "node-tar crashes the process with an uncaught exception on a 4-byte zstd magic header when the Node runtime lacks native zstd"
     },
     {
+      "id": "GHSA-7748-3pxh-4r6r",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: TLS crash on resuming a session whose handshake did not complete"
+    },
+    {
       "id": "GHSA-7c32-79xj-j3jp",
       "severity": "high",
       "modules": [
@@ -378,6 +482,22 @@
         "next"
       ],
       "title": "Next.js: SVG rejection bypass in the image optimization"
+    },
+    {
+      "id": "GHSA-7v6x-962f-pq9p",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: TLS certificate verification bypass when replies are processed synchronously"
+    },
+    {
+      "id": "GHSA-8282-h5g3-523j",
+      "severity": "moderate",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar ignores the ustar path prefix when the version field isn't '00', unlike GNU tar and Python"
     },
     {
       "id": "GHSA-82fw-gwwq-j7x9",
@@ -404,12 +524,36 @@
       "title": "undici vulnerable to caching and replay of unsafe HTTP method responses"
     },
     {
+      "id": "GHSA-844h-fxvq-x544",
+      "severity": "moderate",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar prefers a PAX path over a preceding GNU long name, unlike Python tarfile"
+    },
+    {
       "id": "GHSA-85c8-ppgw-ccpr",
       "severity": "critical",
       "modules": [
         "tinypool"
       ],
       "title": "Tinypool: Prototype Pollution Gadget to RCE in run() options"
+    },
+    {
+      "id": "GHSA-8862-65x6-997w",
+      "severity": "high",
+      "modules": [
+        "ws"
+      ],
+      "title": "ws: DoS via unaborted decompression after payload limit exceeded"
+    },
+    {
+      "id": "GHSA-8vcw-c7rf-mfwq",
+      "severity": "low",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: X.509 name constraints are not applied to SmtpUTF8Mailbox names"
     },
     {
       "id": "GHSA-8xcm-r25x-g524",
@@ -484,12 +628,60 @@
       "title": "Vite: Cross origin script execution through Vite custom middleware"
     },
     {
+      "id": "GHSA-9pfw-68pj-348w",
+      "severity": "low",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: PAX record key with leading whitespace is honored by GNU tar but ignored by node-tar, causing an entry-name differential"
+    },
+    {
+      "id": "GHSA-9qhm-wq3j-j774",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Host name check of forge.http ignores the names in subjectAltName"
+    },
+    {
+      "id": "GHSA-c2f4-jhh5-6jxf",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Prototype pollution in forge.form.serialize() via form field names"
+    },
+    {
       "id": "GHSA-c7q8-3ch8-vqpv",
       "severity": "high",
       "modules": [
         "@xmldom/xmldom"
       ],
       "title": "xmldom: Processing Instruction Target Injection Bypasses requireWellFormed"
+    },
+    {
+      "id": "GHSA-c8g7-6j84-27x3",
+      "severity": "low",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: ASN.1 OID arcs not validated as decimal numbers in asn1.oidToDer"
+    },
+    {
+      "id": "GHSA-ch2x-r546-f75q",
+      "severity": "low",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Denial of service in RSA key generation with an even public exponent or an invalid key size"
+    },
+    {
+      "id": "GHSA-cr65-7wx4-q5vw",
+      "severity": "low",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: X.509 name constraints bypass via multi-valued RDNs in directory names"
     },
     {
       "id": "GHSA-f27v-pv5m-c5g6",
@@ -548,6 +740,14 @@
       "title": "node-tar: Global PAX extended header injects attacker-controlled linkpath into tar.Parser entries, bypassing strict-mode validation"
     },
     {
+      "id": "GHSA-fmgx-xj44-xhxr",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: RSA public-key operations accept keys of any size"
+    },
+    {
       "id": "GHSA-fph4-wmhf-6fwf",
       "severity": "high",
       "modules": [
@@ -556,12 +756,28 @@
       "title": "fast-uri vulnerable to server-side request forgery via repeated hostname percent-decoding"
     },
     {
+      "id": "GHSA-fv35-hr65-fh5c",
+      "severity": "moderate",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: Archive paths of repeated `c:` roots cost quadratic CPU on extraction"
+    },
+    {
       "id": "GHSA-fx2h-pf6j-xcff",
       "severity": "moderate",
       "modules": [
         "vite"
       ],
       "title": "vite: `server.fs.deny` bypass on Windows alternate paths"
+    },
+    {
+      "id": "GHSA-fx9c-v7fv-x2gr",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: X.509 name constraints bypass via directoryName string types"
     },
     {
       "id": "GHSA-fxqj-rqcc-2cmp",
@@ -578,6 +794,14 @@
         "@vue/server-renderer"
       ],
       "title": "@vue/server-renderer: XSS via missing CR in attribute-name blacklist"
+    },
+    {
+      "id": "GHSA-g43v-85q5-vxpx",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": " Forge: Name constraints bypass via a trailing dot in host names in verifyCertificateChain()"
     },
     {
       "id": "GHSA-g53g-w8rj-fmg7",
@@ -604,6 +828,14 @@
       "title": "Undici has an unbounded decompression chain in HTTP responses on Node.js Fetch API via Content-Encoding leads to resource exhaustion"
     },
     {
+      "id": "GHSA-gf9w-p28v-g2cc",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: PKCS#12 and X.509 authentication bypass via ASN.1 BMPString values accepted as OCTET STRINGs"
+    },
+    {
       "id": "GHSA-gpj5-g38j-94v9",
       "severity": "high",
       "modules": [
@@ -628,6 +860,14 @@
       "title": "@fastify/busboy vulnerable to CRLF injection via multipart Content-Disposition filename and name"
     },
     {
+      "id": "GHSA-hjrx-998g-jwmr",
+      "severity": "low",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar does not consume GNU oldgnu sparse (typeflag 'S') continuation blocks, causing an entry-framing differential"
+    },
+    {
       "id": "GHSA-hqgx-p3r3-2cfg",
       "severity": "high",
       "modules": [
@@ -642,6 +882,22 @@
         "fast-uri"
       ],
       "title": "fast-uri vulnerable to inconsistent host case normalization via percent-encoded octets"
+    },
+    {
+      "id": "GHSA-hvfg-x766-5wj9",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: ASN.1 quadratic parsing time via BIT STRING decoding"
+    },
+    {
+      "id": "GHSA-j9p8-jr9h-jf4f",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Restrictions of an issuer in the CA store are not enforced by verifyCertificateChain()"
     },
     {
       "id": "GHSA-jmj2-9c5q-vw73",
@@ -666,6 +922,14 @@
         "undici"
       ],
       "title": "undici vulnerable to cross-user information disclosure via whitespace around equals in Cache-Control directives"
+    },
+    {
+      "id": "GHSA-m29p-c7xq-xwj3",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: X.509 name constraints of a trust anchor not applied when the chain ends in a self-issued certificate"
     },
     {
       "id": "GHSA-m8rv-5g2x-5cg5",
@@ -708,6 +972,14 @@
       "title": "Zod can exhaust memory while validating oversized constrained collections"
     },
     {
+      "id": "GHSA-mvv2-m5qf-cfcc",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: TLS client crash on a TLS 1.1 record shorter than the explicit IV"
+    },
+    {
       "id": "GHSA-p293-qw3h-jr36",
       "severity": "critical",
       "modules": [
@@ -730,6 +1002,14 @@
         "vite"
       ],
       "title": "Vite: Network-exposed development server permits remote code execution"
+    },
+    {
+      "id": "GHSA-p4w4-63wp-74wq",
+      "severity": "moderate",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: Trailing-slash regular-file header coerced to Directory discards native size, smuggling body bytes as extra entries past GNU tar"
     },
     {
       "id": "GHSA-p88m-4jfj-68fv",
@@ -796,12 +1076,36 @@
       "title": "brace-expansion: Quadratic-time expansion of the `{a},b}` rewrite causes CPU denial of service"
     },
     {
+      "id": "GHSA-q375-c72j-q2hj",
+      "severity": "low",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: Windows Drive Root Bypasses preservePaths False in PackBase.#finish() via Post-Strip winchars.decode()"
+    },
+    {
+      "id": "GHSA-q5xr-2c22-5qfr",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": " Forge: Certificates can be changed without invalidating their signature through a misplaced \"=\" in base64 data"
+    },
+    {
       "id": "GHSA-qhr7-859c-m2p7",
       "severity": "high",
       "modules": [
         "brace-expansion"
       ],
       "title": "brace-expansion: DoS via uncontrolled recursion on nested brace groups causing stack exhaustion"
+    },
+    {
+      "id": "GHSA-qm2x-gh7j-rqqf",
+      "severity": "moderate",
+      "modules": [
+        "tar"
+      ],
+      "title": "node-tar: After a header the parser refuses, its body is read as headers and its PAX fields go to the next entry"
     },
     {
       "id": "GHSA-qr28-fpjm-wq7f",
@@ -908,6 +1212,14 @@
       "title": "Vite: Files outside `server.fs.allow` could be served when project paths match system paths on non-Windows machine"
     },
     {
+      "id": "GHSA-rx28-c24h-x234",
+      "severity": "high",
+      "modules": [
+        "ws"
+      ],
+      "title": "ws: Memory exhaustion DoS via retained backing buffers"
+    },
+    {
       "id": "GHSA-rx4f-c7p8-82vq",
       "severity": "moderate",
       "modules": [
@@ -916,12 +1228,28 @@
       "title": "undici vulnerable to Denial of Service via WebSocketStream unclean close"
     },
     {
+      "id": "GHSA-v27q-xm59-5w47",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Certificates can be issued for a different name if a name has characters above 0xFF"
+    },
+    {
       "id": "GHSA-v3r7-h72x-cjcm",
       "severity": "moderate",
       "modules": [
         "undici"
       ],
       "title": "undici vulnerable to cookie attribute injection via unsanitized domain and unparsed setCookie fields"
+    },
+    {
+      "id": "GHSA-v534-89xw-5wvm",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: Name constraints bypass via wildcard dNSNames in verifyCertificateChain()"
     },
     {
       "id": "GHSA-v6wh-96g9-6wx3",
@@ -1004,12 +1332,44 @@
       "title": "image-size: ICNS parser allows denial of service through an infinite loop"
     },
     {
+      "id": "GHSA-w73w-hhm4-q25p",
+      "severity": "low",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: RSA multi-prime private keys are read as two-prime keys, and signatures leak a factor of the modulus"
+    },
+    {
       "id": "GHSA-w74x-v6f9-j3xg",
       "severity": "moderate",
       "modules": [
         "fast-uri"
       ],
       "title": "fast-uri vulnerable to URI scheme spoofing via percent-encoded scheme decoding"
+    },
+    {
+      "id": "GHSA-w7p6-25gg-jppr",
+      "severity": "high",
+      "modules": [
+        "ws"
+      ],
+      "title": "ws: DoS via uncaught TypeError when parsing WebSocket frames"
+    },
+    {
+      "id": "GHSA-w9q8-q27m-pgqx",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: TLS client certificate requirement bypass via session resumption"
+    },
+    {
+      "id": "GHSA-wh4r-fjr5-fj52",
+      "severity": "high",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: TLS server certificate verification bypass via sessions of other hosts"
     },
     {
       "id": "GHSA-wjr9-j795-jxcr",
@@ -1050,6 +1410,14 @@
         "@xmldom/xmldom"
       ],
       "title": "xmldom: End-tag Whitespace-Trim Regex ReDoS — quadratic backtracking in the 0.8.x end-tag parser"
+    },
+    {
+      "id": "GHSA-x728-49rf-gm68",
+      "severity": "moderate",
+      "modules": [
+        "node-forge"
+      ],
+      "title": "Forge: AES-GCM accepts an empty IV and reads unsupported IV types as empty"
     },
     {
       "id": "GHSA-x8mw-p69m-v3mx",

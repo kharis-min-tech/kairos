@@ -43,7 +43,7 @@ See stage 8.
 
 ---
 
-## Stage 2: AWS SES (you)
+## Stage 2: AWS SES (you). Done 29/12/2026
 
 Blocks stage 4 (it produces the IAM keys) and stage 8. About 1 hour, plus DKIM
 propagation.
@@ -64,7 +64,7 @@ The short version:
       28/12/2026 and delivered. Under `p=reject` an unaligned message would
       have been refused, so arrival at an external provider is itself the
       alignment evidence
-- [ ] Confirm the **delivery event fired against `kairos-transactional`**,
+- [x] Confirm the **delivery event fired against `kairos-transactional`**,
       which proves the event destination is wired rather than merely present.
       §6 step 3
 - [x] Confirm the `kairos-transactional` configuration set exists in `eu-west-2`
@@ -96,22 +96,72 @@ email carries `tech@kharis.org` in its footer for members who need a human.
 
 ---
 
-## Stage 3: OAuth consoles (you)
+## Stage 3: OAuth consoles (you). Done 29/12/2026
 
 Blocks stage 8 for the social sign-in paths only. Each missing provider returns
 501 cleanly, so getting this wrong delays Google, Microsoft or Apple sign-in and
 nothing else. About 20 minutes.
 
-- [ ] Add the `ikharis.kharis.org` redirect URIs in the Google, Microsoft and
+- [x] Add the `ikharis.kharis.org` redirect URIs in the Google, Microsoft and
       Apple consoles, per
       [../apps/api/BETTER_AUTH_SETUP.md](../apps/api/BETTER_AUTH_SETUP.md)
-- [ ] Leave the `kairos.kharis.org` URIs in place until the old host is retired
+- [x] Leave the `kairos.kharis.org` URIs in place until the old host is retired
+- [ ] **Re-run the sign-in walk for Microsoft after stage 8.** Google and
+      Apple are verified; Microsoft cannot be checked from outside. See below
+
+**Google and Apple are verified. Microsoft is not, and the difference is
+real.** Each provider's client id is readable from staging's `/start`
+endpoint, which is public by design: it 302s to the provider with `client_id`
+in the query string. Replaying that authorize URL with the production
+`redirect_uri` substituted asks the provider directly whether the URI is
+registered. Every probe below was run twice, once with the production URI and
+once with a deliberately unregistered one, because a check that cannot fail
+proves nothing.
+
+| Provider | Production URI | Unregistered control |
+|---|---|---|
+| Google | 302 to the sign-in page | 302 to `signin/oauth/error`, payload `redirect_uri_mismatch` |
+| Apple | page state carries `"redirectUri":"https://ikharis.kharis.org/..."` | same title, but `"errorCode":"invalid_request"` |
+| Microsoft | sign-in page | **identical sign-in page** |
+
+**Apple looks like it does not discriminate and does.** Both responses return
+200 and both are titled `Sign in to Apple Account`, so comparing status codes
+or titles says they are the same. The difference is in the embedded page
+state: the accepted request echoes the redirect URI back, the rejected one
+carries `invalid_request` and is a tenth the size.
+
+**Microsoft genuinely does not discriminate.** The unregistered URI is echoed
+back in the page exactly as the real one is, and `prompt=none` does not force
+an early answer either. Normalising both responses and diffing them leaves
+only the CDN hostname, the canary and the datacentre code. Microsoft defers
+redirect validation until after the member authenticates, so the first honest
+test is a real sign-in, which is why it stays open until stage 8.
+
+**Where the Google client lives**, because it took a while to find. The
+project number is the numeric prefix of the client id. OAuth clients moved out
+of APIs & Services into Google Auth Platform, at
+`console.cloud.google.com/auth/clients`, so the old Credentials page shows
+"No OAuth clients to display" on a migrated project even when one exists.
+Editing one needs `clientauthconfig.clients.update`, which Owner and OAuth
+Config Editor carry and the basic Editor role deliberately does not.
 
 ---
 
-## Stage 4: Worker and Pages secrets (you)
+## Stage 4: Worker and Pages secrets (you). Done 29/12/2026
 
 Needs the IAM keys from stage 2. Blocks stages 6 and 8. About 2 hours.
+
+- [x] All nine required Worker secrets set on production, verified against the
+      code by `wrangler secret list` on 29/12/2026: the two JWT secrets, the two
+      AWS keys, `EMAIL_FROM`, `FRONTEND_URL`, `SELF_CHECK_IN_QR_SECRET`,
+      `MFA_ENCRYPTION_KEY` and `OAUTH_SIGNING_KEY`
+- [x] The three `CF_IMAGES_*` values and all three OAuth client triples set, so
+      profile photos and social sign-in work from the first deploy
+- [x] No `CONSENT_VERSION_*` secret set, which is correct. See below
+- [x] **On the Pages project**, `NEXT_PUBLIC_API_URL` is
+      `https://ikharis.kharis.org` and `NEXT_PUBLIC_MAPBOX_TOKEN` is set.
+      Confirmed from the dashboard on 29/12/2026, because
+      `wrangler secret list` cannot see these
 
 Run from `apps/api` with **no `--env` flag**, which targets production:
 `wrangler secret put <NAME>`.
@@ -155,7 +205,7 @@ Microsoft and Apple client triples; `PILOT_INTEREST_NOTIFY_TO`.
 `https://ikharis.kharis.org`, and `NEXT_PUBLIC_MAPBOX_TOKEN`.
 
 **Set nothing for consent.** The five `CONSENT_VERSION_*` values default to
-`2026-12-v4` in `apps/api/src/consent/service.ts`, which is already the version
+`2026-12-v5` in `apps/api/src/consent/service.ts`, which is already the version
 part 0 shipped. Setting them as secrets would create a second place for them to
 drift, and a drift there locks every member out of every route until they
 re-accept.
@@ -163,7 +213,18 @@ re-accept.
 **Already plain vars in `wrangler.jsonc`, nothing to do:** `AWS_REGION`,
 `SES_CONFIGURATION_SET`, `MFA_REQUIRED_FROM` and all six retention periods.
 
-**Two secrets cannot be set yet.** See stage 6.
+**`PILOT_INTEREST_NOTIFY_TO` is not set, and does not need to be.**
+`pilot-interest/service.ts` falls back to `tech@kharis.org`, which is the right
+inbox, so an unset value sends nowhere unexpected. Set it only to divert the
+notifications elsewhere.
+
+**`ENABLE_CONSENT_GATE` is not a production switch.** It is read in one place,
+`middleware/consent-gate.ts`, and only alongside `VITEST`, so the gate is on in
+production whether or not the variable exists. Do not set it.
+
+**Two values cannot be set yet**, because neither exists until stage 6 builds
+the branches: `DEFAULT_HOME_BRANCH_ID` on the Worker, and
+`NEXT_PUBLIC_MAPBOX_TOKEN` on Pages if it is still missing. See stage 6 step 6.
 
 ---
 
@@ -187,22 +248,60 @@ branch causes no outage, so the only cost is the time.
 
 Needs stage 4. Blocks stages 7 and 8. Half a day.
 
-1. [ ] **Audit before destroying.** A read-only row count per table, written
-       into the PR. Production has had a reachable signup page for weeks. **If
-       the audit finds anything that is not the admin bootstrap, stop.** The
-       decision to rebuild assumed production is empty, and this step is what
-       makes that true rather than assumed
+Every command below takes `DATABASE_URL` from the environment and prints the
+target with the credentials redacted before it does anything. Set it in your
+shell; do not paste it anywhere.
+
+1. [ ] **Audit before destroying.** Production has had a reachable signup page
+       for weeks. **The decision to rebuild assumed it is empty, and this step
+       is what makes that true rather than assumed.**
+
+       ```
+       DATABASE_URL='…' npm run db:audit --workspace=@kairos/database
+       ```
+
+       Read-only, SELECTs only. It **exits 2** if any table holds rows no
+       migration inserted, so a chained command cannot walk past a surprise
+       into a rebuild. Paste its output into the PR either way. If it says
+       STOP, bring it to the owner before anything is dropped
 2. [ ] **Take a PlanetScale backup** and confirm it is listed, whatever the
        audit found
-3. [ ] **Apply migrations 0000 to 0077** with
+3. [ ] **Apply migrations 0000 to 0078**, all 79 files, with
        `npm run db:bootstrap --workspace=@kairos/database`, `--dry-run` first
-4. [ ] **Reference data, in order:** 3 regions, then 23 branches with their
-       latitude and longitude, then 46 `branch_departments` rows, two per branch
-5. [ ] **Two administrators** via `seed-admin.ts`. Both enrol in MFA and both
-       sign in. Then **one resets the other's MFA**, which proves the lockout
-       escape hatch before it is needed
-6. [ ] **Set `DEFAULT_HOME_BRANCH_ID`** to Reading's new id, and
-       `NEXT_PUBLIC_MAPBOX_TOKEN` if not already done
+4. [ ] **Reference data:** 3 regions, 23 branches with coordinates, 46
+       `branch_departments` rows.
+
+       ```
+       DATABASE_URL='…' npm run db:seed-reference --workspace=@kairos/database -- --dry-run
+       DATABASE_URL='…' npm run db:seed-reference --workspace=@kairos/database
+       ```
+
+       One transaction, idempotent by name, and it refuses to start unless
+       0078 is applied and the day-one departments are in the catalogue. It
+       prints Reading's id at the end, which is what step 6 needs
+5. [x] **Two administrators** via `seed-admin.ts`. Done 31/12/2026, one at
+       Chatham and one at London. Pass `ADMIN_BRANCH_NAME` explicitly: that is
+       the administrator's own home branch, where they actually attend, and it
+       is unrelated to `DEFAULT_HOME_BRANCH_ID`. `systemRole: 'admin'` is
+       global, so a home branch limits nobody
+6. [x] **Set `DEFAULT_HOME_BRANCH_ID`** to Reading's id. Done 31/12/2026
+
+**MFA enrolment cannot happen here. It moved to stage 8.** The runbook used to
+put it in this stage, on the reasoning that two enrolled administrators must
+exist before any data loads. That is the right reasoning and the wrong stage:
+the Worker serving production is 702 commits behind and has no MFA endpoints
+at all, because 0067 only just reached the database. Nobody can enrol until
+the stage 8 deploy ships the code. See stage 8 step 4c.
+
+**`DEFAULT_HOME_BRANCH_ID` is a placeholder, not an assignment.** It is read on
+one path only: a social sign-in where the provider returns a name and an email
+and no branch. The member is created `mustCompleteProfile: true` and sent to
+`/profile?onboarding=1` to choose their real branch
+(`auth/oauth/service.ts:282`). Email signup never touches it, because that form
+asks. So it needs no revisiting as branches open.
+
+**Production now runs old code against the new schema.** That window closes at
+stage 8. It is safe only because nobody has been told the site exists.
 
 **Latitude and longitude are not optional.** The fellowship map reads branch
 coordinates from the API and plots nothing without them, so a branch with null
@@ -214,6 +313,20 @@ Without it, a social sign-in that carries no branch falls through to the oldest
 branch row, which in a database built by one script is whichever row the script
 inserted first. The pilot is Reading, so Reading is the right answer and the
 insertion order is not.
+
+**This sequence was rehearsed before it was written down.**
+`seed-production-reference.pg.test.ts` applies all 79 migrations to an
+in-process Postgres and then drives the same functions `db:seed-reference`
+runs, asserting 3 regions, 23 branches, 46 open departments, no null
+coordinate, 17 Main and 6 Phase2, and that a second run inserts nothing. Both
+failure modes were proved by breaking them first: a day-one department the
+catalogue does not carry, and a branch type 0078 rejects. The first time this
+runs must not be against the live church database, and now it is not.
+
+**Where the coordinates came from** is recorded at the top of
+`production-reference-data.ts`, along with the two things that look like
+mistakes and are not: London and KP2 London share a building and so share a
+point, and London now sits 3.2 km from Croydon rather than 11 km.
 
 **`seed.ts` must never run against production.** It `TRUNCATE`s `roles` among
 other tables, so one accidental run removes the catalogue the migrations just
@@ -266,6 +379,20 @@ Needs stages 1, 2, 4, 6 and 7. About 2 hours.
 4. [ ] Smoke test on the live domain before telling anyone: sign in as both
        admins, grant a role, submit a Gift Aid declaration, trigger a password
        reset and confirm the email arrives through SES
+4a.[ ] **Both administrators enrol in MFA, both sign in, then one resets the
+       other's MFA.** Moved here from stage 6, which could not run it: the
+       endpoints ship with this deploy. `MFA_REQUIRED_FROM` is a date in the
+       past and `POST /api/members/:id/mfa-reset` itself needs an admin, so one
+       enrolled administrator plus one lost phone locks out the whole church.
+       The reset is what proves the escape hatch before it is needed. **Do this
+       before telling anyone the site is live**
+4b.[ ] **Walk a real sign-in through Microsoft.** Stage 3 verified Google's
+       and Apple's redirect URIs from outside and could not verify Microsoft's,
+       because Microsoft returns its ordinary sign-in page for an unregistered
+       URI and rejects it only after the member authenticates. This is the
+       first point at which that can be proved. A failure here is a console
+       fix, not a redeploy. Walk Google and Apple too while you are there, but
+       those two are expected to pass
 
 Then end to end as a real member rather than as an admin: sign up at Reading,
 receive the verification email, verify, complete the profile, accept the consent
