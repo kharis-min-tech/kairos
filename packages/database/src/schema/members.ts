@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, date, boolean, timestamp, index, uniqueIndex, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, date, boolean, integer, timestamp, index, uniqueIndex, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { branches } from './branches';
 import { memberRoles } from './member-roles';
@@ -40,11 +40,34 @@ export const members = pgTable('members', {
   // leave it null; admins can edit it via the member-profile UI.
   honorific: varchar('honorific', { length: 50 }),
   memberType: varchar('member_type', { length: 20 }).default('attendee').notNull(),
-  // Task #33 P1: timestamp the member completed the 4-week membership class.
-  // NULL = not a confirmed Member yet (provenance tag `memberType` is separate).
+  // Asked once on the Kingdom Service application. Kept on the member rather
+  // than inside that one join request so it stays queryable — "who here is a
+  // nurse / an electrician" is a question the church asks of the whole
+  // directory, not of one department's applicants.
+  profession: varchar('profession', { length: 150 }),
+  // Task #33 P1: the member completed the 4-week membership class.
+  //
+  // `membershipClassCompleted` is the SIGNAL and `membershipClassCompletedAt`
+  // is only the DATE. They were one column until the onboarding backfill
+  // (14/12/2026) needed to record "this person is a Member, nobody remembers
+  // when" — a branch loading years of history into Kairos often knows the
+  // fact and not the date, and a NULL timestamp used to mean "not a Member",
+  // so the honest record was unrepresentable. Inventing a date was the
+  // alternative and was rejected: the register would then hold a day the
+  // class was not completed on.
+  //
+  // Read the flag, never the timestamp, when the question is "is this a
+  // confirmed Member?" — `isRealMember()` in apps/api/src/lib/member-predicates.ts
+  // is the single point of truth and already does. A CHECK in migration 0073
+  // enforces that a non-null date implies the flag, so the pair cannot drift
+  // in the direction that would undercount Members.
+  //
+  // `memberType` stays in lockstep with the flag (provenance tag, separate).
   // See docs/domain-model.md §0 for why this is the real Membership signal.
+  membershipClassCompleted: boolean('membership_class_completed').default(false).notNull(),
   membershipClassCompletedAt: timestamp('membership_class_completed_at'),
-  guardianMemberId: uuid('guardian_member_id').references((): AnyPgColumn => members.id, { onDelete: 'set null' }),
+  // Guardianship moved to the `member_guardians` join table in 0056 — a
+  // single self-FK could only ever hold one guardian. See that file.
   // Task #4 Phase B: Safeguarding Lead review state for dormant minors.
   // NULL = never reviewed. The /members/safeguarding page re-surfaces a
   // minor when reviewed_at is older than 90 days.
@@ -53,8 +76,34 @@ export const members = pgTable('members', {
   safeguardingArchiveDecision: varchar('safeguarding_archive_decision', { length: 20 }),
   passwordResetToken: varchar('password_reset_token', { length: 255 }),
   passwordResetExpiry: timestamp('password_reset_expiry'),
+  // Signup email verification: hashed token + expiry. Plaintext token is
+  // emailed to the user; verifyEmail() hash-compares. NULL after success so a
+  // second submission of the same link fails cleanly.
+  emailVerificationToken: varchar('email_verification_token', { length: 255 }),
+  emailVerificationExpiry: timestamp('email_verification_expiry'),
   lastLoginAt: timestamp('last_login_at'),
   mustChangePassword: boolean('must_change_password').default(false).notNull(),
+  /**
+   * Bumped to end every session this member already has.
+   *
+   * Refresh tokens carry the value they were minted under. `refreshAccessToken`
+   * compares the two and refuses a token from an earlier generation, so a
+   * password change or an administrator's second-factor reset actually evicts
+   * whoever is already signed in, rather than only stopping the next sign-in.
+   *
+   * Access tokens are NOT checked against this, deliberately: that check would
+   * be a database read on every authenticated request and would give up the
+   * reason the tokens are stateless. So revocation bites within one access
+   * token's lifetime (15 minutes) rather than instantly, and immediately for
+   * anything that needs a refresh.
+   */
+  tokenVersion: integer('token_version').default(0).notNull(),
+  // Phase 1.5 Better-Auth: TRUE while an OAuth-signup member still needs
+  // to fill phone, home branch, and T&C consent through the onboarding
+  // profile screen. The dashboard guard redirects to /profile?onboarding=1
+  // until the flag is cleared by POST /api/auth/complete-oauth-profile.
+  // Password signups always land as FALSE; SSO signups start TRUE.
+  mustCompleteProfile: boolean('must_complete_profile').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
@@ -62,7 +111,6 @@ export const members = pgTable('members', {
   index('idx_members_secondary_branch_id').on(table.secondaryBranchId),
   index('idx_members_is_active').on(table.isActive),
   index('idx_members_name').on(table.lastName, table.firstName),
-  index('idx_members_guardian_member_id').on(table.guardianMemberId),
   uniqueIndex('idx_members_phone_active')
     .on(table.phone)
     .where(sql`phone IS NOT NULL AND is_active = TRUE`),
@@ -76,7 +124,6 @@ export const members = pgTable('members', {
 export const membersRelations = relations(members, ({ one, many }) => ({
   homeBranch: one(branches, { fields: [members.homeBranchId], references: [branches.id], relationName: 'homeBranch' }),
   secondaryBranch: one(branches, { fields: [members.secondaryBranchId], references: [branches.id], relationName: 'secondaryBranch' }),
-  guardian: one(members, { fields: [members.guardianMemberId], references: [members.id], relationName: 'guardian' }),
   memberRoles: many(memberRoles),
   fellowshipMemberships: many(fellowshipMembers),
   leadershipPositions: many(branchLeadership),

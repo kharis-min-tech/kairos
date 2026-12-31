@@ -1,0 +1,548 @@
+/* ─── Kairos colour tokens ──────────────────────────────────────────────── */
+:root {
+  --kairos-purple: #5D3FD3;
+  --kairos-purple-deep: #451ebb;
+  --kairos-gold: #f8b537;
+}
+
+/* ─── VitePress light mode overrides ────────────────────────────────────── */
+:root {
+  --vp-c-brand-1: #5D3FD3;
+  --vp-c-brand-2: #451ebb;
+  --vp-c-brand-3: #5d3fd3;
+  --vp-c-brand-soft: rgba(93, 63, 211, 0.12);
+  --vp-c-bg: #ffffff;
+  --vp-c-bg-soft: #f9f9f9;
+  --vp-c-bg-mute: #f3f0ff;
+  --vp-c-text-1: #1a1c1c;
+  --vp-c-text-2: #4b5563;
+  --vp-c-text-3: #6b7280;
+  --vp-c-border: #e5e1f0;
+  --vp-c-divider: #ede9fe;
+  --vp-c-tip-1: #5D3FD3;
+  --vp-c-tip-2: #451ebb;
+  --vp-c-tip-soft: rgba(93, 63, 211, 0.08);
+  --vp-c-warning-1: #f8b537;
+  --vp-c-warning-2: #d99a1f;
+  --vp-c-warning-soft: rgba(248, 181, 55, 0.08);
+  --vp-c-danger-1: #E11D48;
+  --vp-c-danger-2: #be123c;
+  --vp-c-danger-soft: rgba(225, 29, 72, 0.08);
+}
+
+/* ─── VitePress dark mode overrides ─────────────────────────────────────── */
+.dark {
+  --vp-c-brand-1: #a894f5;
+  --vp-c-brand-2: #8a6eec;
+  --vp-c-brand-3: #5D3FD3;
+  --vp-c-brand-soft: rgba(168, 148, 245, 0.10);
+  --vp-c-bg: #0a0a0a;
+  --vp-c-bg-soft: #111111;
+  --vp-c-bg-mute: #1a1a1a;
+  --vp-c-text-1: #f0f0f0;
+  --vp-c-text-2: #a0a0a0;
+  --vp-c-text-3: #606060;
+  --vp-c-border: #222222;
+  --vp-c-divider: #1e1e1e;
+  color-scheme: dark;
+  --vp-c-tip-1: #a894f5;
+  --vp-c-tip-soft: rgba(168, 148, 245, 0.1);
+  --vp-c-warning-1: #f8b537;
+  --vp-c-warning-soft: rgba(248, 181, 55, 0.1);
+}
+
+/* ─── Typography ─────────────────────────────────────────────────────────── */
+:root {
+  --vp-font-family-base: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+/* ─── Nav bar ────────────────────────────────────────────────────────────── */
+.VPNav {
+  border-bottom: 1px solid var(--vp-c-border) !important;
+  background: var(--vp-c-bg) !important;
+  backdrop-filter: blur(12px);
+}
+.dark .VPNav {
+  background: rgba(10, 10, 10, 0.92) !important;
+}
+.VPNavBar .title {
+  font-weight: 700;
+  color: var(--vp-c-brand-1) !important;
+}
+
+/* ─── Sidebar ────────────────────────────────────────────────────────────── */
+.VPSidebar {
+  background: var(--vp-c-bg-soft) !important;
+  border-right: 1px solid var(--vp-c-border) !important;
+}
+.VPSidebarItem.level-0 > .item .text {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--vp-c-text-3);
+}
+.VPSidebarItem.is-active > .item .link {
+  color: var(--vp-c-brand-1) !important;
+  font-weight: 600;
+}
+.VPSidebarItem > .item .link:hover {
+  color: var(--vp-c-brand-1) !important;
+}
+
+/* ─── Content ────────────────────────────────────────────────────────────── */
+/*
+ * Sized for reading, not for reference.
+ *
+ * The old scale — h1 at 1.9rem, body at 0.95rem, a rule drawn above every h2 —
+ * is the house style of developer documentation: dense and scannable, built
+ * for somebody hunting one fact in a page they will never read twice.
+ *
+ * These pages are the opposite. They are read start to finish, by people who
+ * are not developers, often on a phone, sometimes by somebody who would rather
+ * be doing almost anything else. So the body text is a full point larger, the
+ * headings carry real weight against it, and the horizontal rules are gone:
+ * they chopped every page into fragments and made short pages look like
+ * reference tables.
+ */
+.VPDoc .container { max-width: 820px; }
+.vp-doc h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.035em; line-height: 1.15; margin-bottom: 0.75rem; }
+.vp-doc h2 { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.02em; margin-top: 3rem; padding-top: 0; border-top: none; }
+.vp-doc h3 { font-size: 1.2rem; font-weight: 600; margin-top: 2rem; }
+.vp-doc p, .vp-doc li { font-size: 1.0625rem; line-height: 1.75; color: var(--vp-c-text-2); }
+.vp-doc li + li { margin-top: 0.4rem; }
+.vp-doc strong { color: var(--vp-c-text-1); font-weight: 600; }
+
+/* The opening paragraph of a page reads as a standfirst, so a reader can tell
+   from one line whether they are on the right page. */
+.vp-doc h1 + p { font-size: 1.2rem; line-height: 1.6; }
+
+/* ─── Tables ─────────────────────────────────────────────────────────────── */
+.vp-doc table { width: 100%; border-collapse: collapse; font-size: 0.875rem; margin: 1.25rem 0; }
+.vp-doc thead tr { background: var(--vp-c-bg-mute); border-bottom: 2px solid var(--vp-c-border); }
+.vp-doc th { text-align: left; padding: 0.6rem 1rem; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--vp-c-text-3); }
+.vp-doc td { padding: 0.65rem 1rem; border-bottom: 1px solid var(--vp-c-divider); color: var(--vp-c-text-2); }
+.vp-doc tr:last-child td { border-bottom: none; }
+.vp-doc tr:hover td { background: var(--vp-c-bg-mute); }
+
+/* ─── Code ───────────────────────────────────────────────────────────────── */
+.vp-doc div[class*='language-'] { border-radius: 8px; border: 1px solid var(--vp-c-border); }
+.dark .vp-doc div[class*='language-'] { background: #0d0d0d !important; }
+/*
+ * Inline "code" in these pages is almost never code. It is the name of a
+ * button, a tab or a field — `Add Member`, `Approval Queue`. Setting that in a
+ * monospace face tinted brand-purple makes a button look like a variable, and
+ * is a large part of why these pages read as developer documentation. It is
+ * set in the body face instead, as a UI chip, so it reads as the thing on
+ * screen that the reader is being told to click.
+ */
+.vp-doc :not(pre) > code {
+  background: var(--vp-c-bg-mute);
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-base);
+  font-weight: 600;
+  border-radius: 5px;
+  padding: 0.15em 0.45em;
+  font-size: 0.92em;
+  border: 1px solid var(--vp-c-border);
+}
+
+/* ─── Custom blocks ──────────────────────────────────────────────────────── */
+.vp-doc .custom-block { border-radius: 8px; border: 1px solid; padding: 1rem 1.25rem; margin: 1.25rem 0; }
+.vp-doc .custom-block.tip { border-color: rgba(93,63,211,0.25); background: var(--vp-c-tip-soft); }
+.vp-doc .custom-block.warning { border-color: rgba(248,181,55,0.25); background: var(--vp-c-warning-soft); }
+.vp-doc .custom-block.danger { border-color: rgba(225,29,72,0.25); background: var(--vp-c-danger-soft); }
+.vp-doc .custom-block-title { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.4rem; }
+
+/* ─── Home page ──────────────────────────────────────────────────────────── */
+/* The hero has no .name element: the product name is drawn as the brand
+   lockup instead, by HeroLogo.vue. The gradient that used to be painted
+   through the wordmark went with it. */
+
+/* The nav bar carries the same lockup in place of the site title. */
+.VPNavBarTitle .logo { height: 24px; width: auto; margin-right: 0; }
+
+/* The hero has no image: the mark appeared twice once the lockup arrived,
+   beside the headline and again at 300px to the right of it. The lockup is
+   the one that names the product, so the large mark went. */
+
+/* VitePress leaves a deep gap under the hero for a feature grid that is no
+   longer there, and another below the content for the same reason. The home
+   sections supply their own spacing. */
+.VPHome { padding-bottom: 0 !important; margin-bottom: 0 !important; }
+.VPHero { padding-bottom: 24px !important; }
+.VPContent.is-home { padding-bottom: 0 !important; }
+
+.VPHero .tagline { font-size: 1.1rem; color: var(--vp-c-text-2); max-width: 540px; line-height: 1.65; }
+.VPHero .actions .VPButton.brand { background: var(--kairos-purple); border-color: var(--kairos-purple); color: #fff; font-weight: 600; }
+.VPHero .actions .VPButton.brand:hover { background: var(--kairos-purple-deep); border-color: var(--kairos-purple-deep); }
+.VPHero .actions .VPButton.alt { border-color: var(--vp-c-border); color: var(--vp-c-text-1); }
+.VPFeature { border: 1px solid var(--vp-c-border) !important; border-radius: 10px !important; background: var(--vp-c-bg-soft) !important; transition: border-color 0.15s, box-shadow 0.15s; }
+.VPFeature:hover { border-color: var(--vp-c-brand-1) !important; box-shadow: 0 0 0 1px var(--vp-c-brand-soft), 0 4px 16px rgba(93,63,211,0.08) !important; }
+.VPFeature .title { font-size: 0.95rem; font-weight: 700; color: var(--vp-c-text-1); }
+.VPFeature .details { font-size: 0.85rem; color: var(--vp-c-text-2); line-height: 1.6; }
+/* Make feature card icons visible in dark mode */
+.dark .VPFeature .VPImage,
+.dark .VPFeature svg,
+.dark .VPFeature .icon { opacity: 0.75; filter: brightness(2.5); }
+
+/* ─── Search ─────────────────────────────────────────────────────────────── */
+.VPLocalSearchBox { --vp-local-search-highlight-bg: rgba(93,63,211,0.15); --vp-local-search-highlight-text: #5D3FD3; }
+
+/* ─── Footer / Nav ───────────────────────────────────────────────────────── */
+.VPFooter { border-top: 1px solid var(--vp-c-border) !important; background: var(--vp-c-bg-soft) !important; }
+.VPFooter .message, .VPFooter .copyright { font-size: 0.8rem; color: var(--vp-c-text-3); }
+.VPDocFooter .pager-link { border: 1px solid var(--vp-c-border); border-radius: 8px; transition: border-color 0.15s; }
+.VPDocFooter .pager-link:hover { border-color: var(--vp-c-brand-1); }
+.VPDocFooter .pager-link .title { color: var(--vp-c-brand-1); font-weight: 600; }
+
+/* ─── Scrollbar ──────────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--vp-c-border); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: var(--vp-c-brand-3); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SCREENSHOTS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* 1. Reset VitePress default image styles inside screenshot wrappers */
+.vp-doc img {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+}
+
+/* 2. Screenshot container — mac window chrome, fixed height */
+.screenshot-window {
+  position: relative;
+  margin: 2rem auto;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--vp-c-border);
+  box-shadow: 0 8px 30px rgba(93, 63, 211, 0.12), 0 2px 6px rgba(0,0,0,0.08);
+}
+
+/* Mac titlebar */
+.screenshot-window::before {
+  content: '';
+  display: block;
+  height: 36px;
+  flex-shrink: 0;
+  background: #ebebeb;
+  border-bottom: 1px solid #d5d5d5;
+}
+.dark .screenshot-window::before {
+  background: #111111;
+  border-bottom: 1px solid #222222;
+}
+
+/* Traffic lights */
+.screenshot-window::after {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  width: 54px;
+  height: 13px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 54 13'%3E%3Ccircle cx='6.5' cy='6.5' r='5.5' fill='%23ff5f57'/%3E%3Ccircle cx='27' cy='6.5' r='5.5' fill='%23febc2e'/%3E%3Ccircle cx='47.5' cy='6.5' r='5.5' fill='%2328c840'/%3E%3C/svg%3E") no-repeat;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Image wrapper */
+.screenshot-window p {
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 0 !important;
+  display: block;
+}
+
+/* Image — natural size, no cropping, no zooming */
+.screenshot-window p img,
+.screenshot-window img {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  width: 100% !important;
+  height: auto !important;
+  display: block !important;
+}
+
+/* 3. Light/dark switching — hide the correct one */
+.screenshot-dark { display: none !important; }
+.screenshot-light { display: block !important; }
+
+html.dark .screenshot-light { display: none !important; }
+html.dark .screenshot-dark { display: block !important; }
+
+/* Same swap, for the brand lockup in the hero. Global rather than scoped to
+   HeroLogo.vue: written as scoped :global() rules, Vue collapsed them into a
+   bare "html.dark { display: none }" and blanked the whole page in dark mode. */
+.hero-logo .logo-light { display: block; }
+.hero-logo .logo-dark { display: none; }
+html.dark .hero-logo .logo-light { display: none; }
+html.dark .hero-logo .logo-dark { display: block; }
+
+/* ─── Mobile ─────────────────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .vp-doc h1 { font-size: 1.5rem; }
+  .vp-doc h2 { font-size: 1.1rem; }
+  .VPDoc .container { padding: 0 1rem; }
+  .vp-doc table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; font-size: 0.8rem; }
+  .vp-doc th, .vp-doc td { padding: 0.5rem 0.75rem; white-space: nowrap; }
+  .VPHero .tagline { font-size: 0.95rem; }
+  .vp-doc .custom-block { font-size: 0.875rem; }
+  .VPNavBarAppearance { display: flex !important; align-items: center; margin-right: 0.25rem; }
+  .VPNavBarSocialLinks { display: none !important; }
+}
+
+@media (max-width: 480px) {
+  .vp-doc h1 { font-size: 1.3rem; }
+}
+
+/* ─── Sidebar icons ──────────────────────────────────────────────────────── */
+
+.sidebar-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  margin-right: 7px;
+  opacity: 0.5;
+  transition: opacity 0.15s, color 0.15s, transform 0.15s;
+  vertical-align: middle;
+  display: inline-block;
+  position: relative;
+  top: -1px;
+}
+
+/* Active link icon */
+.VPSidebarItem.is-active .sidebar-icon {
+  opacity: 1;
+  color: var(--vp-c-brand-1);
+}
+
+/* Hover effect */
+.VPSidebarItem .VPLink:hover .sidebar-icon {
+  opacity: 1;
+  color: var(--vp-c-brand-1);
+  transform: scale(1.15);
+}
+
+/* Touch feedback on mobile */
+.VPSidebarItem .VPLink:active .sidebar-icon {
+  transform: scale(0.92);
+  opacity: 1;
+}
+
+/* Make the link item flex so icon and text align */
+.VPSidebarItem.level-1 .item {
+  display: flex;
+  align-items: center;
+}
+
+.VPSidebarItem.level-1 .VPLink {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  padding: 3px 6px;
+  margin: 1px 0;
+  transition: background 0.12s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.VPSidebarItem.level-1 .VPLink:hover {
+  background: var(--vp-c-brand-soft);
+}
+
+.VPSidebarItem.level-1 .VPLink:active {
+  background: var(--vp-c-brand-soft);
+}
+
+/* Touch device — larger tap target */
+@media (max-width: 768px) {
+  .VPSidebarItem.level-1 .VPLink {
+    padding: 10px 10px;
+    margin: 3px 0;
+    border-radius: 8px;
+    /* Larger touch target */
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .sidebar-icon {
+    width: 18px;
+    height: 18px;
+    margin-right: 10px;
+    opacity: 0.6;
+  }
+
+  /* Remove hover on touch — use active instead */
+  .VPSidebarItem.level-1 .VPLink:hover {
+    background: transparent;
+  }
+
+  .VPSidebarItem.level-1 .VPLink:hover .sidebar-icon {
+    opacity: 0.6;
+    color: inherit;
+    transform: none;
+  }
+
+  /* Touch press feedback */
+  .VPSidebarItem.level-1 .VPLink:active {
+    background: var(--vp-c-brand-soft);
+  }
+
+  .VPSidebarItem.level-1 .VPLink:active .sidebar-icon {
+    opacity: 1;
+    color: var(--vp-c-brand-1);
+    transform: scale(0.95);
+  }
+}
+
+/* ─── Nav dropdown menus ─────────────────────────────────────────────────── */
+
+.VPFlyout .menu {
+  border: 1px solid var(--vp-c-border) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 8px 32px rgba(93, 63, 211, 0.12), 0 2px 8px rgba(0,0,0,0.08) !important;
+  background: var(--vp-c-bg) !important;
+  min-width: 200px;
+}
+
+.dark .VPFlyout .menu {
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 2px 8px rgba(93,63,211,0.15) !important;
+}
+
+.VPFlyout .VPMenuLink a {
+  border-radius: 6px;
+  transition: background 0.12s, color 0.12s;
+  font-size: 0.875rem;
+}
+
+.VPFlyout .VPMenuLink a:hover {
+  background: var(--vp-c-brand-soft) !important;
+  color: var(--vp-c-brand-1) !important;
+}
+
+/* On touch devices, suppress CSS :hover-based open and use JS class instead */
+@media (hover: none) {
+  .VPFlyout:hover .menu {
+    display: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+  }
+  .VPFlyout.touch-open .menu {
+    display: block !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+}/* Nav button active/hover state */
+.VPNavBarMenuLink,
+.VPFlyoutButton {
+  position: relative;
+  transition: color 0.18s ease !important;
+}
+
+.VPNavBarMenuLink:hover,
+.VPFlyoutButton:hover {
+  color: var(--vp-c-brand-1) !important;
+}
+
+/* Sliding nav highlight pill */
+#nav-hover-pill {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--vp-c-brand-soft);
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  transition: transform 0.22s cubic-bezier(0.34, 1.2, 0.64, 1),
+              width 0.22s cubic-bezier(0.34, 1.2, 0.64, 1),
+              opacity 0.15s ease;
+  transform: translateX(0px) translateY(0px);
+  will-change: transform, width, opacity;
+}
+
+/* ─── Mobile home page — hide default cards, show custom list ────────────── */
+@media (max-width: 640px) {
+  /* Hide VitePress default feature cards */
+  .VPFeatures {
+    display: none !important;
+  }
+
+  /* Hero */
+  .VPHero .text {
+    font-size: 2.4rem !important;
+    line-height: 1.1 !important;
+  }
+
+  .VPHero .tagline {
+    font-size: 0.9rem !important;
+  }
+
+  .VPHero .action .VPButton {
+    border-radius: 99px !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Screenshots open full size on click. See theme/Lightbox.vue, which finds
+   these images itself rather than being wired up per figure.
+
+   The cursor and the badge are the whole of the affordance: without them the
+   figure looks like a picture and nobody discovers that it opens. They are
+   not decoration, which is why the badge also appears on keyboard focus and
+   not only on hover.
+   --------------------------------------------------------------------------- */
+.screenshot-window p img,
+.screenshot-window img {
+  cursor: zoom-in;
+}
+
+/* Drawn on the <p> because .screenshot-window has already spent both of its
+   pseudo-elements on the titlebar and the traffic lights. It positions
+   against .screenshot-window, which is the nearest positioned ancestor. */
+.screenshot-window p::after {
+  content: '';
+  position: absolute;
+  top: 48px; /* clear of the 36px titlebar */
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5'/%3E%3C/svg%3E")
+    no-repeat center;
+  background-size: 16px 16px;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  /* The click must reach the image underneath. */
+  pointer-events: none;
+  z-index: 3;
+}
+
+.screenshot-window:hover p::after,
+.screenshot-window p:focus-within::after {
+  opacity: 1;
+}
+
+/* Inset, because the window clips its overflow and an outset ring would be
+   cut off on all four sides. */
+.screenshot-window img:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screenshot-window p::after {
+    transition: none;
+  }
+}

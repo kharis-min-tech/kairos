@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { GitCompare } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { GitCompare, Zap } from 'lucide-react';
 import {
   Button,
   Card,
@@ -9,14 +9,17 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Checkbox,
 } from '@kairos/ui';
 import { useServices, useCohortDiff } from '@/hooks/use-attendance';
-import { formatShortDate } from '@/lib/date-format';
+import { formatShortDate } from '@kairos/core';
 
 type Mode = 'any' | 'all';
+type PresetKey = 'missed-last-4' | 'first-timers-this-week' | 'regulars-slipped';
 
 interface CohortCompareCardProps {
-  /** Optional branch scope; admin/pastor can pass a chosen branchId, others omit (server scopes to caller). */
+  /** Branch scope. Required semantically — the compare API is single-branch.
+   *  Card renders a "pick a branch first" hint when this is undefined. */
   branchId?: string;
 }
 
@@ -24,19 +27,41 @@ interface CohortCompareCardProps {
  * "Who came to A but not B?" form. Pick any number of services in each bucket;
  * use the ANY/ALL toggle when a bucket has 2+ services (toggle collapses to one
  * answer when the bucket is single-select).
+ *
+ * The compare API validates that every referenced service belongs to a single
+ * branch — cross-branch cohorts aren't meaningful (a member can't attend two
+ * branches' services simultaneously). We enforce that at the UI too: this
+ * card is inert until a branch is selected on the parent report page, and we
+ * clear selections whenever the branch changes so stale UUIDs from a
+ * different branch can't leak into the next submission.
  */
 export function CohortCompareCard({ branchId }: CohortCompareCardProps) {
-  const { data: servicesPage } = useServices({ branchId, limit: 100 });
-  const serviceOptions = useMemo(() => servicesPage?.data ?? [], [servicesPage?.data]);
+  const { data: servicesPage } = useServices(branchId ? { branchId, limit: 100 } : undefined);
+  const serviceOptions = useMemo(
+    () => (branchId ? servicesPage?.data ?? [] : []),
+    [branchId, servicesPage?.data],
+  );
 
   const [presentIds, setPresentIds] = useState<Set<string>>(new Set());
   const [absentIds, setAbsentIds] = useState<Set<string>>(new Set());
   const [presentMode, setPresentMode] = useState<Mode>('any');
   const [absentMode, setAbsentMode] = useState<Mode>('all');
 
+  // When the outer filter switches branches, old service UUIDs point at rows
+  // in a different branch and would fail the server-side branch check. Wipe
+  // selections + any prior result so the user starts fresh.
   const cohort = useCohortDiff();
+  useEffect(() => {
+    setPresentIds(new Set());
+    setAbsentIds(new Set());
+    cohort.reset();
+    // Intentionally omit `cohort` from deps — mutation is a fresh object every
+    // render, we only want to reset when the scope actually changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId]);
+
   const result = cohort.data?.members ?? [];
-  const canSubmit = presentIds.size > 0 || absentIds.size > 0;
+  const canSubmit = Boolean(branchId) && (presentIds.size > 0 || absentIds.size > 0);
 
   function toggle(set: Set<string>, setter: (next: Set<string>) => void, id: string) {
     const next = new Set(set);
@@ -56,6 +81,65 @@ export function CohortCompareCard({ branchId }: CohortCompareCardProps) {
     });
   }
 
+  // Presets pre-fill and submit in one click. They assume services are ordered
+  // most-recent-first in the useServices() response — the API defaults to
+  // that ordering (services router lists newest first).
+  async function runPreset(key: PresetKey) {
+    if (!branchId || serviceOptions.length === 0) return;
+    const mostRecent = serviceOptions[0]?.id;
+    const last4 = serviceOptions.slice(0, 4).map((s) => s.id);
+    const prior4 = serviceOptions.slice(4, 8).map((s) => s.id);
+
+    if (key === 'missed-last-4' && last4.length > 0) {
+      const absentSet = new Set(last4);
+      setPresentIds(new Set());
+      setAbsentIds(absentSet);
+      setAbsentMode('all');
+      await cohort.mutateAsync({
+        presentInServiceIds: [],
+        absentFromServiceIds: last4,
+        presentMode: 'any',
+        absentMode: 'all',
+        branchId,
+      });
+    } else if (key === 'first-timers-this-week' && mostRecent) {
+      // "Present at the most recent service but absent from every one of the
+      // 4 services before it" — proxy for a first-timer this week.
+      const presentSet = new Set([mostRecent]);
+      const absentSet = new Set(prior4);
+      setPresentIds(presentSet);
+      setAbsentIds(absentSet);
+      setPresentMode('any');
+      setAbsentMode('all');
+      if (prior4.length === 0) return;
+      await cohort.mutateAsync({
+        presentInServiceIds: [mostRecent],
+        absentFromServiceIds: prior4,
+        presentMode: 'any',
+        absentMode: 'all',
+        branchId,
+      });
+    } else if (key === 'regulars-slipped' && prior4.length > 0 && last4.length > 0) {
+      // "Attended every one of the 4 services BEFORE the last 4, but missed
+      // every one of the last 4" — regulars who've dropped off recently.
+      const presentSet = new Set(prior4);
+      const absentSet = new Set(last4);
+      setPresentIds(presentSet);
+      setAbsentIds(absentSet);
+      setPresentMode('all');
+      setAbsentMode('all');
+      await cohort.mutateAsync({
+        presentInServiceIds: prior4,
+        absentFromServiceIds: last4,
+        presentMode: 'all',
+        absentMode: 'all',
+        branchId,
+      });
+    }
+  }
+
+  const presetsEnabled = Boolean(branchId) && serviceOptions.length > 0 && !cohort.isPending;
+
   return (
     <Card>
       <CardHeader>
@@ -63,29 +147,62 @@ export function CohortCompareCard({ branchId }: CohortCompareCardProps) {
           <GitCompare className="h-4 w-4 text-[#5D3FD3]" aria-hidden /> Compare cohorts
         </CardTitle>
         <CardDescription>
-          Who came to one selection of services but is missing from another? Pick services in each
-          column; toggle ANY/ALL when comparing across multiple services.
+          Who came to one selection of services but is missing from another?
+          Pick services in each column, then Run comparison. Use ANY/ALL to
+          choose whether &ldquo;present in&rdquo; means at least one service
+          in the set (ANY) or every service (ALL). Same for &ldquo;absent
+          from&rdquo;.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-4 md:grid-cols-2">
-          <ServiceColumn
-            title="Present in"
-            services={serviceOptions}
-            selected={presentIds}
-            mode={presentMode}
-            onToggleService={(id) => toggle(presentIds, setPresentIds, id)}
-            onModeChange={setPresentMode}
-          />
-          <ServiceColumn
-            title="Absent from"
-            services={serviceOptions}
-            selected={absentIds}
-            mode={absentMode}
-            onToggleService={(id) => toggle(absentIds, setAbsentIds, id)}
-            onModeChange={setAbsentMode}
-          />
-        </div>
+        {branchId && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+              <Zap className="h-3.5 w-3.5" aria-hidden /> Presets:
+            </span>
+            <PresetButton
+              label="Missed last 4"
+              disabled={!presetsEnabled}
+              onClick={() => runPreset('missed-last-4')}
+            />
+            <PresetButton
+              label="First-timers this week"
+              disabled={!presetsEnabled || serviceOptions.length < 5}
+              onClick={() => runPreset('first-timers-this-week')}
+            />
+            <PresetButton
+              label="Regulars who slipped"
+              disabled={!presetsEnabled || serviceOptions.length < 8}
+              onClick={() => runPreset('regulars-slipped')}
+            />
+          </div>
+        )}
+        {!branchId ? (
+          <div className="rounded-lg border border-dashed bg-muted/30 px-4 py-8 text-center text-sm text-muted-foreground">
+            Pick a specific branch in the filter above to compare cohorts. Comparison only runs
+            within one branch at a time: a member can only attend one branch&rsquo;s services on
+            a given day.
+          </div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            <ServiceColumn
+              title="Present in"
+              services={serviceOptions}
+              selected={presentIds}
+              mode={presentMode}
+              onToggleService={(id) => toggle(presentIds, setPresentIds, id)}
+              onModeChange={setPresentMode}
+            />
+            <ServiceColumn
+              title="Absent from"
+              services={serviceOptions}
+              selected={absentIds}
+              mode={absentMode}
+              onToggleService={(id) => toggle(absentIds, setAbsentIds, id)}
+              onModeChange={setAbsentMode}
+            />
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-3">
           <Button
@@ -123,6 +240,27 @@ export function CohortCompareCard({ branchId }: CohortCompareCardProps) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function PresetButton({
+  label,
+  onClick,
+  disabled,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="rounded-full border border-foreground/10 bg-card px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-[#5D3FD3]/40 hover:bg-[#5D3FD3]/5 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {label}
+    </button>
   );
 }
 
@@ -171,11 +309,9 @@ function ServiceColumn({
           return (
             <li key={s.id}>
               <label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-foreground/[0.04]">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={checked}
                   onChange={() => onToggleService(s.id)}
-                  className="h-4 w-4 accent-[#5D3FD3]"
                 />
                 <span className="font-medium">{s.serviceType}</span>
                 <span className="text-muted-foreground">{formatShortDate(s.serviceDate)}</span>

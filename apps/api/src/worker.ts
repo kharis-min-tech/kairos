@@ -2,6 +2,7 @@ import { createApp } from './app';
 import { db, withDb } from './db';
 import { bindMailerEnv, logger } from '@kairos/utils';
 import { runLifecycleCron } from './cron/lifecycle';
+import { runRetentionCron } from './cron/retention';
 import { runDailyDigest } from './notifications/digest';
 
 /**
@@ -25,6 +26,30 @@ export interface Env {
   AWS_REGION: string;
   EMAIL_FROM: string;
   FRONTEND_URL: string;
+  // Set per environment in wrangler.jsonc (prod: `kairos-transactional`,
+  // staging: `kairos-staging`). Optional — mailer falls back to SES identity
+  // default when absent.
+  SES_CONFIGURATION_SET?: string;
+  // Cloudflare Images. ACCOUNT_ID is the numeric account id (used in the API
+  // path); ACCOUNT_HASH is the short public hash (used in the delivery URL).
+  // TOKEN is an API token with `Images:Edit`. All three are set via
+  // `wrangler secret put` per environment.
+  CF_IMAGES_ACCOUNT_ID?: string;
+  CF_IMAGES_ACCOUNT_HASH?: string;
+  CF_IMAGES_TOKEN?: string;
+  // OAuth (Better-Auth Phase 1). All optional — a missing provider secret
+  // just makes that provider's /start return 501. See BETTER_AUTH_SETUP.md.
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  MICROSOFT_CLIENT_ID?: string;
+  MICROSOFT_CLIENT_SECRET?: string;
+  APPLE_CLIENT_ID?: string;
+  APPLE_TEAM_ID?: string;
+  APPLE_KEY_ID?: string;
+  APPLE_PRIVATE_KEY?: string;
+  // Optional override for the branch a new SSO-signup member is filed under.
+  // If unset the service falls through to the oldest active branch.
+  DEFAULT_HOME_BRANCH_ID?: string;
 }
 
 let app: ReturnType<typeof createApp> | null = null;
@@ -39,6 +64,7 @@ export default {
         awsRegion: env.AWS_REGION,
         emailFrom: env.EMAIL_FROM,
         frontendUrl: env.FRONTEND_URL,
+        configurationSetName: env.SES_CONFIGURATION_SET,
       });
       mailerBound = true;
     }
@@ -66,6 +92,7 @@ export default {
         awsRegion: env.AWS_REGION,
         emailFrom: env.EMAIL_FROM,
         frontendUrl: env.FRONTEND_URL,
+        configurationSetName: env.SES_CONFIGURATION_SET,
       });
       mailerBound = true;
     }
@@ -81,6 +108,29 @@ export default {
         // so we don't silently skip work on a schedule typo).
         const summary = await runLifecycleCron(db);
         logger.info('cron.lifecycle.complete', { module: 'cron', ...summary });
+
+        // Audit-log retention rides on the same nightly run rather than
+        // taking its own trigger. A new cron expression would have to be
+        // added to BOTH the top-level and the `staging` blocks in
+        // wrangler.jsonc — env blocks inherit nothing — and a retention job
+        // that silently never fires in one environment is precisely the
+        // failure this is meant to prevent.
+        //
+        // Isolated in its own try/catch on purpose: the lifecycle run above
+        // has already completed and logged, and a retention failure must not
+        // be reported as a lifecycle failure. It also must not be silent —
+        // the privacy notice promises these rows are deleted, so a job that
+        // stops working needs to say so where someone reading Workers Logs
+        // will see it.
+        try {
+          const retention = await runRetentionCron(db, env as unknown as Record<string, unknown>);
+          logger.info('cron.retention.complete', { module: 'cron', ...retention });
+        } catch (err) {
+          logger.error('cron.retention.failed', {
+            module: 'cron',
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       } catch (err) {
         logger.error('cron.failed', {
           module: 'cron',

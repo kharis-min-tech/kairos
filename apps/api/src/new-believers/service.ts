@@ -1,6 +1,7 @@
-import { eq, and, or, asc, desc, lt, sql, count } from 'drizzle-orm';
+import { eq, and, or, asc, desc, lt, sql, count, inArray } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
+import { resolveLeaderScopeMemberIds } from '../lib/leader-scope';
 import {
   newBelieverEnrollments,
   newBelieverSessions,
@@ -12,8 +13,15 @@ import {
   departments,
   mentorFollowups,
 } from '@kairos/database';
-import type { AuthContext } from '@kairos/types';
-import { NotFoundError, ForbiddenError, ConflictError, sendMentorAssignedEmail, logger } from '@kairos/utils';
+import { NEW_BELIEVER_STAGES, type AuthContext, type NewBelieverStageValue } from '@kairos/types';
+import {
+  NotFoundError,
+  ForbiddenError,
+  ConflictError,
+  sendMentorAssignedEmail,
+  logger,
+  paginatedResponse,
+} from '@kairos/utils';
 import { dispatchNotification } from '../notifications/service';
 import { resolveBranchAuthority } from '../notifications/recipients';
 import { NotificationEventType } from '@kairos/types';
@@ -25,17 +33,36 @@ function enrollmentPortalUrl(enrollmentId: string): string {
 
 // ── Helpers ────────────────────────────────────────────────
 
-function enforceAdminOrPastor(auth: AuthContext) {
-  if (!authHasCapability(auth, 'branch:read')) {
+/**
+ * "May this caller act on this branch's new-believers data at all."
+ *
+ * Takes the target branch, because the answer depends on it. The old version
+ * took none: it asked `authHasCapability(auth, 'branch:read')` with no scope,
+ * so holding the capability over ANY branch answered yes for every branch.
+ * Paired with `enforceBranchScope`, which only admitted the caller's HOME
+ * branch, that composed into the inversion: a grant over Chatham let you
+ * create a Bristol enrolment and refused you a Chatham one.
+ */
+function enforceAdminOrPastor(auth: AuthContext, branchId: string) {
+  if (!authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) {
     throw new ForbiddenError('Only admins or pastors can perform this action');
   }
 }
 
+/**
+ * Grant-aware, which it was not. This runs at fourteen call sites and used to
+ * admit the caller's home branch and nothing else, so a Branch Data Admin
+ * granted over Chatham could not reach Chatham's new believers at all while
+ * the scope-less capability checks below handed them Bristol's.
+ *
+ * Home branch still passes without a grant: these are reads a member of the
+ * branch may make, and each call site applies its own persona narrowing
+ * afterwards. What changes is that a grant now reaches the branch it names.
+ */
 function enforceBranchScope(auth: AuthContext, branchId: string) {
-  if (auth.systemRole === 'admin') return;
-  if (auth.branchId !== branchId) {
-    throw new ForbiddenError('You can only access new believers data for your branch');
-  }
+  if (auth.branchId === branchId) return;
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
+  throw new ForbiddenError('You can only access new believers data for your branch');
 }
 
 async function isNewBelieverTeacher(db: Database, memberId: string, branchId: string): Promise<boolean> {
@@ -135,7 +162,9 @@ export async function getNewBelieverHats(
 }
 
 async function enforceTeacherOrAbove(db: Database, auth: AuthContext, branchId: string) {
-  if (authHasCapability(auth, 'branch:read')) return;
+  // Scoped to the branch being acted on. Scope-less, a grant anywhere made
+  // the holder a "teacher or above" in every branch.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
   const isTeacher = await isNewBelieverTeacher(db, auth.memberId, branchId);
   if (!isTeacher) {
     throw new ForbiddenError('Only New Believers Teachers, pastors, or admins can perform this action');
@@ -226,12 +255,34 @@ export async function listEnrollments(
     limit: number;
   }
 ) {
-  // Resolve branch scope
-  const scopedBranchId = auth.systemRole === 'admin'
-    ? query.branchId
-    : auth.branchId;
-
-  if (scopedBranchId) enforceBranchScope(auth, scopedBranchId);
+  // Resolve branch scope. This DISCARDED `query.branchId` for every non-admin,
+  // so a Branch Data Admin granted over Chatham was silently pinned to their
+  // home branch and could never list the branch they were actually granted.
+  // The capability check below then compounded it by being scope-less.
+  //
+  // Named means checked, absent means mine, same as `forms/service.ts`
+  // `resolveScopedBranchId` and `attendance`'s `resolveBranchId`.
+  const scopedBranchId = query.branchId ?? auth.branchId;
+  // Defensive. A real token always carries a branch, but if neither is present
+  // there is no branch to authorise against, and letting `undefined` flow into
+  // a scope object would make `enforceBranchScope` compare undefined to
+  // undefined and pass. Answer nothing instead.
+  if (!scopedBranchId) {
+    return {
+      data: [],
+      total: 0,
+      page: query.page,
+      limit: query.limit,
+      totalPages: 0,
+      summary: {
+        byStage: Object.fromEntries(NEW_BELIEVER_STAGES.map((s) => [s, 0])) as Record<
+          NewBelieverStageValue,
+          number
+        >,
+      },
+    };
+  }
+  enforceBranchScope(auth, scopedBranchId);
 
   // Persona scope on the row set:
   //   admin / pastor → full branch
@@ -239,37 +290,65 @@ export async function listEnrollments(
   //   "New Believers Teacher" named role → full branch (operator)
   //   otherwise → only enrollments where the caller is student / teacher-on-row / mentor-on-row
   const personaConditions: Array<ReturnType<typeof eq> | ReturnType<typeof or>> = [];
-  if (!authHasCapability(auth, 'branch:read')) {
-    if (!scopedBranchId) {
-      // No branch context for a non-admin/non-pastor → return empty rather than leak.
-      return { data: [], total: 0, page: query.page, limit: query.limit, totalPages: 0 };
-    }
-    const [isNbLeader, hasTeacherRole] = await Promise.all([
+  // Scoped to the branch being listed. Scope-less, a grant over one branch
+  // skipped persona narrowing everywhere, so one branch's Data Admin read
+  // every new believer in the church.
+  // `scopedBranchId` is always set now, so the old "no branch context → return
+  // empty" arm is gone with it: there is no longer a path that reaches here
+  // without a branch.
+  if (!authHasCapability(auth, 'branch:read', { kind: 'branch', id: scopedBranchId })) {
+    const [isNbLeader, hasTeacherRole, ledMemberIds] = await Promise.all([
       isNewBelieversDeptLeader(db, auth.memberId, scopedBranchId),
       isNewBelieverTeacher(db, auth.memberId, scopedBranchId),
+      // A fellowship or department leader sees their own people's progress.
+      // Shepherding someone and being unable to see that they are three weeks
+      // into the New Believers pipeline is the same pastoral blindness the
+      // branch-level roles were given sight to avoid, one altitude down.
+      //
+      // Returns null for a caller who leads nothing, which here contributes
+      // no rows rather than meaning "no narrowing".
+      resolveLeaderScopeMemberIds(db, auth, scopedBranchId),
     ]);
     if (!isNbLeader && !hasTeacherRole) {
       const personaOr = or(
         eq(newBelieverEnrollments.memberId, auth.memberId),
         eq(newBelieverEnrollments.teacherId, auth.memberId),
         eq(newBelieverEnrollments.mentorId, auth.memberId),
+        ledMemberIds && ledMemberIds.length > 0
+          ? inArray(newBelieverEnrollments.memberId, ledMemberIds)
+          : undefined,
       );
       if (personaOr) personaConditions.push(personaOr);
     }
   }
 
-  const conditions: Array<ReturnType<typeof eq> | ReturnType<typeof or>> = [];
-  if (scopedBranchId) conditions.push(eq(newBelieverEnrollments.branchId, scopedBranchId));
-  if (query.stage) conditions.push(eq(newBelieverEnrollments.stage, query.stage));
-  if (query.teacherId) conditions.push(eq(newBelieverEnrollments.teacherId, query.teacherId));
-  if (query.mentorId) conditions.push(eq(newBelieverEnrollments.mentorId, query.mentorId));
+  /**
+   * Two condition sets, because the board asks two different questions.
+   *
+   * `pipelineConditions` is the population: this branch, this teacher, this
+   * mentor, stale or not, and whatever the caller's persona allows. The stage
+   * tally is counted over that.
+   *
+   * `conditions` adds the stage filter and scopes the page and its total.
+   * The stage filter is the one filter the tally must NOT honour, because it
+   * narrows the very dimension the tally reports: honour it and five of the
+   * six columns read zero while holding people, which is worse than no
+   * numbers at all.
+   */
+  const pipelineConditions: Array<ReturnType<typeof eq> | ReturnType<typeof or>> = [];
+  if (scopedBranchId) pipelineConditions.push(eq(newBelieverEnrollments.branchId, scopedBranchId));
+  if (query.teacherId) pipelineConditions.push(eq(newBelieverEnrollments.teacherId, query.teacherId));
+  if (query.mentorId) pipelineConditions.push(eq(newBelieverEnrollments.mentorId, query.mentorId));
   if (query.stale) {
     // Shared predicate — keep behaviour in lock-step with getHealthSummary.
-    conditions.push(staleEnrollmentCondition());
+    pipelineConditions.push(staleEnrollmentCondition());
   } else {
-    conditions.push(eq(newBelieverEnrollments.isActive, true));
+    pipelineConditions.push(eq(newBelieverEnrollments.isActive, true));
   }
-  conditions.push(...personaConditions);
+  pipelineConditions.push(...personaConditions);
+
+  const conditions = [...pipelineConditions];
+  if (query.stage) conditions.push(eq(newBelieverEnrollments.stage, query.stage));
 
   const offset = (query.page - 1) * query.limit;
 
@@ -282,7 +361,7 @@ export async function listEnrollments(
         ? [desc(newBelieverEnrollments.updatedAt)]
         : [desc(newBelieverEnrollments.enrolledAt)];
 
-  const [rows, countRows] = await Promise.all([
+  const [rows, countRows, stageRows] = await Promise.all([
     db
       .select({
         id: newBelieverEnrollments.id,
@@ -325,9 +404,26 @@ export async function listEnrollments(
       .select({ total: count() })
       .from(newBelieverEnrollments)
       .where(and(...conditions)),
+    db
+      .select({ stage: newBelieverEnrollments.stage, value: count() })
+      .from(newBelieverEnrollments)
+      .where(and(...pipelineConditions))
+      .groupBy(newBelieverEnrollments.stage),
   ]);
 
   const totalCount = Number(countRows[0]?.total ?? 0);
+
+  // Every stage present and zeroed first. A column header reading nothing
+  // because its stage happened to hold no rows is indistinguishable from the
+  // tally having failed.
+  const byStage = Object.fromEntries(
+    NEW_BELIEVER_STAGES.map((stage) => [stage, 0]),
+  ) as Record<NewBelieverStageValue, number>;
+  for (const row of stageRows as Array<{ stage: string; value: number }>) {
+    if (row.stage in byStage) {
+      byStage[row.stage as NewBelieverStageValue] = Number(row.value);
+    }
+  }
 
   return {
     data: rows,
@@ -335,6 +431,7 @@ export async function listEnrollments(
     page: query.page,
     limit: query.limit,
     totalPages: Math.ceil(totalCount / query.limit),
+    summary: { byStage },
   };
 }
 
@@ -377,7 +474,7 @@ export async function getEnrollment(db: Database, auth: AuthContext, enrollmentI
   // if they are: the student on it, the teacher on it, the mentor on it,
   // the NB-dept leader for the branch, or hold the "New Believers Teacher" role.
   // Admin + pastor short-circuit.
-  if (!authHasCapability(auth, 'branch:read')) {
+  if (!authHasCapability(auth, 'branch:read', { kind: 'branch', id: enrollment.branchId })) {
     const isOwn =
       enrollment.memberId === auth.memberId ||
       enrollment.teacherId === auth.memberId ||
@@ -401,6 +498,7 @@ export async function getEnrollment(db: Database, auth: AuthContext, enrollmentI
       notes: newBelieverAttendance.notes,
       recordedAt: newBelieverAttendance.recordedAt,
       sessionDate: newBelieverSessions.sessionDate,
+      sessionStage: newBelieverSessions.sessionStage,
       topic: newBelieverSessions.topic,
     })
     .from(newBelieverAttendance)
@@ -416,8 +514,12 @@ export async function createEnrollment(
   auth: AuthContext,
   data: { memberId: string; branchId: string; teacherId?: string; mentorId?: string; notes?: string }
 ) {
-  enforceAdminOrPastor(auth);
-  enforceBranchScope(auth, data.branchId);
+  // `enforceAdminOrPastor` is now scoped to the target branch, which is
+  // strictly stronger than `enforceBranchScope` (that one also admits a
+  // member's own branch with no grant, which is right for a read and wrong
+  // for creating an enrolment). So the second call was removed rather than
+  // left as a weaker duplicate of the first.
+  enforceAdminOrPastor(auth, data.branchId);
   return createEnrollmentInternal(db, data);
 }
 
@@ -509,11 +611,16 @@ export async function createEnrollmentInternal(
     const student = studentRows[0];
     if (mentor?.email) {
       const studentName = student ? `${student.firstName} ${student.lastName}` : 'a new believer';
-      sendMentorAssignedEmail(
-        mentor.email,
-        `${mentor.firstName} ${mentor.lastName}`,
-        studentName,
-      ).catch((err: unknown) => logger.warn('sendMentorAssignedEmail failed', { error: err instanceof Error ? err.message : String(err) }));
+      // Await: CF Workers cancel un-awaited promises when fetch() returns.
+      try {
+        await sendMentorAssignedEmail(
+          mentor.email,
+          `${mentor.firstName} ${mentor.lastName}`,
+          studentName,
+        );
+      } catch (err) {
+        logger.warn('sendMentorAssignedEmail failed', { error: err instanceof Error ? err.message : String(err) });
+      }
     }
   }
 
@@ -570,6 +677,24 @@ export async function updateEnrollment(
       throw new ForbiddenError('This member is currently enrolled as a New Believers student and cannot be assigned as a teacher');
     }
   }
+  // Attendance-first gate on mark-session-complete: setting sessionCompletedAt
+  // for a session stage that wasn't already marked requires the student to
+  // have an attendance row for that stage. Blocks the feedback modal from
+  // saving before a teacher has actually taken the register in a session.
+  if (data.sessionCompletedAt) {
+    const existingCompleted = (existing.sessionCompletedAt ?? {}) as Record<string, string>;
+    const newlyCompletedStages = Object.keys(data.sessionCompletedAt).filter(
+      (stage) => SESSION_STAGES.has(stage) && !existingCompleted[stage],
+    );
+    for (const stage of newlyCompletedStages) {
+      if (!(await hasAttendedSessionStage(db, enrollmentId, stage))) {
+        throw new ForbiddenError(
+          `Cannot mark ${stage} complete until attendance has been recorded for that session.`,
+        );
+      }
+    }
+  }
+
   if (
     data.stage &&
     data.stage !== existing.stage &&
@@ -643,11 +768,15 @@ export async function updateEnrollment(
     const student = studentRows[0];
     if (mentor?.email) {
       const studentName = student ? `${student.firstName} ${student.lastName}` : 'a student';
-      sendMentorAssignedEmail(
-        mentor.email,
-        `${mentor.firstName} ${mentor.lastName}`,
-        studentName,
-      ).catch((err: unknown) => logger.warn('sendMentorAssignedEmail failed', { error: err instanceof Error ? err.message : String(err) }));
+      try {
+        await sendMentorAssignedEmail(
+          mentor.email,
+          `${mentor.firstName} ${mentor.lastName}`,
+          studentName,
+        );
+      } catch (err) {
+        logger.warn('sendMentorAssignedEmail failed', { error: err instanceof Error ? err.message : String(err) });
+      }
     }
   }
 
@@ -729,7 +858,7 @@ export async function bulkAdvance(
 export async function listSessions(
   db: Database,
   auth: AuthContext,
-  query: { branchId?: string; upcoming?: boolean }
+  query: { branchId?: string; upcoming?: boolean; page: number; limit: number }
 ) {
   const scopedBranchId = auth.systemRole === 'admin' ? query.branchId : auth.branchId;
   if (scopedBranchId) enforceBranchScope(auth, scopedBranchId);
@@ -737,8 +866,11 @@ export async function listSessions(
   const conditions: ReturnType<typeof eq>[] = [];
   if (scopedBranchId) conditions.push(eq(newBelieverSessions.branchId, scopedBranchId));
   if (query.upcoming) conditions.push(sql`${newBelieverSessions.sessionDate} >= NOW()`);
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const offset = (query.page - 1) * query.limit;
 
-  return db
+  const [rows, [total]] = await Promise.all([
+    db
     .select({
       id: newBelieverSessions.id,
       branchId: newBelieverSessions.branchId,
@@ -756,8 +888,42 @@ export async function listSessions(
     })
     .from(newBelieverSessions)
     .leftJoin(sql`members t`, sql`${newBelieverSessions.teacherId} = t.id`)
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(newBelieverSessions.sessionDate));
+    .where(where)
+    .orderBy(desc(newBelieverSessions.sessionDate))
+    .limit(query.limit)
+    .offset(offset),
+    db.select({ value: count() }).from(newBelieverSessions).where(where),
+  ]);
+
+  return paginatedResponse(rows, total!.value, query.page, query.limit);
+}
+
+/**
+ * One session by id.
+ *
+ * Added because `listSessions` is now paged and two screens were using the
+ * list as a lookup: `sessions/[id]` fetched every session and `.find()`-ed
+ * the one it wanted. That worked only while the list was unbounded, and it
+ * was never the right read anyway.
+ */
+export async function getSession(db: Database, auth: AuthContext, sessionId: string) {
+  const [session] = await db
+    .select()
+    .from(newBelieverSessions)
+    .where(eq(newBelieverSessions.id, sessionId))
+    .limit(1);
+
+  if (!session) throw new NotFoundError('Session not found');
+  enforceBranchScope(auth, session.branchId);
+  return session;
+}
+
+/**
+ * The day a session date falls on, which is what a duplicate is compared on:
+ * the same teaching twice in one day, whatever time each was entered at.
+ */
+export function sessionDay(sessionDate: string): string {
+  return sessionDate.slice(0, 10);
 }
 
 export async function createSession(
@@ -776,6 +942,29 @@ export async function createSession(
 ) {
   await enforceTeacherOrAbove(db, auth, data.branchId);
   enforceBranchScope(auth, data.branchId);
+
+  // One session per stage per day, per branch. The only check on this used to
+  // live in the mobile create screen, which read the whole session list to
+  // perform it; once that list is paged, a back-dated session past the first
+  // page slips through unnoticed. Compared on the DAY rather than the
+  // timestamp, because that is what the screen's own check compared and what
+  // a duplicate actually means here: the same teaching twice in one day.
+  const [duplicate] = await db
+    .select({ id: newBelieverSessions.id })
+    .from(newBelieverSessions)
+    .where(
+      and(
+        eq(newBelieverSessions.branchId, data.branchId),
+        eq(newBelieverSessions.sessionStage, data.sessionStage),
+        sql`DATE(${newBelieverSessions.sessionDate}) = ${sessionDay(data.sessionDate)}`,
+      ),
+    )
+    .limit(1);
+
+  if (duplicate) {
+    throw new ConflictError('A session for this stage already exists on that date');
+  }
+
   const topic = SESSION_TOPICS[data.sessionStage] ?? data.topic ?? data.sessionStage;
 
   const [session] = await db
@@ -819,8 +1008,8 @@ export async function updateSession(
 
   enforceBranchScope(auth, session.branchId);
 
-  // Only the session’s teacher, or admin/pastor, can update
-  if (!authHasCapability(auth, 'branch:read')) {
+  // Only the session's teacher, or an admin/pastor OF THIS BRANCH, can update
+  if (!authHasCapability(auth, 'branch:read', { kind: 'branch', id: session.branchId })) {
     if (!session.teacherId || session.teacherId !== auth.memberId) {
       throw new ForbiddenError('Only the session teacher, a pastor, or admin can update this session');
     }
@@ -987,14 +1176,11 @@ export async function getHealthSummary(
   auth: AuthContext,
   query: { branchId?: string },
 ): Promise<HealthSummary> {
-  const scopedBranchId =
-    authHasCapability(auth, 'branch:read')
-      ? query.branchId
-      : auth.branchId;
-
-  if (scopedBranchId && !authHasCapability(auth, 'branch:read')) {
-    enforceBranchScope(auth, scopedBranchId);
-  }
+  // A named branch is checked; an absent one means the caller's own. Both
+  // arms used to turn on a scope-less `branch:read`, which meant a grant over
+  // one branch honoured `?branchId=` for any branch in the church.
+  const scopedBranchId = query.branchId ?? auth.branchId;
+  enforceBranchScope(auth, scopedBranchId);
 
   const trendConditions = scopedBranchId
     ? [eq(newBelieverSessions.branchId, scopedBranchId)]
@@ -1157,7 +1343,7 @@ async function enforceMentorFollowupWrite(
   enrollment: { id: string; branchId: string; mentorId: string | null },
 ) {
   enforceBranchScope(auth, enrollment.branchId);
-  if (authHasCapability(auth, 'branch:read')) return;
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: enrollment.branchId })) return;
   if (enrollment.mentorId === auth.memberId) return;
   const [isNbLeader, hasTeacherRole] = await Promise.all([
     isNewBelieversDeptLeader(db, auth.memberId, enrollment.branchId),
@@ -1235,10 +1421,26 @@ export async function createMentorFollowup(
   return created;
 }
 
-export async function deleteMentorFollowup(
+/**
+ * Correct a mentor follow-up.
+ *
+ * This replaces `deleteMentorFollowup`, which soft-deleted the row. No
+ * follow-up in this system is deletable, in any table, by anybody: decided
+ * 12/12/2026, after the same change removed the fellowship and department
+ * hard deletes. A mentoring note is a pastoral record on a new believer and
+ * the reason to remove one is almost always that it was typed wrongly, which
+ * is what this is for.
+ *
+ * Same permission as deleting used to carry: the author, a branch reader, the
+ * New Believers department leader. Not `enforceMentorFollowupWrite`, which
+ * also admits the assigned mentor and any NB teacher — those two may ADD a
+ * note on this mentee without being entitled to rewrite somebody else's.
+ */
+export async function updateMentorFollowup(
   db: Database,
   auth: AuthContext,
   followupId: string,
+  data: { note?: string; contactedAt?: string },
 ) {
   const [row] = await db
     .select({
@@ -1264,19 +1466,28 @@ export async function deleteMentorFollowup(
 
   enforceBranchScope(auth, enrollment.branchId);
 
-  // Only the author, NB-dept leader, pastor, or admin can soft-delete.
-  if (!authHasCapability(auth, 'branch:read') && row.createdBy !== auth.memberId) {
+  if (
+    !authHasCapability(auth, 'branch:read', { kind: 'branch', id: enrollment.branchId }) &&
+    row.createdBy !== auth.memberId
+  ) {
     const isNbLeader = await isNewBelieversDeptLeader(db, auth.memberId, enrollment.branchId);
     if (!isNbLeader) {
-      throw new ForbiddenError('Only the author, NB leader, or pastor/admin can delete this follow-up');
+      throw new ForbiddenError(
+        'Only the author, NB leader, or pastor/admin can correct this follow-up',
+      );
     }
   }
 
-  await db
+  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  if (data.note !== undefined) patch.note = data.note;
+  if (data.contactedAt !== undefined) patch.contactedAt = new Date(data.contactedAt);
+
+  const [updated] = await db
     .update(mentorFollowups)
-    .set({ isActive: false, updatedAt: new Date() })
-    .where(eq(mentorFollowups.id, followupId));
-  return { id: followupId };
+    .set(patch)
+    .where(eq(mentorFollowups.id, followupId))
+    .returning();
+  return updated!;
 }
 
 /**

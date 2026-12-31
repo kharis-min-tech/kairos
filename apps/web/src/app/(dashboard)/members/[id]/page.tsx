@@ -6,18 +6,24 @@ import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { useMember, useMemberRoles, useRemoveRole, useDeactivateMember, useApproveMember, useReactivateMember, useAssignRole, useAllRoles, useSetMembershipClass } from '@/hooks/use-members';
+import { useMember, useMemberRoles, useRemoveRole, useDeactivateMember, useApproveMember, useReactivateMember, useResetMemberMfa, useAssignRole, useAllRoles, useSetMembershipClass, useMemberFollowupHistory } from '@/hooks/use-members';
 import { useCapabilities } from '@/hooks/use-capabilities';
+import { useMyChildren } from '@/hooks/use-me';
 import { useFellowships, useAddFellowshipMember } from '@/hooks/use-fellowships';
-import { useBranches } from '@/hooks/use-branches';
-import { Button, CustomSelect } from '@kairos/ui';
+import { useWritableBranches } from '@/hooks/use-branches';
+import { CHURCH_SCOPE_LABEL, formatDate, formatShortDate, roleScopeLabel } from '@kairos/core';
+import { Button, CustomSelect, Badge } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
 import { useAuthStore } from '@/lib/auth-store';
 import { MemberAvatar } from '@/components/member-avatar';
-import { Lock, BadgeCheck } from 'lucide-react';
+import { Lock, BadgeCheck, Phone, MessageCircle, Home, History } from 'lucide-react';
 import { SafeguardingSection } from './_components/safeguarding-section';
+import { GuardianLinks } from '@/components/guardian-links';
 import { useConfirm } from '@/components/confirm-dialog';
+import type { MemberFollowupHistoryItem } from '@kairos/types';
+import { LogFollowup } from './_components/log-followup';
+import { activeBranchIdOrNull } from '@kairos/types';
 
 export default function MemberDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +33,7 @@ export default function MemberDetailPage() {
   const removeRole = useRemoveRole();
   const deactivate = useDeactivateMember();
   const reactivate = useReactivateMember();
+  const resetMfa = useResetMemberMfa();
   const approve = useApproveMember();
   const assignRole = useAssignRole();
   const setMembershipClass = useSetMembershipClass();
@@ -43,16 +50,85 @@ export default function MemberDetailPage() {
   const [selectedRoleId, setSelectedRoleId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const { data: allRoles } = useAllRoles();
-  const { data: branchesData } = useBranches();
+  const { data: branchesData } = useWritableBranches();
+
+  // Role assignment is no longer platform-admin only: a Branch System Admin
+  // may assign in the branch they administer, which is what `branch:rbac`
+  // means. This page showed the controls to nobody else, so a branch admin had
+  // to ask head office to make someone an usher.
+  const canManageRoles =
+    isAdmin || caps.has('branch:rbac', { kind: 'branch', id: member?.homeBranchId ?? '' });
+
+  // The branches this caller may actually assign in. `useWritableBranches` is
+  // `branch:write`, which a Branch DATA Admin holds without holding
+  // `branch:rbac`, so offering that list unfiltered would put branches in the
+  // picker that the server refuses. Platform admins hold everything, so the
+  // filter is a no-op for them.
+  const assignableBranches = (branchesData ?? []).filter(
+    (b) => isAdmin || caps.has('branch:rbac', { kind: 'branch', id: b.id }),
+  );
+
+  // A church-scoped role (Safeguarding Head, Membership Admin, Gift Aid
+  // Admin) reaches every branch, so there is no branch to ask for. The picker
+  // used to be mandatory for every role, which meant granting Gift Aid Admin
+  // required naming a branch the grant then ignored: a required question with
+  // no right answer, and an answer that silently did nothing.
+  //
+  // Those three are also head-office only, so a branch administrator is not
+  // offered them at all rather than offered them and refused.
+  const assignableRoles = (allRoles ?? []).filter((r) => isAdmin || r.scopeKind !== 'church');
+  const selectedRole = assignableRoles.find((r) => r.id === selectedRoleId);
+  const selectedRoleIsChurchWide = selectedRole?.scopeKind === 'church';
+  // The member's ACTIVE branch, not the one they are registered at. Both are
+  // the same for most people, and for someone visiting another branch the
+  // active one is both where they actually are and the only one the caller
+  // can be sure of reaching: `listFellowships` accepts the branches the
+  // caller's token reaches, so asking for a visiting member's home branch
+  // 403'd this page, including for that member viewing their own profile.
+  const memberBranchId = activeBranchIdOrNull(member) ?? undefined;
   const { data: currentFellowshipsData, isLoading: currentFellowshipsLoading } = useFellowships(
-    member ? { branchId: member.homeBranchId, memberId: member.id, limit: 20 } : undefined
+    member ? { branchId: memberBranchId, memberId: member.id, limit: 20 } : undefined
   );
   const { data: fellowshipsData } = useFellowships(
-    member ? { branchId: member.homeBranchId, limit: 100 } : undefined
+    member ? { branchId: memberBranchId, limit: 100 } : undefined
   );
   const addToFellowship = useAddFellowshipMember();
   const currentFellowships = currentFellowshipsData?.data ?? [];
   const alreadyInFellowship = currentFellowships.length > 0;
+
+  // Follow-up history — API 403s unless self OR branch:write on the member's
+  // home branch. Compute once we've resolved the member so we can gate on
+  // homeBranchId; leave the query disabled otherwise to skip the error.
+  const canSeeFollowupHistory =
+    isSelf ||
+    (!!member?.homeBranchId &&
+      caps.has('branch:write', { kind: 'branch', id: member.homeBranchId }));
+  const { data: followupHistory, isLoading: followupHistoryLoading } =
+    useMemberFollowupHistory(id, canSeeFollowupHistory);
+
+  // Logging is the same gate as reading, minus self: `createBranchFollowup`
+  // requires branch:write on the SUBJECT's branch, so a member looking at
+  // their own page can read their history and has nothing to record against
+  // themselves. Offering the control there would only produce a 403.
+  //
+  // A fellowship or department lead holds neither gate and so sees no
+  // follow-up section on this page at all, which is pre-existing and is what
+  // the assignment model changes. Not widened here.
+  const canLogFollowup = !isSelf && canSeeFollowupHistory;
+
+  // Health records are a safeguarding surface now, not a branch-admin one: the
+  // API gates them on `safeguarding:read` scoped to the SUBJECT's home branch
+  // (see the split in members/service.ts). A branch admin still reads the
+  // directory record, so `member.redacted` is false for them and the section
+  // would have rendered, fetched and 403'd. Gate the render on the same thing
+  // the server checks, plus guardianship — a parent holds no grant at all and
+  // must still reach their own child's record.
+  const { data: myChildren } = useMyChildren();
+  const isGuardianOfMember = (myChildren ?? []).some((c) => c.id === id);
+  const canSeeSafeguarding =
+    isGuardianOfMember ||
+    (!!member?.homeBranchId &&
+      caps.has('safeguarding:read', { kind: 'branch', id: member.homeBranchId }));
 
   if (isLoading) {
     return <MemberDetailSkeleton />;
@@ -106,10 +182,19 @@ export default function MemberDetailPage() {
                 {member.isMinor && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#f8b537]/15 px-2.5 py-0.5 text-xs font-medium text-[#5D3FD3]">
                     <Lock className="h-3 w-3" strokeWidth={2} />
-                    Minor — protected
+                    Minor, protected
                   </span>
                 )}
-                <span className="text-sm capitalize text-muted-foreground">{member.systemRole}</span>
+                {/* systemRole is 'admin' or 'member' — the latter just means
+                    "not a platform admin", not a membership signal. Rendering
+                    the raw value read as a Membership indicator, so only
+                    surface the Admin case as a chip. The confirmed-Member
+                    status has its own dedicated card below. */}
+                {member.systemRole === 'admin' && (
+                  <span className="inline-flex items-center rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                    Admin
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -143,6 +228,47 @@ export default function MemberDetailPage() {
                   }}
                 >
                   Approve
+                </Button>
+              )}
+              {/*
+                The recovery path for a member who lost the phone holding
+                their authenticator AND never saved their backup codes. They
+                are locked out permanently otherwise.
+
+                Deliberately not hidden behind "does this member have MFA" -
+                that would need a second request per member to answer, and a
+                locked-out leader is on the phone asking for help, not waiting
+                for a page to decide whether the button applies. The server
+                says which of the two happened and the toast repeats it.
+              */}
+              {member.isActive !== false && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `Reset two-step sign-in for ${member.firstName} ${member.lastName}?`,
+                      description:
+                        'Only do this if you have confirmed who you are speaking to. Their password alone will get into the account until they set it up again, and they will be emailed to say you did this.',
+                      confirmLabel: 'Reset it',
+                      variant: 'destructive',
+                    });
+                    if (!ok) return;
+                    resetMfa.mutate(member.id, {
+                      onSuccess: (result) =>
+                        toast.success(
+                          result.hadFactor
+                            ? 'Two-step sign-in removed. They can sign in with their password now.'
+                            : 'This member did not have two-step sign-in set up.',
+                        ),
+                      onError: (err) =>
+                        toast.error(
+                          err instanceof Error ? err.message : 'Could not reset two-step sign-in.',
+                        ),
+                    });
+                  }}
+                >
+                  Reset two-step
                 </Button>
               )}
               {member.isActive !== false && (
@@ -201,8 +327,17 @@ export default function MemberDetailPage() {
             <InfoRow label="Email" value={member.email} redacted={hidden} />
             <InfoRow label="Phone" value={member.phone} redacted={hidden} />
             <InfoRow label="Gender" value={member.gender} />
-            <InfoRow label="Date of Birth" value={member.dateOfBirth} redacted={hidden} />
-            <InfoRow label="Membership Date" value={member.membershipDate} />
+            {/* Both arrive as bare `YYYY-MM-DD` and were rendered raw, so a
+                date of birth read "2012-03-04". `formatShortDate` parses a bare
+                date as LOCAL, not UTC, so a DOB cannot slip a day either way.
+                It returns the same em dash InfoRow already uses for an absent
+                value, so nothing changes for a member with no date on file. */}
+            <InfoRow
+              label="Date of Birth"
+              value={formatShortDate(member.dateOfBirth)}
+              redacted={hidden}
+            />
+            <InfoRow label="Membership Date" value={formatShortDate(member.membershipDate)} />
           </CardContent>
         </Card>
 
@@ -226,30 +361,34 @@ export default function MemberDetailPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <BadgeCheck
-              className={`h-5 w-5 ${member.membershipClassCompletedAt ? 'text-emerald-600' : 'text-muted-foreground'}`}
+              className={`h-5 w-5 ${member.membershipClassCompleted ? 'text-emerald-600' : 'text-muted-foreground'}`}
               strokeWidth={2}
             />
             Membership Class
           </CardTitle>
           <CardDescription>
             Membership in this church is conferred by completing the 4-week class. This is the
-            formal status &mdash; separate from joining a fellowship or department.
+            formal status, separate from joining a fellowship or department.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {member.membershipClassCompletedAt ? (
+          {/* The FLAG, not the date. A Member the onboarding backfill recorded
+              has the certification and no date, and branching on the date
+              would offer to certify them a second time. */}
+          {member.membershipClassCompleted ? (
             <div className="flex items-start justify-between gap-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900/40 dark:bg-emerald-950/30">
               <div>
                 <p className="text-sm font-medium text-emerald-900 dark:text-emerald-100">
                   Confirmed Member
                 </p>
                 <p className="mt-1 text-sm text-emerald-700 dark:text-emerald-300">
-                  Completed the class on{' '}
-                  {new Date(member.membershipClassCompletedAt).toLocaleDateString(undefined, {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  })}
+                  {member.membershipClassCompletedAt
+                    ? `Completed the class on ${formatDate(member.membershipClassCompletedAt, {
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric',
+                      })}`
+                    : 'Completed the class. The date was not recorded.'}
                 </p>
               </div>
               {canManage && (
@@ -266,7 +405,7 @@ export default function MemberDetailPage() {
                     });
                     if (!ok) return;
                     setMembershipClass.mutate(
-                      { id, completedAt: null },
+                      { id, completed: false, completedAt: null },
                       {
                         onSuccess: () => toast.success('Membership cleared.'),
                         onError: () =>
@@ -286,26 +425,37 @@ export default function MemberDetailPage() {
             </div>
           )}
 
-          {canManage && !member.membershipClassCompletedAt && (
+          {canManage && !member.membershipClassCompleted && (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">
                   Date completed
                 </label>
                 <DateSelect value={classDateDraft} onChange={setClassDateDraft} />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Leave blank if nobody remembers the date. They are still recorded as a
+                  confirmed Member.
+                </p>
               </div>
               <Button
-                disabled={!classDateDraft || setMembershipClass.isPending}
+                disabled={setMembershipClass.isPending}
                 onClick={async () => {
-                  if (!classDateDraft) return;
                   const ok = await confirm({
                     title: 'Mark membership class as completed?',
-                    description: `${member.firstName} ${member.lastName} will be recorded as a confirmed Member as of ${classDateDraft}.`,
+                    description: classDateDraft
+                      ? `${member.firstName} ${member.lastName} will be recorded as a confirmed Member as of ${classDateDraft}.`
+                      : `${member.firstName} ${member.lastName} will be recorded as a confirmed Member with no completion date.`,
                     confirmLabel: 'Confirm',
                   });
                   if (!ok) return;
                   setMembershipClass.mutate(
-                    { id, completedAt: new Date(`${classDateDraft}T00:00:00.000Z`).toISOString() },
+                    {
+                      id,
+                      completed: true,
+                      completedAt: classDateDraft
+                        ? new Date(`${classDateDraft}T00:00:00.000Z`).toISOString()
+                        : null,
+                    },
                     {
                       onSuccess: () => {
                         toast.success('Membership certified.');
@@ -324,12 +474,36 @@ export default function MemberDetailPage() {
         </CardContent>
       </Card>
 
-      {/* Safeguarding & Health — minors only */}
-      {member.isMinor && (
+      {/* Safeguarding & Health — minors only, and only for a viewer the API
+          will actually serve the record to. */}
+      {member.isMinor && canSeeSafeguarding && (
         <SafeguardingSection
           memberId={member.id}
           redacted={member.redacted}
-          canEdit={canManage}
+          canEdit={canSeeSafeguarding}
+        />
+      )}
+
+      {/*
+        Guardians — minors only, behind the same read gate, because
+        guardianship over an adult is not a modelled concept and the attach
+        endpoint refuses it outright: it would let a safeguarding holder give a
+        third party standing access to an adult member's health record.
+
+        Managing takes the WRITE half, which a guardian does not hold. So a
+        parent reaching their own child's page sees who else holds the record
+        and cannot change it, which is the same asymmetry the API enforces:
+        self-asserted guardianship over somebody else's record is the thing
+        this has to refuse.
+
+        Here rather than only on the safeguarding queue so a guardian can be
+        attached to any child, not just one who happens to be in a queue.
+      */}
+      {member.isMinor && canSeeSafeguarding && (
+        <GuardianLinks
+          memberId={member.id}
+          memberName={member.firstName}
+          canManage={caps.has('safeguarding:write', { kind: 'branch', id: member.homeBranchId })}
         />
       )}
 
@@ -349,10 +523,10 @@ export default function MemberDetailPage() {
                   <div>
                     <p className="font-medium">{role.roleName}</p>
                     <p className="text-sm text-muted-foreground">
-                      {role.branchName} &middot; Since {role.assignedDate}
+                      {roleScopeLabel(role)} &middot; Since {role.assignedDate}
                     </p>
                   </div>
-                  {isAdmin && (
+                  {canManageRoles && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -360,7 +534,10 @@ export default function MemberDetailPage() {
                       onClick={async () => {
                         const ok = await confirm({
                           title: `Remove "${role.roleName}"?`,
-                          description: `This will revoke the ${role.roleName} role from ${member.firstName} ${member.lastName} at ${role.branchName}.`,
+                          description:
+                            role.scopeKind === 'church'
+                              ? `This will revoke the ${role.roleName} role from ${member.firstName} ${member.lastName} across the whole church, not just one branch.`
+                              : `This will revoke the ${role.roleName} role from ${member.firstName} ${member.lastName} at ${role.branchName}.`,
                           confirmLabel: 'Remove role',
                           variant: 'destructive',
                         });
@@ -381,7 +558,7 @@ export default function MemberDetailPage() {
               ))}
             </div>
           )}
-          {isAdmin && (
+          {canManageRoles && (
             <div className="mt-4 border-t pt-4">
               <p className="mb-2 text-sm font-medium">Assign Role</p>
               {assignRole.error && (
@@ -394,19 +571,39 @@ export default function MemberDetailPage() {
                   value={selectedRoleId}
                   onValueChange={setSelectedRoleId}
                   placeholder="Select role…"
-                  options={(allRoles ?? []).map((r) => ({ value: r.id, label: r.roleName }))}
+                  options={assignableRoles.map((r) => ({ value: r.id, label: r.roleName }))}
                 />
-                <CustomSelect
-                  value={selectedBranchId}
-                  onValueChange={setSelectedBranchId}
-                  placeholder="Select branch…"
-                  options={(branchesData ?? []).map((b) => ({ value: b.id, label: b.branchName }))}
-                />
+                {selectedRoleIsChurchWide ? (
+                  <div className="flex min-w-[180px] items-center rounded-lg border border-dashed border-muted-foreground/40 px-3 py-2 text-sm text-muted-foreground">
+                    {CHURCH_SCOPE_LABEL}
+                  </div>
+                ) : (
+                  <CustomSelect
+                    value={selectedBranchId}
+                    onValueChange={setSelectedBranchId}
+                    placeholder="Select branch…"
+                    options={assignableBranches.map((b) => ({ value: b.id, label: b.branchName }))}
+                  />
+                )}
                 <button
-                  disabled={!selectedRoleId || !selectedBranchId || assignRole.isPending}
+                  disabled={
+                    !selectedRoleId ||
+                    (!selectedRoleIsChurchWide && !selectedBranchId) ||
+                    assignRole.isPending
+                  }
                   onClick={() => {
                     assignRole.mutate(
-                      { memberId: id, data: { roleId: selectedRoleId, branchId: selectedBranchId } },
+                      {
+                        memberId: id,
+                        data: selectedRoleIsChurchWide
+                          // No branchId at all, rather than the branch left
+                          // over in state. The server files a church row under
+                          // the member's home branch; sending whatever branch
+                          // was last picked would put the filing handle
+                          // somewhere arbitrary.
+                          ? { roleId: selectedRoleId }
+                          : { roleId: selectedRoleId, branchId: selectedBranchId },
+                      },
                       { onSuccess: () => { setSelectedRoleId(''); setSelectedBranchId(''); } }
                     );
                   }}
@@ -503,7 +700,153 @@ export default function MemberDetailPage() {
           </CardContent>
         </Card>
       )}
+
+      {canSeeFollowupHistory && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <History className="h-5 w-5 text-[#5D3FD3]" strokeWidth={1.75} />
+              Follow-up history
+            </CardTitle>
+            <CardDescription>
+              {isSelf
+                ? 'Every follow-up recorded on you, pastoral and group alike.'
+                : 'Pastoral, fellowship and department follow-ups, most recent first.'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {followupHistoryLoading ? (
+              <p className="text-sm text-muted-foreground">Loading follow-ups…</p>
+            ) : !followupHistory || followupHistory.length === 0 ? (
+              <p className="rounded-md bg-muted/40 p-4 text-center text-sm text-muted-foreground">
+                {isSelf
+                  ? 'No follow-ups recorded on you yet.'
+                  : 'No follow-ups recorded for this member yet.'}
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {followupHistory.map((row) => (
+                  <FollowupHistoryRow key={row.id} row={row} />
+                ))}
+              </ul>
+            )}
+            {canLogFollowup && (
+              <div className="mt-4 border-t pt-4">
+                <LogFollowup
+                  memberId={id}
+                  memberName={`${member.firstName} ${member.lastName}`}
+                  branchId={memberBranchId}
+                />
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
+  );
+}
+
+// Row in the unified follow-up timeline. Method icon + label, outcome badge,
+// scope/date/recorder line, notes preview (2-line clamp), and welfare/
+// safeguarding chips when flagged. Mirrors the mobile FollowupHistoryRow.
+function FollowupHistoryRow({ row }: { row: MemberFollowupHistoryItem }) {
+  const isVisit = row.type === 'visit';
+  const Icon = isVisit
+    ? Home
+    : row.methods?.includes('phone_call')
+      ? Phone
+      : MessageCircle;
+
+  const dateLabel = formatDate(row.contactedAt, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  const outcomeLabel = isVisit
+    ? row.visitOutcome === 'present'
+      ? 'Present'
+      : row.visitOutcome === 'not_present'
+        ? 'Not present'
+        : row.visitOutcome === 'rescheduled'
+          ? 'Rescheduled'
+          : null
+    : row.contactReached === true
+      ? row.interestLevel === 'interested'
+        ? 'Interested'
+        : row.interestLevel === 'not_interested'
+          ? 'Not interested'
+          : 'Reached'
+      : row.contactReached === false
+        ? 'No answer'
+        : null;
+
+  const outcomeTone =
+    outcomeLabel === 'Present' || outcomeLabel === 'Interested'
+      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+      : outcomeLabel === 'Not present' ||
+          outcomeLabel === 'No answer' ||
+          outcomeLabel === 'Not interested'
+        ? 'bg-[#f8b537]/20 text-[#9a6b04] dark:text-[#f8b537]'
+        : 'bg-[#5D3FD3]/15 text-[#5D3FD3]';
+
+  const methodLabel = isVisit
+    ? row.visitKind === 'virtual'
+      ? 'Virtual visit'
+      : 'Home visit'
+    : (row.methods ?? [row.contactMethod])
+        .map((m) =>
+          m === 'phone_call'
+            ? 'Call'
+            : m === 'text_message'
+              ? 'Text'
+              : m === 'whatsapp'
+                ? 'WhatsApp'
+                : m === 'email'
+                  ? 'Email'
+                  : m,
+        )
+        .join(' · ');
+
+  return (
+    <li className="flex gap-3 rounded-md border border-border/60 bg-muted/30 p-3">
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground">
+        <Icon className="h-4 w-4" strokeWidth={1.75} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate text-sm font-semibold">{methodLabel}</p>
+          {outcomeLabel && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${outcomeTone}`}
+            >
+              {outcomeLabel}
+            </span>
+          )}
+        </div>
+        <p className="truncate text-xs text-muted-foreground">
+          {dateLabel} · {row.scopeName ?? 'Branch'} · by {row.recordedByFirstName}{' '}
+          {row.recordedByLastName}
+        </p>
+        {row.notes && (
+          <p className="line-clamp-2 whitespace-pre-wrap text-sm text-foreground/90">
+            {row.notes}
+          </p>
+        )}
+        {(row.welfareConcern || row.safeguardingConcern) && (
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {row.welfareConcern && (
+              <Badge variant="secondary" className="bg-[#f8b537]/20 text-[#9a6b04] dark:text-[#f8b537]">
+                Welfare
+              </Badge>
+            )}
+            {row.safeguardingConcern && (
+              <Badge variant="destructive">Safeguarding</Badge>
+            )}
+          </div>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -538,7 +881,7 @@ function InfoRow({ label, value, redacted }: { label: string; value: string | nu
       {redacted ? (
         <span className="inline-flex items-center gap-1 text-muted-foreground">
           <Lock className="h-3.5 w-3.5 text-[#5D3FD3]" strokeWidth={1.5} />
-          {'Hidden \u2014 safeguarding protected'}
+          {'Hidden, safeguarding protected'}
         </span>
       ) : (
         <span>{value ?? '\u2014'}</span>

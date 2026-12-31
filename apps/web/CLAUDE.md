@@ -61,7 +61,9 @@ Query keys: the module name as a stable string, plus params/id. Mutation `onSucc
 - **Server Components by default.** Only add `'use client'` when the file uses hooks, state, event handlers, or browser APIs. Pages that consume our hooks are almost always client components.
 - **Forms**: React Hook Form + Zod resolver. Mirror the API schema in a frontend Zod schema so the two can drift independently when needed but stay in shape.
 - **Loading + error states** are required for every `useQuery`-driven view. Skeleton loaders > spinners. Error messages must surface the API error message when present.
-- **Route guards**: pages call `useCapabilities()` and gate render/redirect on `caps.has(cap, scope?)`. The dashboard layout still keeps a coarse `activeRole === 'admin'` check for the admin-only nav, but the fine-grained "can this user see this CTA / page" decisions live on capabilities. Admin-only routes (e.g. `/reports`, `/members/new`, `/admin/*`) check inside the page on mount as a second-level guard.
+- **Route guards**: pages call `useCapabilities()` and gate render/redirect on `caps.has(cap, scope?)`. The dashboard layout still keeps a coarse `activeRole === 'admin'` check for the admin-only nav, but the fine-grained "can this user see this CTA / page" decisions live on capabilities. Admin-only routes (e.g. `/members/new`, `/admin/*`) check inside the page on mount as a second-level guard.
+
+  **`/reports` is not one of them, despite what this line used to say.** It is deliberately open to every signed-in member and branches on persona: `canSeeBranch`/`canSeeFellowship`/`canSeeDepartment` choose the tabs, and a plain member gets `<BranchReportsPanel isLeadership={false}/>` — their own attendance and their own assigned souls, with no branch figures fetched (`useMemberGrowth` and `useAttendanceTrend` take `isLeadership` as their `enabled`). Do not "fix" the missing guard by gating the route; that removes a members' page. What makes it safe is that **the API scopes every figure on it**, which is where a guard belongs anyway, since the browser holds nothing the server has to trust.
 - **Mutations**: on success, route via `router.push(...)` or close a dialog — never set up a `setTimeout` to wait for the cache. TanStack Query's invalidation handles refresh.
 
 ## State, in order of preference
@@ -75,7 +77,8 @@ No Redux. No Jotai. No Context-as-state. If you reach for one of these, you're p
 
 ## Design system
 
-- Import primitives from `@kairos/ui`: `Button`, `Input`, `Card`, `Dialog`, `Badge`, `Select`, `Table`, `Textarea`, `Label`, `NumberStepper`, `CustomSelect`, `DateSelect`, `TimeSelect`.
+- Import primitives from `@kairos/ui`: `Button`, `Input`, `Card`, `Dialog`, `Badge`, `Select`, `Table`, `Textarea`, `Label`, `NumberStepper`, `CustomSelect`, `TimeSelect`.
+- **`DateSelect` is NOT in `@kairos/ui`**, despite what this line used to say. It lives at `apps/web/src/components/date-select.tsx` and is web-only. `DESIGN.md:67` has it right. `TimeSelect` genuinely is in the package, which is probably how the two got conflated.
 - **No `<input type="date">`** — `DateSelect` is the only date input. See `DESIGN.md §6`.
 - **No native `<select>`** — `CustomSelect` is the only dropdown.
 - **Modern Sanctuary palette** (see root `CLAUDE.md`): primary `#5D3FD3`, gold `#f8b537`, gradient `from-[#451ebb] to-[#5d3fd3]`. Use arbitrary Tailwind values — the design tokens haven't been swapped yet.

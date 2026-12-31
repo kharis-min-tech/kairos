@@ -1,4 +1,4 @@
-import { eq, and, or, count, sql, exists, gte } from 'drizzle-orm';
+import { eq, and, or, count, sql, exists, gte, desc } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
 import {
@@ -6,7 +6,7 @@ import {
   fellowshipMembers,
   fellowshipMeetings,
   fellowshipMeetingAttendance,
-  fellowshipFollowups,
+  memberFollowups,
   fellowshipJoinRequests,
   members,
   branches,
@@ -21,50 +21,86 @@ import {
   sendJoinRequestReceivedEmail,
   sendJoinRequestApprovedEmail,
   sendJoinRequestRejectedEmail,
+  logger,
+  paginatedResponse,
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
+import {
+  endBranchAssignmentsOnGroupJoin,
+  endFellowshipAssignmentsOnLeave,
+} from '../followups/handoff-service';
 import { syncFellowshipLeaderGrants } from '../lib/role-sync';
-import { authHasAnyCapability } from '../lib/grants';
+import { authHasAnyCapability, directoryBranch, holdsBranchGrant, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
   resolveFellowshipLeaders,
 } from '../notifications/recipients';
 import { NotificationEventType } from '@kairos/types';
+import type { ListMeetingsQuery } from './schemas';
 
 function joinRequestPortalUrl(fellowshipId: string): string {
   const base = process.env['FRONTEND_URL'] ?? 'http://localhost:3002';
   return `${base}/fellowships/${fellowshipId}`;
 }
 
-function enforceBranchScope(auth: AuthContext, branchId?: string) {
-  if (authHasCapability(auth, 'branch:read')) return;
-  if (branchId && branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only access fellowships in your branch');
-  }
+function enforceBranchScope(auth: AuthContext, branchId: string) {
+  if (branchId === auth.branchId) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
+  throw new ForbiddenError('You can only access fellowships in your branch');
 }
 
 /**
- * Gate writes that require fellowship leadership. System admins and pastors
- * always pass. A `leader` whose memberId matches the fellowship lead or
- * co-lead passes, UNLESS the request carries a fellowship scope tied to a
- * different fellowship — in that case Phase 4's per-request narrowing
- * (`enforceScopeAllows`) rejects so a scope-bound leader can't act on a
- * fellowship outside their picked scope (even if they technically lead it).
+ * Gate writes that require fellowship leadership.
+ *
+ * Three ways through, in order: a platform admin (`systemRole === 'admin'`,
+ * short-circuited inside the matcher); a caller holding `branch:read` over
+ * THIS fellowship's branch; or the fellowship's own lead / co-lead.
+ *
+ * There is no longer a "pastors always pass" tier — `systemRole` is
+ * `'admin' | 'member'` and pastoral authority arrives as a grant like any
+ * other. `enforceScopeAllows` on the lead path is dormant: nothing mints
+ * `auth.scope` since the role switcher was removed, so it is a no-op kept
+ * alive by tests that construct a scope by hand.
  */
 function enforceLeaderOrAbove(
   auth: AuthContext,
-  fellowship: { id: string; leaderId: string | null; coLeaderId: string | null },
+  fellowship: { id: string; branchId: string; leaderId: string | null; coLeaderId: string | null },
 ) {
-  if (authHasCapability(auth, 'branch:read')) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId })) return;
   if (
-    authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read') &&
     (fellowship.leaderId === auth.memberId || fellowship.coLeaderId === auth.memberId)
   ) {
     enforceScopeAllows(auth, 'fellowship', fellowship.id);
     return;
   }
   throw new ForbiddenError('Only fellowship leaders or above can perform this action');
+}
+
+/**
+ * Gate a branch-tier write on the branch it actually targets.
+ *
+ * Called AFTER the row is loaded, because the target branch is a fact about
+ * the row. That reorders one error: an id that does not exist now answers 404
+ * where it used to answer 403. The disclosure is bounded — the route's own
+ * `requireCapability('branch:write', ANY_SCOPE)` already turns away a caller who can
+ * write to no branch at all, so the only caller who reaches the 404 is one
+ * who administers some branch — and the alternative, a scope-less check
+ * before the load, is the bug this sweep exists to remove.
+ */
+function enforceBranchWrite(auth: AuthContext, branchId: string) {
+  if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: branchId })) {
+    throw new ForbiddenError('You can only manage fellowships in a branch you administer');
+  }
 }
 
 // ── Fellowship CRUD ────────────────────────────────────────
@@ -76,21 +112,32 @@ export async function listFellowships(
 ) {
   const conditions = [eq(fellowships.isActive, true)];
 
-  if (authHasCapability(auth, 'branch:read')) {
-    if (query.branchId) {
-      conditions.push(eq(fellowships.branchId, query.branchId));
-    }
-  } else if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
-    // Leaders see only fellowships they lead or co-lead, scoped to their branch.
-    conditions.push(eq(fellowships.branchId, auth.branchId));
+  // One branch at a time, and the caller chooses which. See
+  // `directoryBranch` for the table; the short version is that a Branch Data
+  // Admin for Chatham whose home is Bristol gets Bristol by default and
+  // Chatham when they ask for it, and never the two pooled together.
+  const target = directoryBranch(auth, 'branch:read', query.branchId);
+  if (target === null) {
+    throw new ForbiddenError('You can only browse fellowships in your own branch or one you administer');
+  }
+  if (target !== 'all') {
+    conditions.push(eq(fellowships.branchId, target));
+  }
+
+  // Leaders see only fellowships they lead or co-lead. Gated on holding no
+  // branch grant at all, because a grant-holder who also leads a fellowship
+  // holds the wider read of the two and narrowing them to their own group
+  // would be a downgrade.
+  if (
+    !holdsBranchGrant(auth, 'branch:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')
+  ) {
     conditions.push(
       or(
         eq(fellowships.leaderId, auth.memberId),
         eq(fellowships.coLeaderId, auth.memberId),
       )!,
     );
-  } else {
-    conditions.push(eq(fellowships.branchId, auth.branchId));
   }
 
   if (query.fellowshipType) {
@@ -167,6 +214,14 @@ export async function getFellowship(db: Database, auth: AuthContext, id: string)
       leaderId: fellowships.leaderId,
       coLeaderId: fellowships.coLeaderId,
       meetingSchedule: fellowships.meetingSchedule,
+      meetingDay: fellowships.meetingDay,
+      meetingTime: fellowships.meetingTime,
+      address: fellowships.address,
+      city: fellowships.city,
+      postalCode: fellowships.postalCode,
+      latitude: fellowships.latitude,
+      longitude: fellowships.longitude,
+      country: fellowships.country,
       isActive: fellowships.isActive,
       createdAt: fellowships.createdAt,
       updatedAt: fellowships.updatedAt,
@@ -178,6 +233,39 @@ export async function getFellowship(db: Database, auth: AuthContext, id: string)
   if (!fellowship) throw new NotFoundError('Fellowship not found');
   enforceBranchScope(auth, fellowship.branchId);
   return fellowship;
+}
+
+/**
+ * `getFellowship` plus the two facts the detail SCREEN needs: how many members
+ * there are, and whether this caller may see who they are.
+ *
+ * Separate from `getFellowship` on purpose. That function is the module's
+ * load-and-authorize helper — a dozen service functions call it before a write
+ * — so the two extra queries belong on the route boundary that needs them,
+ * not on every caller that only wanted the row and a branch check.
+ *
+ * The roster endpoint returns `[]` both when a fellowship is empty and when the
+ * caller may not see it. Shipping the verdict beside the count is what lets the
+ * client say "4 members, visible once you join" instead of reporting a
+ * permission decision as a fact about the fellowship.
+ */
+export async function getFellowshipDetail(db: Database, auth: AuthContext, id: string) {
+  const fellowship = await getFellowship(db, auth, id);
+
+  const [[tally], rosterAccess] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(fellowshipMembers)
+      .where(
+        and(
+          eq(fellowshipMembers.fellowshipId, fellowship.id),
+          eq(fellowshipMembers.isActive, true),
+        ),
+      ),
+    resolveFellowshipRosterAccess(db, auth, fellowship),
+  ]);
+
+  return { ...fellowship, memberCount: tally!.value, rosterAccess };
 }
 
 export async function createFellowship(
@@ -193,13 +281,25 @@ export async function createFellowship(
     meetingSchedule?: string;
     meetingDay?: string;
     meetingTime?: string;
-    latitude?: number;
-    longitude?: number;
+    address?: string;
+    city?: string;
+    postalCode?: string;
+    latitude?: number | null;
+    longitude?: number | null;
     country?: string;
   },
 ) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can create fellowships');
+  // Scoped, and deliberately BEFORE the branch-exists lookup: the target
+  // branch arrives in the request body, so it is known without reading
+  // anything, and a caller with no grant over it must not be able to use the
+  // error to learn whether that branch exists.
+  //
+  // `branch:write` rather than `branch:read`, because creating a fellowship is
+  // a write. The switch is unobservable through any grant that can exist
+  // today — every role carrying one carries the other — which is pinned by an
+  // invariant test in packages/types/src/rbac.test.ts rather than here.
+  if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: data.branchId })) {
+    throw new ForbiddenError('You can only create fellowships in a branch you administer');
   }
 
   // Validate branch exists
@@ -230,8 +330,11 @@ export async function createFellowship(
       meetingSchedule: data.meetingSchedule,
       meetingDay: data.meetingDay,
       meetingTime: data.meetingTime,
-      latitude: data.latitude,
-      longitude: data.longitude,
+      address: data.address ?? null,
+      city: data.city ?? null,
+      postalCode: data.postalCode ?? null,
+      latitude: data.latitude ?? null,
+      longitude: data.longitude ?? null,
       country: data.country,
     })
     .returning();
@@ -242,6 +345,8 @@ export async function createFellowship(
       fellowshipId: fellowship!.id,
       memberId: data.leaderId,
     });
+    // A new leader is in a group now, same as anybody else the queue handed on.
+    await endBranchAssignmentsOnGroupJoin(db, auth, data.leaderId);
   }
 
   // RBAC Phase 3c: mirror leader/co-leader FKs into member_roles. The
@@ -263,15 +368,31 @@ export async function updateFellowship(
   id: string,
   data: Record<string, unknown>,
 ) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can update fellowships');
-  }
-
   const existing = await getFellowship(db, auth, id);
+  enforceBranchWrite(auth, existing.branchId);
+
+  // A fellowship cannot change branch. It is not a cross-branch move that
+  // needs more authority, it is not a thing that happens: a fellowship is a
+  // group of people who meet in one place, so "the same fellowship, in a
+  // different branch" names nothing real. Close one and open another.
+  //
+  // `updateFellowshipSchema` is `createFellowshipSchema.partial()`, so the
+  // request still CARRIES an optional `branchId`, and both edit forms send
+  // the current one back as part of the whole object. So an identical value
+  // is a no-op and only a DIFFERENT one is refused. `branchId` is then
+  // stripped from the write, so the column cannot be touched even if a
+  // future caller slips past the check above.
+  if (typeof data.branchId === 'string' && data.branchId !== existing.branchId) {
+    throw new ValidationError(
+      'A fellowship cannot be moved to another branch. Close this one and create a new fellowship in the other branch.',
+    );
+  }
+  const writable: Record<string, unknown> = { ...data };
+  delete writable.branchId;
 
   const [updated] = await db
     .update(fellowships)
-    .set({ ...data, updatedAt: new Date() })
+    .set({ ...writable, updatedAt: new Date() })
     .where(eq(fellowships.id, existing.id))
     .returning();
 
@@ -293,11 +414,8 @@ export async function updateFellowship(
 }
 
 export async function deactivateFellowship(db: Database, auth: AuthContext, id: string) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can deactivate fellowships');
-  }
-
   const existing = await getFellowship(db, auth, id);
+  enforceBranchWrite(auth, existing.branchId);
 
   // Soft-deactivate all fellowship members first
   await db
@@ -325,28 +443,92 @@ export async function deactivateFellowship(db: Database, auth: AuthContext, id: 
 
 // ── Fellowship Members ─────────────────────────────────────
 
+/**
+ * How much of a fellowship's roster this caller may see. The department
+ * module's twin carries the full rationale; the short version is that the
+ * roster and the detail endpoint must reach the SAME verdict, because the
+ * detail response now tells the client whether a list is worth asking for.
+ *
+ *   full  → branch-tier read, or `fellowship:read` on this fellowship
+ *   peer  → an active member of the fellowship, and nothing more
+ *   none  → everyone else
+ */
+export type RosterAccess = 'full' | 'peer' | 'none';
+
+export async function resolveFellowshipRosterAccess(
+  db: Database,
+  auth: AuthContext,
+  fellowship: { id: string; branchId: string },
+): Promise<RosterAccess> {
+  // `branch:read` scoped to THIS fellowship's branch. Scope-less, a grant
+  // over one branch opened every roster in the church — names, phone
+  // numbers, membership status.
+  if (
+    authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId }) ||
+    authHasCapability(auth, 'fellowship:read', { kind: 'fellowship', id: fellowship.id })
+  ) {
+    return 'full';
+  }
+
+  const [activeMembership] = await db
+    .select({ id: fellowshipMembers.id })
+    .from(fellowshipMembers)
+    .where(
+      and(
+        eq(fellowshipMembers.fellowshipId, fellowship.id),
+        eq(fellowshipMembers.memberId, auth.memberId),
+        eq(fellowshipMembers.isActive, true),
+      ),
+    );
+  return activeMembership ? 'peer' : 'none';
+}
+
+/**
+ * The only fields a peer member receives: who is in the fellowship, and
+ * nothing about them. An allowlist for the same reason the department twin and
+ * `DIRECTORY_CORE_FIELDS` are — a column added later is withheld by default.
+ *
+ * The previous projection nulled `nbStage` alone and shipped the rest, so
+ * `notes` went out to every peer. On a fellowship membership that field is
+ * written only by a holder of `fellowship:write`, which makes it leadership
+ * commentary about a member.
+ */
+const ROSTER_CORE_FIELDS = [
+  'id',
+  'fellowshipId',
+  'memberId',
+  'memberFirstName',
+  'memberLastName',
+  'memberPhotoUrl',
+  'isActive',
+] as const;
+
+type RosterCoreKey = (typeof ROSTER_CORE_FIELDS)[number];
+
+function projectRosterRow<T extends { memberId: string } & Record<string, unknown>>(
+  row: T,
+  full: boolean,
+  selfMemberId: string,
+): Partial<T> & Pick<T, Extract<keyof T, RosterCoreKey>> {
+  // Your own row always comes back whole. You are a peer to everyone else on
+  // the roster and entitled to your own record — the "My department" and "My
+  // fellowship" screens read the caller's own row off this list to show their
+  // join date and probation status, and narrowing it would hide a member's
+  // own membership from them.
+  if (full || row.memberId === selfMemberId) return row;
+  const core = {} as Record<string, unknown>;
+  for (const field of ROSTER_CORE_FIELDS) {
+    if (field in row) core[field] = row[field];
+  }
+  return core as Partial<T> & Pick<T, Extract<keyof T, RosterCoreKey>>;
+}
+
 export async function listFellowshipMembers(db: Database, auth: AuthContext, fellowshipId: string) {
   const fellowship = await getFellowship(db, auth, fellowshipId);
 
-  // Non-admin/pastor/leader members can only see the roster if they are active members themselves.
-  // RBAC Phase 4b: branch-tier admins or this fellowship's leader pass.
-  const isPrivileged =
-    authHasCapability(auth, 'branch:read') ||
-    authHasCapability(auth, 'fellowship:read', { kind: 'fellowship', id: fellowship.id });
-
-  if (!isPrivileged) {
-    const [activeMembership] = await db
-      .select({ id: fellowshipMembers.id })
-      .from(fellowshipMembers)
-      .where(
-        and(
-          eq(fellowshipMembers.fellowshipId, fellowshipId),
-          eq(fellowshipMembers.memberId, auth.memberId),
-          eq(fellowshipMembers.isActive, true),
-        ),
-      );
-    if (!activeMembership) return [];
-  }
+  const access = await resolveFellowshipRosterAccess(db, auth, fellowship);
+  if (access === 'none') return [];
+  const isPrivileged = access === 'full';
 
   const rows = await db
     .select({
@@ -377,9 +559,8 @@ export async function listFellowshipMembers(db: Database, auth: AuthContext, fel
       and(eq(fellowshipMembers.fellowshipId, fellowship.id), eq(fellowshipMembers.isActive, true)),
     );
 
-  // Peer members (non-privileged) don't get to see each other's NB stage.
-  if (isPrivileged) return rows;
-  return rows.map((r) => ({ ...r, nbStage: null }));
+  // A peer sees who is in the fellowship and nothing else.
+  return rows.map((r) => projectRosterRow(r, isPrivileged, auth.memberId));
 }
 
 export async function addFellowshipMember(
@@ -447,6 +628,12 @@ export async function addFellowshipMember(
     })
     .returning();
 
+  // The branch follow-up queue is the people in NO group, so joining one takes
+  // them off it: the Follow-Up Team's job on them is done and their assignees
+  // are told. The history stays. Awaited rather than floated because CF
+  // Workers cancel un-awaited promises the moment the response returns.
+  await endBranchAssignmentsOnGroupJoin(db, auth, data.memberId);
+
   return record!;
 }
 
@@ -472,19 +659,72 @@ export async function removeFellowshipMember(
     .returning();
 
   if (!record) throw new NotFoundError('Fellowship member not found');
+
+  // An assignment that outlived membership would be a dangling grant: the
+  // follow-up service already refuses to log on a non-member, so it would
+  // confer the contact details and nothing else.
+  await endFellowshipAssignmentsOnLeave(db, auth, fellowshipId, memberId);
+
   return record;
 }
 
 // ── Fellowship Meetings ────────────────────────────────────
 
-export async function listMeetings(db: Database, auth: AuthContext, fellowshipId: string) {
+export async function listMeetings(
+  db: Database,
+  auth: AuthContext,
+  fellowshipId: string,
+  query: ListMeetingsQuery,
+) {
+  const fellowship = await getFellowship(db, auth, fellowshipId);
+  const conditions = [eq(fellowshipMeetings.fellowshipId, fellowship.id)];
+  if (query.from) conditions.push(sql`${fellowshipMeetings.meetingDate} >= ${query.from}`);
+  if (query.to) conditions.push(sql`${fellowshipMeetings.meetingDate} <= ${query.to}`);
+  const where = and(...conditions);
+  const offset = (query.page - 1) * query.limit;
+
+  const [rows, [total]] = await Promise.all([
+    db
+      .select()
+      .from(fellowshipMeetings)
+      .where(where)
+      .orderBy(sql`${fellowshipMeetings.meetingDate} DESC`)
+      .limit(query.limit)
+      .offset(offset),
+    db.select({ value: count() }).from(fellowshipMeetings).where(where),
+  ]);
+
+  return paginatedResponse(rows, total!.value, query.page, query.limit);
+}
+
+/**
+ * One meeting by id, within a fellowship the caller may read.
+ *
+ * `getFellowship` carries the access check, and the meeting is matched on
+ * both ids so a meeting belonging to a different fellowship cannot resolve
+ * through one the caller happens to have access to.
+ */
+export async function getMeeting(
+  db: Database,
+  auth: AuthContext,
+  fellowshipId: string,
+  meetingId: string,
+) {
   const fellowship = await getFellowship(db, auth, fellowshipId);
 
-  return db
+  const [meeting] = await db
     .select()
     .from(fellowshipMeetings)
-    .where(eq(fellowshipMeetings.fellowshipId, fellowship.id))
-    .orderBy(sql`${fellowshipMeetings.meetingDate} DESC`);
+    .where(
+      and(
+        eq(fellowshipMeetings.id, meetingId),
+        eq(fellowshipMeetings.fellowshipId, fellowship.id),
+      ),
+    )
+    .limit(1);
+
+  if (!meeting) throw new NotFoundError('Meeting not found');
+  return meeting;
 }
 
 export async function createMeeting(
@@ -621,7 +861,7 @@ export async function getFellowshipStats(
   const isLeadOrCo =
     fellowship.leaderId === auth.memberId || fellowship.coLeaderId === auth.memberId;
   if (
-    !authHasCapability(auth, 'branch:read') &&
+    !authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId }) &&
     !isLeadOrCo
   ) {
     throw new ForbiddenError('Only the fellowship lead/co-lead or branch admin can view this');
@@ -642,7 +882,11 @@ export async function getFellowshipStats(
 
   const meetingRows = await db
     .select({
-      week: sql<Date>`date_trunc('week', ${fellowshipMeetings.meetingDate})`.as('w'),
+      // Already a 'YYYY-MM-DD' string by the time it lands, so the consumer
+      // below needs no Date round-trip and no cast.
+      week: sql<string>`to_char(date_trunc('week', ${fellowshipMeetings.meetingDate}), 'YYYY-MM-DD')`.as(
+        'w',
+      ),
       c: count(),
     })
     .from(fellowshipMeetings)
@@ -660,7 +904,7 @@ export async function getFellowshipStats(
     const c = Number(r.c);
     meetingsLast90d += c;
     return {
-      week: (r.week as Date).toISOString().slice(0, 10),
+      week: r.week,
       count: c,
     };
   });
@@ -668,10 +912,10 @@ export async function getFellowshipStats(
   const followupRows = await db
     .select({
       total: count(),
-      closed: sql<number>`COUNT(*) FILTER (WHERE LOWER(${fellowshipFollowups.contactStatus}) IN ('completed', 'closed'))::int`,
+      closed: sql<number>`COUNT(*) FILTER (WHERE LOWER(${memberFollowups.contactStatus}) IN ('completed', 'closed'))::int`,
     })
-    .from(fellowshipFollowups)
-    .where(eq(fellowshipFollowups.fellowshipId, fellowshipId));
+    .from(memberFollowups)
+    .where(eq(memberFollowups.fellowshipId, fellowshipId));
   const totalFollowups = Number(followupRows[0]?.total ?? 0);
   const closedFollowups = Number(followupRows[0]?.closed ?? 0);
 
@@ -817,11 +1061,21 @@ export async function createJoinRequest(
     .from(members)
     .where(eq(members.id, auth.memberId));
   if (requester?.email) {
-    sendJoinRequestReceivedEmail(
-      requester.email,
-      requester.firstName,
-      fellowship.fellowshipName,
-    ).catch(() => { /* email failure is non-fatal */ });
+    // Await: CF Workers cancel un-awaited promises when the response
+    // returns, so a floating .catch(...) never runs and no email is sent.
+    try {
+      await sendJoinRequestReceivedEmail(
+        requester.email,
+        requester.firstName,
+        fellowship.fellowshipName,
+      );
+    } catch (err) {
+      logger.warn('sendJoinRequestReceivedEmail failed', {
+        memberId: auth.memberId,
+        fellowshipName: fellowship.fellowshipName,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   // Workflow notification to leadership chain
@@ -847,6 +1101,42 @@ export async function createJoinRequest(
   });
 
   return request!;
+}
+
+/**
+ * The caller's own fellowship applications, across every fellowship.
+ *
+ * `listJoinRequests` below is the leader's view and enforces leader-or-above,
+ * so a member had no way to read back a request they had just made. Mobile
+ * and web both worked around that with local component state, which meant
+ * reopening the app offered "request to join" again and the retry died on the
+ * duplicate-request conflict. This is the counterpart to
+ * `/api/departments/me/join-requests`.
+ *
+ * No scope check: the filter IS `memberId = auth.memberId`, so the caller can
+ * only ever see their own rows.
+ */
+export async function listMyJoinRequests(db: Database, auth: AuthContext) {
+  return db
+    .select({
+      id: fellowshipJoinRequests.id,
+      fellowshipId: fellowshipJoinRequests.fellowshipId,
+      memberId: fellowshipJoinRequests.memberId,
+      status: fellowshipJoinRequests.status,
+      notes: fellowshipJoinRequests.notes,
+      reviewedBy: fellowshipJoinRequests.reviewedBy,
+      reviewedAt: fellowshipJoinRequests.reviewedAt,
+      createdAt: fellowshipJoinRequests.createdAt,
+      updatedAt: fellowshipJoinRequests.updatedAt,
+      fellowshipName: fellowships.fellowshipName,
+      branchId: fellowships.branchId,
+      branchName: branches.branchName,
+    })
+    .from(fellowshipJoinRequests)
+    .innerJoin(fellowships, eq(fellowshipJoinRequests.fellowshipId, fellowships.id))
+    .innerJoin(branches, eq(fellowships.branchId, branches.id))
+    .where(eq(fellowshipJoinRequests.memberId, auth.memberId))
+    .orderBy(desc(fellowshipJoinRequests.createdAt));
 }
 
 export async function listJoinRequests(db: Database, auth: AuthContext, fellowshipId: string) {
@@ -934,6 +1224,7 @@ export async function reviewJoinRequest(
         .insert(fellowshipMembers)
         .values({ fellowshipId, memberId: request.memberId });
     }
+    await endBranchAssignmentsOnGroupJoin(db, auth, request.memberId);
   }
 
   // Fire outcome email — non-blocking, transactional
@@ -946,9 +1237,16 @@ export async function reviewJoinRequest(
       data.status === 'approved'
         ? sendJoinRequestApprovedEmail
         : sendJoinRequestRejectedEmail;
-    sendFn(reviewee.email, reviewee.firstName, fellowship.fellowshipName).catch(() => {
-      /* email failure is non-fatal */
-    });
+    try {
+      await sendFn(reviewee.email, reviewee.firstName, fellowship.fellowshipName);
+    } catch (err) {
+      logger.warn('Join request decision email failed', {
+        memberId: request.memberId,
+        fellowshipName: fellowship.fellowshipName,
+        decision: data.status,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   await dispatchNotification(db, {
@@ -972,6 +1270,10 @@ export async function reviewJoinRequest(
 
 export async function listFellowshipsForMap(db: Database, _auth: AuthContext) {
   try {
+    // Prefer the fellowship's own lat/lng; if unset, fall back to the parent
+     // branch's coords so a fellowship without its own address still lands on
+     // the map. COALESCE keeps the response shape stable — callers only look at
+     // `latitude`/`longitude`.
     const rows = await db.execute(sql`
       SELECT
         f.id,
@@ -983,14 +1285,16 @@ export async function listFellowshipsForMap(db: Database, _auth: AuthContext) {
         f.meeting_schedule AS "meetingSchedule",
         f.meeting_day AS "meetingDay",
         f.meeting_time AS "meetingTime",
-        f.latitude,
-        f.longitude,
+        COALESCE(f.latitude, b.latitude) AS "latitude",
+        COALESCE(f.longitude, b.longitude) AS "longitude",
         f.country
       FROM fellowships f
       LEFT JOIN branches b ON f.branch_id = b.id
       WHERE f.is_active = true
-        AND f.latitude IS NOT NULL
-        AND f.longitude IS NOT NULL
+        AND (
+          (f.latitude IS NOT NULL AND f.longitude IS NOT NULL)
+          OR (b.latitude IS NOT NULL AND b.longitude IS NOT NULL)
+        )
     `);
     // postgres-js `db.execute` returns the RowList (an array) directly.
     return rows;

@@ -1,11 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+  CHURCH_SCOPE,
+  CHURCH_SCOPE_ID,
   FunctionalRole,
   type Capability,
   type Grant,
   type SystemRole,
 } from '@kairos/types';
-import { hasCapability, resolveGrants } from './grants';
+import {
+  authHasCapability,
+  branchIdsVisibleFor,
+  directoryBranch,
+  branchIdsWithCapability,
+  hasCapability,
+  resolveGrants,
+  ANY_SCOPE,
+  authHasAnyCapability,
+} from './grants';
 
 // ── hasCapability ──────────────────────────────────────────
 
@@ -223,6 +234,69 @@ describe('hasCapability — SafeguardingLead', () => {
   });
 });
 
+// ── hasCapability — the church scope ───────────────────────
+//
+// `church` is the only scope that names no entity, and the only one with no
+// hierarchy. The church CONTAINS every branch, so a branch grant must never
+// satisfy a church-scoped check — that direction of reasoning is what the
+// membership module would silently get wrong if it ever inverted.
+
+describe('hasCapability — church scope', () => {
+  const membershipAdmin: Grant = {
+    role: FunctionalRole.MembershipAdmin,
+    scope: CHURCH_SCOPE,
+    branchId: 'B-1',
+  };
+  const branchAdmin: Grant = {
+    role: FunctionalRole.BranchAdmin,
+    scope: { kind: 'branch', id: 'B-1' },
+    branchId: 'B-1',
+  };
+
+  it('a church grant satisfies a church-scoped check', () => {
+    expect(
+      hasCapability([membershipAdmin], 'member', 'membership:admin', CHURCH_SCOPE),
+    ).toBe(true);
+  });
+
+  it('a branch admin does NOT satisfy a church-scoped check', () => {
+    expect(hasCapability([branchAdmin], 'member', 'membership:admin', CHURCH_SCOPE)).toBe(
+      false,
+    );
+  });
+
+  it('a branch grant cannot reach a church target even with branchId supplied', () => {
+    // Defensive: the hierarchy rule climbs from branch DOWN to fellowship and
+    // department. Passing a parent branch on a church scope must not open a
+    // path upward.
+    expect(
+      hasCapability([branchAdmin], 'member', 'membership:admin', {
+        ...CHURCH_SCOPE,
+        branchId: 'B-1',
+      }),
+    ).toBe(false);
+  });
+
+  it('a church grant does not leak into branch-scoped capabilities', () => {
+    expect(
+      hasCapability([membershipAdmin], 'member', 'branch:write', {
+        kind: 'branch',
+        id: 'B-1',
+      }),
+    ).toBe(false);
+  });
+
+  it('a church grant does not cover a different capability at church scope', () => {
+    expect(hasCapability([membershipAdmin], 'member', 'branch:rbac', CHURCH_SCOPE)).toBe(
+      false,
+    );
+  });
+
+  it('a platform admin still bypasses the church scope', () => {
+    expect(hasCapability([], 'admin', 'membership:admin', CHURCH_SCOPE)).toBe(true);
+  });
+});
+
 // ── resolveGrants ──────────────────────────────────────────
 
 function createChain(result: unknown = []) {
@@ -244,7 +318,11 @@ function setupSelectSequence(...results: unknown[]) {
   selectResults = results;
   selectIdx = 0;
   (mockDb.select as ReturnType<typeof vi.fn>).mockImplementation(() => {
-    const r = selectResults[selectIdx] ?? selectResults[selectResults.length - 1] ?? [];
+    // Each db.select() consumes the next result; anything past the end is
+    // empty rather than a repeat of the last. resolveGrants issues two
+    // queries — member_roles, then branch_leadership — and repeating would
+    // feed role rows to the leadership query and mint phantom pastors.
+    const r = selectResults[selectIdx] ?? [];
     selectIdx++;
     return createChain(r);
   });
@@ -351,6 +429,38 @@ describe('resolveGrants', () => {
     const grants = await resolveGrants(mockDb, memberId);
     expect(grants).toHaveLength(3);
   });
+
+  it('resolves a church-scoped Membership Admin row', async () => {
+    setupSelectSequence([
+      {
+        roleName: 'Membership Admin',
+        branchId: 'B-1',
+        scopeKind: 'church',
+        scopeId: CHURCH_SCOPE_ID,
+      },
+    ]);
+    const grants = await resolveGrants(mockDb, memberId);
+    // `branchId` is only a query handle on a church grant, never its reach.
+    expect(grants).toEqual([
+      { role: FunctionalRole.MembershipAdmin, scope: CHURCH_SCOPE, branchId: 'B-1' },
+    ]);
+  });
+
+  it('normalises a church row that carries a stray scope_id', async () => {
+    // Belt and braces: a church scope has no entity, so whatever sits in
+    // scope_id must resolve to the one church scope rather than a grant that
+    // matches nothing.
+    setupSelectSequence([
+      {
+        roleName: 'Membership Admin',
+        branchId: 'B-1',
+        scopeKind: 'church',
+        scopeId: 'B-1',
+      },
+    ]);
+    const grants = await resolveGrants(mockDb, memberId);
+    expect(grants[0]?.scope).toEqual(CHURCH_SCOPE);
+  });
 });
 
 // ── Post-Phase-4c access matrix ────────────────────────────
@@ -379,3 +489,340 @@ const _capabilityRef: Capability | undefined = undefined;
 const _systemRoleRef: SystemRole | undefined = undefined;
 void _capabilityRef;
 void _systemRoleRef;
+
+// ── The derived BranchPastor grant ────────────────────────
+//
+// Safeguarding sight follows identity, not authority. A Main Pastor and a
+// Minister carry the same BranchAdmin grant, so only `branch_leadership` can
+// tell them apart — resolveGrants reads it and synthesises the difference.
+
+describe('resolveGrants — Main Pastor', () => {
+  const memberId = 'M-1';
+
+  it('synthesises a BranchPastor grant for a current Main Pastor row', async () => {
+    setupSelectSequence([], [{ branchId: 'B-1' }]);
+    const grants = await resolveGrants(mockDb, memberId);
+    expect(grants).toEqual([
+      { role: 'BranchPastor', scope: { kind: 'branch', id: 'B-1' }, branchId: 'B-1' },
+    ]);
+  });
+
+  it('carries safeguarding sight that a plain BranchAdmin grant does not', async () => {
+    setupSelectSequence(
+      [{ roleName: 'Branch System Admin', branchId: 'B-1', scopeKind: 'branch', scopeId: 'B-1' }],
+      [{ branchId: 'B-1' }],
+    );
+    const pastor = await resolveGrants(mockDb, memberId);
+
+    // Same grants minus the leadership row — this is the Minister.
+    setupSelectSequence(
+      [{ roleName: 'Branch System Admin', branchId: 'B-1', scopeKind: 'branch', scopeId: 'B-1' }],
+      [],
+    );
+    const minister = await resolveGrants(mockDb, memberId);
+
+    const scope = { kind: 'branch', id: 'B-1' } as const;
+    expect(hasCapability(pastor, 'member', 'safeguarding:read', scope)).toBe(true);
+    expect(hasCapability(minister, 'member', 'safeguarding:read', scope)).toBe(false);
+    // Both keep welfare: that one does ride on the BranchAdmin grant.
+    expect(hasCapability(pastor, 'member', 'welfare:read', scope)).toBe(true);
+    expect(hasCapability(minister, 'member', 'welfare:read', scope)).toBe(true);
+  });
+
+  it('mints one grant per branch a member pastors', async () => {
+    setupSelectSequence([], [{ branchId: 'B-1' }, { branchId: 'B-2' }]);
+    const grants = await resolveGrants(mockDb, memberId);
+    expect(grants.map((g) => g.scope.id)).toEqual(['B-1', 'B-2']);
+  });
+});
+
+describe('resolveGrants — Safeguarding Head', () => {
+  it('maps the church-scoped role and reaches every branch', async () => {
+    setupSelectSequence(
+      [
+        {
+          roleName: 'Safeguarding Head',
+          branchId: 'B-1',
+          scopeKind: 'church',
+          scopeId: '00000000-0000-0000-0000-000000000000',
+        },
+      ],
+      [],
+    );
+    const grants = await resolveGrants(mockDb, 'M-2');
+    expect(grants).toHaveLength(1);
+    expect(grants[0]!.role).toBe('SafeguardingHead');
+    expect(grants[0]!.scope.kind).toBe('church');
+
+    // Reach, in a branch that is not their home branch.
+    expect(
+      hasCapability(grants, 'member', 'safeguarding:read', { kind: 'branch', id: 'B-7' }),
+    ).toBe(true);
+    // Reach is not power: still nothing outside safeguarding.
+    expect(hasCapability(grants, 'member', 'branch:write', { kind: 'branch', id: 'B-7' })).toBe(
+      false,
+    );
+  });
+});
+
+// ── branchIdsWithCapability ────────────────────────────────
+
+describe('branchIdsWithCapability — which branches, not whether any', () => {
+  const HOME = 'branch-london-central';
+  const GRANTED = 'branch-freetown';
+
+  /** A caller whose grant is over one branch while they live in another. */
+  const auth = (grants: Grant[]) =>
+    ({ systemRole: 'member' as SystemRole, memberId: 'M-1', branchId: HOME, grants }) as never;
+
+  const bdaOver = (branchId: string): Grant => ({
+    role: FunctionalRole.BranchDataAdmin,
+    scope: { kind: 'branch', id: branchId },
+    branchId,
+  });
+
+  /**
+   * The trap this helper exists to close, pinned so it cannot be forgotten.
+   *
+   * The unscoped question asks "do you hold this anywhere?", and code that
+   * then filters by `auth.branchId` reads as though it asked "do you hold
+   * this HERE?". All three of these assertions are true at once, and that is
+   * the whole bug: the caller passes the gate while the branch they passed it
+   * for is not the branch the query goes on to use.
+   *
+   * Since the scope argument became required, the first line can only be
+   * written as `ANY_SCOPE`. The behaviour is identical to the old two-argument
+   * call, which is the point: nothing was tightened here, the omission was
+   * made impossible to write by accident.
+   */
+  it('is true-for-any where the scope-less check is, but names the branch', () => {
+    const a = auth([bdaOver(GRANTED)]);
+    // The gate the old code used: true, on a branch they have no grant for.
+    expect(authHasCapability(a, 'branch:read', ANY_SCOPE)).toBe(true);
+    expect(authHasCapability(a, 'branch:read', { kind: 'branch', id: HOME })).toBe(false);
+    // What the query actually needed to know.
+    expect(branchIdsWithCapability(a, 'branch:read')).toEqual([GRANTED]);
+  });
+
+  it('does not include the caller home branch when no grant covers it', () => {
+    // Measured against the running API before the fix: a Branch Data Admin
+    // granted over Freetown, home branch London Central, read London
+    // Central's souls (3 of them) and could not read Freetown's.
+    const reach = branchIdsWithCapability(auth([bdaOver(GRANTED)]), 'branch:read');
+    expect(reach).not.toContain(HOME);
+  });
+
+  it('collects every granted branch, not just the first', () => {
+    const reach = branchIdsWithCapability(
+      auth([bdaOver('branch-a'), bdaOver('branch-b')]),
+      'branch:read',
+    );
+    expect(new Set(reach as string[])).toEqual(new Set(['branch-a', 'branch-b']));
+  });
+
+  it('answers "all" for a platform admin', () => {
+    expect(
+      branchIdsWithCapability(
+        { systemRole: 'admin', memberId: 'M-1', branchId: HOME, grants: [] } as never,
+        'branch:read',
+      ),
+    ).toBe('all');
+  });
+
+  it('answers "all" for a church-scope grant, since the church holds every branch', () => {
+    const churchGrant: Grant = {
+      role: FunctionalRole.MembershipAdmin,
+      scope: CHURCH_SCOPE,
+      branchId: HOME,
+    };
+    expect(branchIdsWithCapability(auth([churchGrant]), 'membership:admin')).toBe('all');
+  });
+
+  it('answers empty for a caller holding the capability nowhere', () => {
+    expect(branchIdsWithCapability(auth([]), 'branch:read')).toEqual([]);
+    // Empty is "narrow to your lowest tier", never "no restriction". A caller
+    // that treats `[]` as unfiltered inverts the whole check.
+    expect(branchIdsWithCapability(auth([]), 'branch:read')).not.toBe('all');
+  });
+
+  it('is per-capability, not per-role', () => {
+    // A grant that does not carry the capability contributes no branch, even
+    // though the caller plainly holds a role somewhere.
+    const fellowshipLeader: Grant = {
+      role: FunctionalRole.FellowshipLeader,
+      scope: { kind: 'fellowship', id: 'F-1' },
+      branchId: HOME,
+    };
+    expect(branchIdsWithCapability(auth([fellowshipLeader]), 'branch:rbac')).toEqual([]);
+  });
+});
+
+// ── ANY_SCOPE ───────────────────────────────────────────────
+//
+// The sentinel is not a behaviour change and these cases say so in both
+// directions: it admits exactly what the old two-argument call admitted, and
+// it refuses exactly what that refused. If a later edit quietly turns it into
+// a bypass — an early `return true` for the sentinel, say — the second and
+// third cases here go red while nothing else in the suite moves.
+
+describe('ANY_SCOPE — the unscoped question, written down', () => {
+  const HOME = 'branch-london-central';
+  const GRANTED = 'branch-freetown';
+  const FELLOWSHIP = 'fellowship-mercy';
+  const OTHER_FELLOWSHIP = 'fellowship-grace';
+
+  const auth = (grants: Grant[], systemRole: SystemRole = 'member') =>
+    ({ systemRole, memberId: 'M-1', branchId: HOME, grants }) as never;
+
+  const bdaOver = (branchId: string): Grant => ({
+    role: FunctionalRole.BranchDataAdmin,
+    scope: { kind: 'branch', id: branchId },
+    branchId,
+  });
+
+  const leaderOf = (fellowshipId: string): Grant => ({
+    role: FunctionalRole.FellowshipLeader,
+    scope: { kind: 'fellowship', id: fellowshipId },
+    branchId: HOME,
+  });
+
+  it('admits a holder of the capability over anywhere at all', () => {
+    expect(authHasCapability(auth([bdaOver(GRANTED)]), 'branch:read', ANY_SCOPE)).toBe(true);
+  });
+
+  it('still refuses a caller who holds the capability nowhere', () => {
+    // The load-bearing half. `ANY_SCOPE` is "any scope you hold", not "no
+    // check" — a gate carrying it is still a gate.
+    expect(authHasCapability(auth([]), 'branch:read', ANY_SCOPE)).toBe(false);
+    expect(authHasCapability(auth([leaderOf(FELLOWSHIP)]), 'branch:rbac', ANY_SCOPE)).toBe(false);
+  });
+
+  it('is not itself a scope a grant can match', () => {
+    // A grant whose scope id somehow equalled the sentinel string must not
+    // become a universal grant. The sentinel is deliberately not a uuid, so
+    // this is defence against a future hand-written fixture rather than
+    // against anything the database can store.
+    const forged: Grant = {
+      role: FunctionalRole.BranchAdmin,
+      scope: { kind: 'branch', id: ANY_SCOPE },
+      branchId: HOME,
+    };
+    expect(authHasCapability(auth([forged]), 'branch:read', { kind: 'branch', id: HOME })).toBe(
+      false,
+    );
+  });
+
+  it('a platform admin passes it, as they pass every scope', () => {
+    expect(authHasCapability(auth([], 'admin'), 'branch:read', ANY_SCOPE)).toBe(true);
+  });
+
+  describe('authHasAnyCapability', () => {
+    it('ORs over the capabilities at the scope it is given', () => {
+      const a = auth([leaderOf(FELLOWSHIP)]);
+      expect(
+        authHasAnyCapability(a, { kind: 'fellowship', id: FELLOWSHIP }, 'fellowship:read', 'department:read'),
+      ).toBe(true);
+    });
+
+    it('narrows to the named entity, which the unscoped form cannot', () => {
+      // This is the capability the signature change buys. Before it, the only
+      // question this function could ask was the first assertion, so a guard
+      // wanting the second had to call `authHasCapability` twice by hand.
+      const a = auth([leaderOf(FELLOWSHIP)]);
+      expect(authHasAnyCapability(a, ANY_SCOPE, 'fellowship:read', 'department:read')).toBe(true);
+      expect(
+        authHasAnyCapability(
+          a,
+          { kind: 'fellowship', id: OTHER_FELLOWSHIP },
+          'fellowship:read',
+          'department:read',
+        ),
+      ).toBe(false);
+    });
+
+    it('is false when the caller holds none of them, ANY_SCOPE included', () => {
+      expect(
+        authHasAnyCapability(auth([]), ANY_SCOPE, 'fellowship:read', 'department:read'),
+      ).toBe(false);
+    });
+  });
+});
+
+// ── branchIdsVisibleFor — where you are, and where you belong ──
+//
+// This has been wrong in both directions. First it pooled a grant-holder's
+// two branches into one unlabelled list. Then, correcting that, it bound the
+// single branch the token names, which quietly relocated anybody on a visit:
+// they stood in Chatham and lost Bristol, their own branch, entirely.
+//
+// Ruled 13/12/2026: a visit adds a branch, it never takes one away. The
+// student at Kent through term time has not stopped being a Bristol member,
+// and reading a directory is not authority. A grant-holder already worked
+// this way, because a grant names its branch and does not travel with the
+// holder, so only the ungranted member was being moved.
+
+describe('branchIdsVisibleFor — a visit adds a branch, it never takes one away', () => {
+  const HOME = 'branch-bristol';
+  const VISITING = 'branch-chatham';
+  const GRANTED = 'branch-freetown';
+
+  const bdaOver = (branchId: string): Grant => ({
+    role: FunctionalRole.BranchDataAdmin,
+    scope: { kind: 'branch', id: branchId },
+    branchId,
+  });
+
+  /** `at` is the branch the token names; `home` is the one they belong to. */
+  const member = (at: string, home: string, grants: Grant[] = []) =>
+    ({
+      systemRole: 'member' as SystemRole,
+      memberId: 'M-1',
+      branchId: at,
+      homeBranchId: home,
+      grants,
+    }) as never;
+
+  it('gives a visiting member both the branch they are at and their own', () => {
+    const visible = branchIdsVisibleFor(member(VISITING, HOME), 'branch:read');
+    expect(new Set(visible as string[])).toEqual(new Set([VISITING, HOME]));
+  });
+
+  it('gives a member who is not visiting exactly one branch, not it twice', () => {
+    // The two ids are the same value for the great majority of members, so
+    // the common case must not come back as a duplicate: `directoryBranch`
+    // and every `inArray` downstream read this list.
+    expect(branchIdsVisibleFor(member(HOME, HOME), 'branch:read')).toEqual([HOME]);
+  });
+
+  it('keeps a grant-holder their home branch while they are standing elsewhere', () => {
+    // Esther: Branch Data Admin over Freetown, lives in Bristol, visiting
+    // Chatham. All three, and no fourth.
+    const visible = branchIdsVisibleFor(
+      member(VISITING, HOME, [bdaOver(GRANTED)]),
+      'branch:read',
+    );
+    expect(new Set(visible as string[])).toEqual(new Set([GRANTED, VISITING, HOME]));
+  });
+
+  it('still says `all` for a platform admin', () => {
+    const admin = {
+      systemRole: 'admin' as SystemRole,
+      memberId: 'M-2',
+      branchId: VISITING,
+      homeBranchId: HOME,
+      grants: [],
+    } as never;
+    expect(branchIdsVisibleFor(admin, 'branch:read')).toBe('all');
+  });
+
+  it('is the set `directoryBranch` will accept, so a picker cannot over-offer', () => {
+    // The contract the mobile and web branch pickers rest on: they render
+    // GET /api/branches, which is this list, so every row they show is a row
+    // the directory read will accept. Asserted here rather than trusted.
+    const visiting = member(VISITING, HOME);
+    for (const branchId of branchIdsVisibleFor(visiting, 'branch:read') as string[]) {
+      expect(directoryBranch(visiting, 'branch:read', branchId)).toBe(branchId);
+    }
+    expect(directoryBranch(visiting, 'branch:read', GRANTED)).toBeNull();
+  });
+});

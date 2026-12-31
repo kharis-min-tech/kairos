@@ -47,7 +47,9 @@ let joinRequests: { id: string; memberId: string; status: string }[] = [];
 vi.mock('@/hooks/use-fellowships', () => ({
   useFellowship: () => ({ data: baseFellowship, isLoading: false, error: null }),
   useFellowshipMembers: () => ({ data: members }),
-  useFellowshipMeetings: () => ({ data: [] }),
+  useFellowshipMeetings: () => ({
+    data: { data: [], meta: { page: 1, limit: 100, total: 0, totalPages: 0 } },
+  }),
   useRemoveFellowshipMember: () => ({ mutate: vi.fn() }),
   useAddFellowshipMember: () => ({ mutate: vi.fn(), isPending: false }),
   useDeleteFellowship: () => ({ mutate: vi.fn(), isPending: false }),

@@ -14,6 +14,7 @@ import type {
   ListFellowshipFollowupsParams,
   CreateFellowshipFollowupRequest,
   UpdateFellowshipFollowupRequest,
+  PageParams,
 } from '@kairos/types';
 
 // ── Fellowship queries ─────────────────────────────────────
@@ -124,14 +125,26 @@ export function useRemoveFellowshipMember() {
 
 // ── Meetings ───────────────────────────────────────────────
 
-export function useFellowshipMeetings(fellowshipId: string) {
+export function useFellowshipMeetings(
+  fellowshipId: string,
+  params?: { from?: string; to?: string } & PageParams,
+) {
   return useQuery({
-    queryKey: ['fellowships', fellowshipId, 'meetings'],
+    queryKey: ['fellowships', fellowshipId, 'meetings', params],
     queryFn: async () => {
-      const res = await api.fellowships.meetings.list(fellowshipId);
+      const res = await api.fellowships.meetings.list(fellowshipId, params);
       return res.data!;
     },
     enabled: !!fellowshipId,
+  });
+}
+
+/** One meeting by id, for a screen that knows which one it wants. */
+export function useFellowshipMeeting(fellowshipId: string, meetingId: string) {
+  return useQuery({
+    queryKey: ['fellowships', fellowshipId, 'meetings', meetingId],
+    queryFn: async () => (await api.fellowships.meetings.get(fellowshipId, meetingId)).data!,
+    enabled: !!fellowshipId && !!meetingId,
   });
 }
 
@@ -242,17 +255,6 @@ export function useOverdueFellowshipFollowups(fellowshipId: string, days?: numbe
   });
 }
 
-export function useFellowshipMemberFollowups(fellowshipId: string, memberId: string) {
-  return useQuery({
-    queryKey: ['fellowships', fellowshipId, 'members', memberId, 'followups'],
-    queryFn: async () => {
-      const res = await api.fellowships.followups.listForMember(fellowshipId, memberId);
-      return res.data!;
-    },
-    enabled: !!fellowshipId && !!memberId,
-  });
-}
-
 export function useCreateFellowshipFollowup() {
   const qc = useQueryClient();
   return useMutation({
@@ -298,24 +300,6 @@ export function useUpdateFellowshipFollowup() {
   });
 }
 
-export function useDeleteFellowshipFollowup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      fellowshipId,
-      followupId,
-    }: {
-      fellowshipId: string;
-      followupId: string;
-    }) => {
-      const res = await api.fellowships.followups.delete(fellowshipId, followupId);
-      return res.data!;
-    },
-    onSuccess: (_data, vars) => {
-      qc.invalidateQueries({ queryKey: ['fellowships', vars.fellowshipId, 'followups'] });
-    },
-  });
-}
 
 export function useFellowshipsMap() {
   return useQuery({

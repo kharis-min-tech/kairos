@@ -9,17 +9,25 @@
 
 import { NotificationCategory, NotificationEventType } from '@kairos/types';
 import {
+  renderFollowupAssignmentEnded,
+  digestFollowupAssignmentEnded,
+} from './templates/followup-assignments';
+import {
   renderPasswordResetRequested,
   renderPasswordChanged,
   renderRoleGranted,
   renderRoleRevoked,
   renderSigninNewDevice,
+  renderOAuthProviderLinked,
+  renderMfaReset,
   renderProfileUpdatedByAdmin,
   digestPasswordResetRequested,
   digestPasswordChanged,
   digestRoleGranted,
   digestRoleRevoked,
   digestSigninNewDevice,
+  digestOAuthProviderLinked,
+  digestMfaReset,
   digestProfileUpdatedByAdmin,
 } from './templates/security';
 import {
@@ -29,12 +37,20 @@ import {
   renderSoulStatusChanged,
   renderNewBelieverStageMoved,
   renderNewBelieverRemoved,
+  renderMembershipInterestExpressed,
+  renderMembershipCohortAdmitted,
+  renderMembershipCohortGraduated,
+  renderMembershipInterestEnded,
   digestJoinRequestReceived,
   digestJoinRequestDecided,
   digestSoulAssigned,
   digestSoulStatusChanged,
   digestNewBelieverStageMoved,
   digestNewBelieverRemoved,
+  digestMembershipInterestExpressed,
+  digestMembershipCohortAdmitted,
+  digestMembershipCohortGraduated,
+  digestMembershipInterestEnded,
 } from './templates/workflow';
 import {
   renderVisitorPromoted,
@@ -56,6 +72,12 @@ import {
   digestRotaSwapRequested,
   digestUniformScheduleSet,
 } from './templates/rota';
+import {
+  renderWelfareConcernRaised,
+  renderSafeguardingConcernRaised,
+  digestWelfareConcernRaised,
+  digestSafeguardingConcernRaised,
+} from './templates/concerns';
 
 export interface RenderedEmail {
   subject: string;
@@ -94,10 +116,20 @@ export const TEMPLATE_REGISTRY: Record<string, TemplateEntry> = {
     render: renderSigninNewDevice,
     digestLine: digestSigninNewDevice,
   },
+  [NotificationEventType.SecurityOAuthProviderLinked]: {
+    category: NotificationCategory.Security,
+    render: renderOAuthProviderLinked,
+    digestLine: digestOAuthProviderLinked,
+  },
   [NotificationEventType.SecurityProfileUpdatedByAdmin]: {
     category: NotificationCategory.Security,
     render: renderProfileUpdatedByAdmin,
     digestLine: digestProfileUpdatedByAdmin,
+  },
+  [NotificationEventType.SecurityMfaReset]: {
+    category: NotificationCategory.Security,
+    render: renderMfaReset,
+    digestLine: digestMfaReset,
   },
   [NotificationEventType.WorkflowFellowshipJoinRequestReceived]: {
     category: NotificationCategory.Workflow,
@@ -139,6 +171,26 @@ export const TEMPLATE_REGISTRY: Record<string, TemplateEntry> = {
     render: renderNewBelieverRemoved,
     digestLine: digestNewBelieverRemoved,
   },
+  [NotificationEventType.WorkflowMembershipInterestExpressed]: {
+    category: NotificationCategory.Workflow,
+    render: renderMembershipInterestExpressed,
+    digestLine: digestMembershipInterestExpressed,
+  },
+  [NotificationEventType.WorkflowMembershipCohortAdmitted]: {
+    category: NotificationCategory.Workflow,
+    render: renderMembershipCohortAdmitted,
+    digestLine: digestMembershipCohortAdmitted,
+  },
+  [NotificationEventType.WorkflowMembershipCohortGraduated]: {
+    category: NotificationCategory.Workflow,
+    render: renderMembershipCohortGraduated,
+    digestLine: digestMembershipCohortGraduated,
+  },
+  [NotificationEventType.WorkflowMembershipInterestEnded]: {
+    category: NotificationCategory.Workflow,
+    render: renderMembershipInterestEnded,
+    digestLine: digestMembershipInterestEnded,
+  },
   [NotificationEventType.LifecycleVisitorPromoted]: {
     category: NotificationCategory.Lifecycle,
     render: renderVisitorPromoted,
@@ -173,5 +225,20 @@ export const TEMPLATE_REGISTRY: Record<string, TemplateEntry> = {
     category: NotificationCategory.Uniform,
     render: renderUniformScheduleSet,
     digestLine: digestUniformScheduleSet,
+  },
+  [NotificationEventType.WorkflowFollowupAssignmentEnded]: {
+    category: NotificationCategory.Workflow,
+    render: renderFollowupAssignmentEnded,
+    digestLine: digestFollowupAssignmentEnded,
+  },
+  [NotificationEventType.ConcernsWelfareRaised]: {
+    category: NotificationCategory.Concerns,
+    render: renderWelfareConcernRaised,
+    digestLine: digestWelfareConcernRaised,
+  },
+  [NotificationEventType.ConcernsSafeguardingRaised]: {
+    category: NotificationCategory.Concerns,
+    render: renderSafeguardingConcernRaised,
+    digestLine: digestSafeguardingConcernRaised,
   },
 };

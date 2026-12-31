@@ -11,6 +11,7 @@ const defaultProps = {
   onSortChange: vi.fn(),
   countsByStage: { enrolled: 2, 'session-1': 1 } as Record<string, number>,
   totalCount: 3,
+  visibleCount: 3,
 };
 
 describe('PipelineToolbar', () => {
@@ -59,7 +60,7 @@ describe('PipelineToolbar', () => {
     expect(onFilterStageChange).toHaveBeenCalledWith('');
   });
 
-  it('renders Select All / Deselect All only when canBulkSelect and rows exist', () => {
+  it('renders the select controls only when canBulkSelect and rows exist', () => {
     const onSelectAll = vi.fn();
     const onDeselectAll = vi.fn();
     const { rerender } = render(
@@ -71,7 +72,7 @@ describe('PipelineToolbar', () => {
         onDeselectAll={onDeselectAll}
       />,
     );
-    expect(screen.getByRole('button', { name: /Select All/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select these 3' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Deselect All/ })).not.toBeInTheDocument();
 
     rerender(
@@ -86,8 +87,45 @@ describe('PipelineToolbar', () => {
     expect(screen.getByRole('button', { name: /Deselect All/ })).toBeInTheDocument();
   });
 
-  it('does not render Select All when canBulkSelect is false', () => {
+  it('does not render the select control when canBulkSelect is false', () => {
     render(<PipelineToolbar {...defaultProps} canBulkSelect={false} />);
-    expect(screen.queryByRole('button', { name: /Select All/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Select these/ })).not.toBeInTheDocument();
+  });
+
+  /**
+   * The chips are stage filters, so their counts have to be the pipeline's,
+   * not the loaded page's. They used to be fed a count of the rows on screen
+   * after the search box had narrowed them, which meant a chip offered a
+   * number and the server then answered with a different one.
+   */
+  it('shows the pipeline figures on the chips, not what is on screen', () => {
+    render(
+      <PipelineToolbar
+        {...defaultProps}
+        countsByStage={{ 'session-1': 120, integrated: 212 }}
+        totalCount={412}
+        visibleCount={60}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /Session 1.*120/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /All.*412/ })).toBeInTheDocument();
+  });
+
+  /**
+   * And the select button is the other way round: it acts on what is loaded,
+   * so it must say that number and not the pipeline's.
+   */
+  it('names the on-screen count on the select button, not the pipeline total', () => {
+    render(
+      <PipelineToolbar
+        {...defaultProps}
+        canBulkSelect
+        onSelectAllVisible={vi.fn()}
+        totalCount={412}
+        visibleCount={60}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Select these 60' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Select these 412/ })).not.toBeInTheDocument();
   });
 });

@@ -20,7 +20,10 @@ import { hashPassword } from '@kairos/utils';
 
 const DEFAULT_REGION_NAME = 'United Kingdom';
 const DEFAULT_REGION_COUNTRY = 'United Kingdom';
-const DEFAULT_BRANCH_NAME = 'Kharis London Central';
+// Reading is the pilot branch, and 'Kharis London Central' no longer exists:
+// the rebuild replaced it with 'London'. A stale default here fails loudly
+// rather than quietly, but it fails at the wrong moment.
+const DEFAULT_BRANCH_NAME = 'Reading';
 
 function requiredEnv(key: string): string {
   const value = process.env[key];

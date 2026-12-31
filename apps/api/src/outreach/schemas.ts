@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFlag } from '../lib/query-flags';
 
 // ── Outreach Programs ──────────────────────────────────────
 
@@ -38,7 +39,7 @@ export const listProgramsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(20),
   search: z.string().optional(),
   branchId: z.string().uuid().optional(),
-  isCompleted: z.coerce.boolean().optional(),
+  isCompleted: booleanFlag.optional(),
   coordinatorId: z.string().uuid().optional(),
   startDate: z.string().date().optional(),
   endDate: z.string().date().optional(),
@@ -92,7 +93,7 @@ export const listSoulsQuerySchema = z.object({
   status: z.enum(['New', 'Following Up', 'Interested', 'Not Interested', 'Converted', 'Lost Contact']).optional(),
   assignedMemberId: z.string().uuid().optional(),
   outreachId: z.string().uuid().optional(),
-  overdueOnly: z.coerce.boolean().optional(),
+  overdueOnly: booleanFlag.optional(),
   // Persona-aware filters layered on top of role scope.
   branchId: z.string().uuid().optional(),
   fellowshipId: z.string().uuid().optional(),

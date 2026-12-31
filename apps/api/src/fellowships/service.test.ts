@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { AuthContext } from '@kairos/types';
+import { boundValues, grantedElsewhere, groupGrant, sqlChunks, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3c: stub the leader-grant sync so service tests don't need to
@@ -52,6 +54,13 @@ function setupSelectSequence(...results: unknown[]) {
   });
 }
 
+/** The nth select's chain, so a test can read the argument a method got. */
+function selectChain(i: number): Record<string, ReturnType<typeof vi.fn>> {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[i]?.value;
+  if (!chain) throw new Error(`no select at index ${i}`);
+  return chain as Record<string, ReturnType<typeof vi.fn>>;
+}
+
 function setupInsert(result: unknown) {
   (mockDb.insert as ReturnType<typeof vi.fn>).mockImplementation(() => createChain(result));
 }
@@ -67,9 +76,9 @@ const fellowshipId = '440e8400-0000-0000-0000-000000000004';
 const memberId = '330e8400-0000-0000-0000-000000000003';
 const meetingId = '550e8400-0000-0000-0000-000000000005';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', homeBranchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 
 const sampleFellowship = {
   id: fellowshipId,
@@ -115,14 +124,17 @@ import {
   addFellowshipMember,
   removeFellowshipMember,
   listMeetings,
+  getMeeting,
   createMeeting,
   updateMeeting,
   recordAttendance,
   getMeetingAttendance,
   getAttendanceSummary,
   getFellowshipStats,
+  resolveFellowshipRosterAccess,
   createJoinRequest,
   listJoinRequests,
+  listMyJoinRequests,
   reviewJoinRequest,
 } from './service';
 
@@ -144,7 +156,7 @@ describe('listFellowships', () => {
   });
 
   it('scopes leaders to fellowships they lead or co-lead', async () => {
-    const leaderAuth = { memberId: 'leader-1', email: 'leader@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+    const leaderAuth = { memberId: 'leader-1', email: 'leader@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
     const ledFellowship = { ...sampleFellowship, leaderId: 'leader-1' };
     setupSelectSequence([ledFellowship], [{ value: 1 }]);
     const result = await listFellowships(mockDb, leaderAuth, { page: 1, limit: 20 });
@@ -152,7 +164,7 @@ describe('listFellowships', () => {
   });
 
   it('returns empty list for a leader who does not lead any fellowship (e.g. department-only leader)', async () => {
-    const leaderAuth = { memberId: 'leader-1', email: 'leader@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+    const leaderAuth = { memberId: 'leader-1', email: 'leader@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
     setupSelectSequence([], [{ value: 0 }]);
     const result = await listFellowships(mockDb, leaderAuth, { page: 1, limit: 20 });
     expect(result.data).toEqual([]);
@@ -199,13 +211,23 @@ describe('createFellowship', () => {
       return createChain(insertCount === 1 ? [insertedFellowship] : [{ id: 'fm-1' }]);
     });
 
+    // The leader is in a group now, so the branch follow-up queue hands them
+    // on: `endBranchAssignmentsOnGroupJoin` ends any active branch assignment.
+    // No rows come back here, so nobody is notified.
+    setupUpdate([]);
+
     const result = await createFellowship(mockDb, adminAuth, createData);
     expect(result.id).toBe(fellowshipId);
     expect(mockDb.insert).toHaveBeenCalledTimes(2); // fellowship + leader auto-join
   });
 
   it('throws ForbiddenError for regular member', async () => {
-    await expect(createFellowship(mockDb, memberAuth, createData)).rejects.toThrow('Only admins and pastors');
+    await expect(createFellowship(mockDb, memberAuth, createData)).rejects.toThrow(
+      'You can only create fellowships in a branch you administer',
+    );
+    // Refused before the branch is looked up, so the error cannot be used to
+    // learn whether the named branch exists.
+    expect(mockDb.select).not.toHaveBeenCalled();
   });
 
   it('throws ValidationError if branch not found', async () => {
@@ -230,7 +252,11 @@ describe('updateFellowship', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
-    await expect(updateFellowship(mockDb, memberAuth, fellowshipId, {})).rejects.toThrow('Only admins and pastors');
+    setupSelect([sampleFellowship]);
+    await expect(updateFellowship(mockDb, memberAuth, fellowshipId, {})).rejects.toThrow(
+      'You can only manage fellowships in a branch you administer',
+    );
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 });
 
@@ -251,7 +277,11 @@ describe('deactivateFellowship', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
-    await expect(deactivateFellowship(mockDb, memberAuth, fellowshipId)).rejects.toThrow('Only admins and pastors');
+    setupSelect([sampleFellowship]);
+    await expect(deactivateFellowship(mockDb, memberAuth, fellowshipId)).rejects.toThrow(
+      'You can only manage fellowships in a branch you administer',
+    );
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 });
 
@@ -357,10 +387,99 @@ describe('removeFellowshipMember', () => {
 // ── listMeetings ──────────────────────────────────────────
 
 describe('listMeetings', () => {
+  const PAGE_1 = { page: 1, limit: 50 };
+
   it('returns meetings ordered by date', async () => {
-    setupSelectSequence([sampleFellowship], [sampleMeeting]);
-    const result = await listMeetings(mockDb, adminAuth, fellowshipId);
-    expect(result).toEqual([sampleMeeting]);
+    setupSelectSequence([sampleFellowship], [sampleMeeting], [{ value: 1 }]);
+    const result = await listMeetings(mockDb, adminAuth, fellowshipId, PAGE_1);
+    expect(result.data).toEqual([sampleMeeting]);
+  });
+
+  /**
+   * Meetings accrue per week and are never trimmed, so a fellowship running
+   * for three years returns 150 rows and a ten-year-old one returns 500.
+   */
+  it('asks for one page rather than every meeting ever held', async () => {
+    setupSelectSequence([sampleFellowship], [sampleMeeting], [{ value: 412 }]);
+    const result = await listMeetings(mockDb, adminAuth, fellowshipId, { page: 3, limit: 25 });
+    // select 0 is the fellowship load, select 1 is the page, select 2 the count.
+    expect(selectChain(1)['limit']!.mock.calls[0]![0]).toBe(25);
+    expect(selectChain(1)['offset']!.mock.calls[0]![0]).toBe(50);
+    expect(result.meta).toEqual({ page: 3, limit: 25, total: 412, totalPages: 17 });
+  });
+
+  /**
+   * The web register has a calendar filter over the meeting list. It filtered
+   * client-side, which was correct only while the list was the whole history:
+   * once it pages, picking a date outside the loaded page finds nothing and
+   * the register looks empty for a week that did happen.
+   */
+  it('filters by date range on the server, so the calendar can reach older meetings', async () => {
+    setupSelectSequence([sampleFellowship], [sampleMeeting], [{ value: 1 }]);
+    await listMeetings(mockDb, adminAuth, fellowshipId, {
+      ...PAGE_1,
+      from: '2026-01-01',
+      to: '2026-01-31',
+    });
+    const chunks = sqlChunks(selectChain(1)['where']!.mock.calls[0]![0]);
+    expect(chunks.join('')).toContain('>=');
+    expect(chunks.join('')).toContain('<=');
+  });
+
+  it('counts the filtered range, not the whole history', async () => {
+    setupSelectSequence([sampleFellowship], [sampleMeeting], [{ value: 4 }]);
+    const res = await listMeetings(mockDb, adminAuth, fellowshipId, {
+      ...PAGE_1,
+      from: '2026-01-01',
+    });
+    expect(selectChain(2)['where']!.mock.calls[0]![0]).toBe(
+      selectChain(1)['where']!.mock.calls[0]![0],
+    );
+    expect(res.meta.total).toBe(4);
+  });
+
+  it('reports a well-formed empty page for a fellowship that has never met', async () => {
+    setupSelectSequence([sampleFellowship], [], [{ value: 0 }]);
+    const result = await listMeetings(mockDb, adminAuth, fellowshipId, PAGE_1);
+    expect(result).toEqual({ data: [], meta: { page: 1, limit: 50, total: 0, totalPages: 0 } });
+  });
+});
+
+// ── getMeeting ────────────────────────────────────────────
+//
+// Added because `listMeetings` is now paged and the roll-call screen was
+// using the list as a lookup: it fetched every meeting of the fellowship and
+// `.find()`-ed the one in the route. Taking the roll call for a meeting
+// further back than one page would have silently shown "not found".
+
+describe('getMeeting', () => {
+  const meetingId = '880e8400-0000-0000-0000-0000000000b1';
+
+  it('reads one meeting by id rather than making the caller scan a list', async () => {
+    setupSelectSequence([sampleFellowship], [{ ...sampleMeeting, id: meetingId }]);
+    const result = await getMeeting(mockDb, adminAuth, fellowshipId, meetingId);
+    expect(result.id).toBe(meetingId);
+  });
+
+  it('throws NotFound for a meeting id the fellowship does not have', async () => {
+    setupSelectSequence([sampleFellowship], []);
+    await expect(getMeeting(mockDb, adminAuth, fellowshipId, meetingId)).rejects.toThrow(
+      /Meeting not found/,
+    );
+  });
+
+  /**
+   * The fellowship is loaded through `getFellowship`, which carries the
+   * access check, and the meeting is then matched on BOTH ids. A meeting id
+   * from another fellowship must not resolve just because the caller can
+   * read this one.
+   */
+  it('binds the fellowship as well as the meeting', async () => {
+    setupSelectSequence([sampleFellowship], [{ ...sampleMeeting, id: meetingId }]);
+    await getMeeting(mockDb, adminAuth, fellowshipId, meetingId);
+    const bound = boundValues(selectChain(1)['where']!.mock.calls[0]![0]);
+    expect(bound).toContain(meetingId);
+    expect(bound).toContain(fellowshipId);
   });
 });
 
@@ -486,6 +605,7 @@ const leaderAuth = {
   email: 'leader@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -524,6 +644,34 @@ describe('createJoinRequest', () => {
     await expect(
       createJoinRequest(mockDb, memberAuth, fellowshipId, {}),
     ).rejects.toThrow('You already have a pending join request for this fellowship');
+  });
+});
+
+// ── listMyJoinRequests ────────────────────────────────────
+
+describe('listMyJoinRequests', () => {
+  it('returns the caller\'s own requests without any leader check', async () => {
+    // The point of this function: `listJoinRequests` enforces
+    // leader-or-above, so an ordinary member could not read back a request
+    // they had just made. Here a plain member with no grants succeeds, and
+    // crucially there is no getFellowship call to gate on — one select only.
+    const rows = [
+      { ...sampleJoinRequest, fellowshipName: 'Hope K-Group', branchName: 'Main' },
+    ];
+    setupSelectSequence(rows);
+    const result = await listMyJoinRequests(mockDb, memberAuth);
+    expect(result).toEqual(rows);
+    expect((mockDb.select as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters on the caller, so it cannot leak another member\'s applications', async () => {
+    setupSelectSequence([]);
+    await listMyJoinRequests(mockDb, memberAuth);
+    const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[0]!.value;
+    // The where clause is built from auth.memberId, never from an argument —
+    // there is no parameter a caller could pass to widen it.
+    expect(chain.where).toHaveBeenCalledTimes(1);
+    expect(listMyJoinRequests.length).toBe(2);
   });
 });
 
@@ -578,8 +726,10 @@ describe('reviewJoinRequest', () => {
 
     const result = await reviewJoinRequest(mockDb, adminAuth, fellowshipId, requestId, { status: 'approved' });
     expect(result.status).toBe('approved');
-    // update called twice: once for request status, once to re-activate membership
-    expect(mockDb.update).toHaveBeenCalledTimes(2);
+    // update called three times: the request status, re-activating the
+    // membership, and the branch follow-up queue handing them on now that they
+    // are in a group.
+    expect(mockDb.update).toHaveBeenCalledTimes(3);
   });
 
   it('rejects a join request without modifying membership', async () => {
@@ -630,6 +780,7 @@ describe('scope-aware leader writes', () => {
       email: 'lead@test.com',
       systemRole: 'member' as const,
       branchId,
+      homeBranchId: branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [],
       grants: [
@@ -657,6 +808,7 @@ describe('scope-aware leader writes', () => {
       email: 'lead@test.com',
       systemRole: 'member' as const,
       branchId,
+      homeBranchId: branchId,
       branchSystemAdminBranchIds: [],
       branchDataAdminBranchIds: [],
       grants: [
@@ -700,6 +852,7 @@ describe('getFellowshipStats', () => {
     email: 'leader@test.com',
     systemRole: 'member' as const,
     branchId,
+    homeBranchId: branchId,
     branchSystemAdminBranchIds: [],
     branchDataAdminBranchIds: [], grants: [],
   };
@@ -758,5 +911,437 @@ describe('getFellowshipStats', () => {
     );
     const stats = await getFellowshipStats(mockDb, adminAuth, fellowshipId);
     expect(stats.members.total).toBe(5);
+  });
+});
+
+// ── Branch scoping: a grant is effective only where it was granted ─────────
+//
+// `getFellowship` is this module's load-and-authorize helper; eight service
+// functions call it before `enforceLeaderOrAbove`. The two guards change on
+// different targets: `enforceBranchScope` starts refusing a FOREIGN branch,
+// `enforceLeaderOrAbove` starts refusing the caller's OWN branch when the
+// grant they hold is over somewhere else.
+
+const HOME_BRANCH = '220e8400-0000-0000-0000-0000000000a1';
+const GRANTED_BRANCH = '220e8400-0000-0000-0000-0000000000a2';
+const FOREIGN_BRANCH = '220e8400-0000-0000-0000-0000000000a3';
+const NOT_THE_CALLER = '000-somebody-else';
+
+const grantElsewhereAuth = grantedElsewhere({
+  home: HOME_BRANCH,
+  granted: GRANTED_BRANCH,
+});
+
+function fellowshipIn(branch: string, overrides: Record<string, unknown> = {}) {
+  return {
+    ...sampleFellowship,
+    branchId: branch,
+    leaderId: NOT_THE_CALLER,
+    coLeaderId: null,
+    ...overrides,
+  };
+}
+
+describe('fellowships: a grant is effective only where it was granted', () => {
+  it('getFellowship refuses a fellowship in a branch the caller holds no grant over', async () => {
+    setupSelect([fellowshipIn(FOREIGN_BRANCH)]);
+    await expect(getFellowship(mockDb, grantElsewhereAuth, fellowshipId)).rejects.toThrow(
+      'You can only access fellowships in your branch',
+    );
+  });
+
+  it('getFellowship allows the branch the grant names', async () => {
+    setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+    await expect(getFellowship(mockDb, grantElsewhereAuth, fellowshipId)).resolves.toMatchObject({
+      branchId: GRANTED_BRANCH,
+    });
+  });
+
+  it("listJoinRequests refuses a fellowship in the caller's OWN branch when the grant is elsewhere", async () => {
+    setupSelect([fellowshipIn(HOME_BRANCH)]);
+    await expect(
+      listJoinRequests(mockDb, grantElsewhereAuth, fellowshipId),
+    ).rejects.toThrow('Only fellowship leaders or above');
+  });
+
+  it("listJoinRequests still allows the fellowship's own leader", async () => {
+    const leaderInHome = testAuth({
+      memberId: '000-leader-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('fellowship', fellowshipId, HOME_BRANCH)],
+    });
+    setupSelectSequence(
+      [fellowshipIn(HOME_BRANCH, { leaderId: leaderInHome.memberId })],
+      [],
+    );
+    await expect(
+      listJoinRequests(mockDb, leaderInHome, fellowshipId),
+    ).resolves.toBeDefined();
+  });
+});
+
+// ── Group C: cross-branch writes ───────────────────────────────────────────
+//
+// The three fellowship writes gated on a scope-less `branch:read`, so anyone
+// who could read ANY branch could create a fellowship in EVERY branch, and
+// edit or deactivate one anywhere they could read. The capability is now
+// `branch:write` and it is checked against the branch the write targets.
+//
+// The table records WHICH guard catches each case, because the two sit in
+// sequence and the answer is not the same: a FOREIGN target never reaches the
+// write check — PR 1's `enforceBranchScope` inside `getFellowship` stops it
+// first — while the caller's OWN branch sails past that guard and is stopped
+// by the write check. Both were allowed before.
+
+const groupCCreateData = {
+  fellowshipName: 'New Group',
+  branchId: HOME_BRANCH,
+  fellowshipType: 'K-Groups',
+  leaderId: memberId,
+};
+
+const CREATE_REFUSAL = 'You can only create fellowships in a branch you administer';
+const MANAGE_REFUSAL = 'You can only manage fellowships in a branch you administer';
+const READ_REFUSAL = 'You can only access fellowships in your branch';
+
+type WriteCase = [string, 'HOME' | 'FOREIGN', string, (auth: AuthContext) => Promise<unknown>];
+
+const GROUP_C_CASES: WriteCase[] = [
+  ['createFellowship', 'HOME', CREATE_REFUSAL, (a) =>
+    createFellowship(mockDb, a, { ...groupCCreateData, branchId: HOME_BRANCH })],
+  ['createFellowship', 'FOREIGN', CREATE_REFUSAL, (a) =>
+    createFellowship(mockDb, a, { ...groupCCreateData, branchId: FOREIGN_BRANCH })],
+  ['updateFellowship', 'HOME', MANAGE_REFUSAL, (a) =>
+    updateFellowship(mockDb, a, fellowshipId, { description: 'x' })],
+  ['updateFellowship', 'FOREIGN', READ_REFUSAL, (a) =>
+    updateFellowship(mockDb, a, fellowshipId, { description: 'x' })],
+  ['deactivateFellowship', 'HOME', MANAGE_REFUSAL, (a) => deactivateFellowship(mockDb, a, fellowshipId)],
+  ['deactivateFellowship', 'FOREIGN', READ_REFUSAL, (a) => deactivateFellowship(mockDb, a, fellowshipId)],
+];
+
+describe('fellowships: a branch-tier write is checked against the branch it targets', () => {
+  it.each(GROUP_C_CASES)(
+    '%s refuses a target in %s for a caller whose grant is over another branch',
+    async (_name, target, message, call) => {
+      const branch = target === 'HOME' ? HOME_BRANCH : FOREIGN_BRANCH;
+      setupSelect([fellowshipIn(branch)]);
+      setupUpdate([fellowshipIn(branch)]);
+      await expect(call(grantElsewhereAuth)).rejects.toThrow(message);
+      expect(mockDb.update).not.toHaveBeenCalled();
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows all three in the branch the grant names', async () => {
+    setupSelectSequence([{ id: GRANTED_BRANCH }], [{ id: memberId }]);
+    setupInsert([{ id: fellowshipId, branchId: GRANTED_BRANCH }]);
+    await expect(
+      createFellowship(mockDb, grantElsewhereAuth, { ...groupCCreateData, branchId: GRANTED_BRANCH }),
+    ).resolves.toBeDefined();
+
+    setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+    setupUpdate([fellowshipIn(GRANTED_BRANCH)]);
+    await expect(
+      updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, { description: 'x' }),
+    ).resolves.toBeDefined();
+
+    setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+    let updates = 0;
+    (mockDb.update as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      updates++;
+      return createChain(updates === 2 ? [fellowshipIn(GRANTED_BRANCH)] : undefined);
+    });
+    await expect(
+      deactivateFellowship(mockDb, grantElsewhereAuth, fellowshipId),
+    ).resolves.toBeDefined();
+  });
+
+  // A fellowship cannot change branch at all. Not "needs authority over both
+  // ends" — not possible. A fellowship is a group of people who meet in one
+  // place, so the same fellowship in a different branch names nothing real.
+  //
+  // The request still carries `branchId`, because the update schema is the
+  // create schema partialled and both edit forms send the whole object back.
+  // So these three cases are the whole contract: an identical value passes
+  // through, a different one is refused, and the column is never written.
+  describe('a fellowship cannot be moved between branches', () => {
+    it('refuses a different branchId, whoever is asking', async () => {
+      setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+      setupUpdate([fellowshipIn(FOREIGN_BRANCH)]);
+      await expect(
+        updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, { branchId: FOREIGN_BRANCH }),
+      ).rejects.toThrow('A fellowship cannot be moved to another branch');
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a platform admin too, because this is not a permissions question', async () => {
+      // The one case that proves the rule is structural rather than RBAC: a
+      // system admin can write anything anywhere and still cannot do this.
+      setupSelect([fellowshipIn(HOME_BRANCH)]);
+      setupUpdate([fellowshipIn(FOREIGN_BRANCH)]);
+      await expect(
+        updateFellowship(
+          mockDb,
+          testAuth({ systemRole: 'admin', branchId: HOME_BRANCH }),
+          fellowshipId,
+          { branchId: FOREIGN_BRANCH },
+        ),
+      ).rejects.toThrow('A fellowship cannot be moved to another branch');
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it('lets the current branchId through as a no-op, because both edit forms send it', async () => {
+      setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+      setupUpdate([fellowshipIn(GRANTED_BRANCH)]);
+      await expect(
+        updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, {
+          branchId: GRANTED_BRANCH,
+          fellowshipName: 'Renamed',
+        }),
+      ).resolves.toBeDefined();
+    });
+
+    it('never writes branchId, even when it matches', async () => {
+      // Belt and braces: the check above is the gate, this pins that the
+      // column is stripped from the write regardless, so a future caller that
+      // slips past the gate still cannot move anything.
+      setupSelect([fellowshipIn(GRANTED_BRANCH)]);
+      setupUpdate([fellowshipIn(GRANTED_BRANCH)]);
+      await updateFellowship(mockDb, grantElsewhereAuth, fellowshipId, {
+        branchId: GRANTED_BRANCH,
+        fellowshipName: 'Renamed',
+      });
+      const setArg = (mockDb.update as ReturnType<typeof vi.fn>).mock.results[0]?.value.set.mock
+        .calls[0][0] as Record<string, unknown>;
+      expect(setArg).not.toHaveProperty('branchId');
+      expect(setArg).toHaveProperty('fellowshipName', 'Renamed');
+    });
+  });
+});
+
+// ── Group B: read widening ─────────────────────────────────────────────────
+//
+// `listFellowships` asked "may I read any branch?" and then answered a
+// different question: it dropped the branch filter entirely, so one branch's
+// Data Admin saw every fellowship in the church, and honoured `?branchId=` for
+// a branch they held nothing over. The question a list has to ask is "WHICH
+// branches may I see", and the answer is a set.
+//
+// The set is `branchIdsVisibleFor`, not `branchIdsWithCapability`: this is a
+// directory members browse to find somewhere to join, so a grant has to ADD
+// branches without taking the caller's own away.
+
+/** The condition the Nth `db.select(...)` of a call was handed. */
+function whereArgOfSelect(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
+
+/**
+ * One branch at a time, and the caller chooses which.
+ *
+ * This block has been wrong twice, in opposite directions, which is why each
+ * case now names the person it is about.
+ *
+ * It first asserted that a grant held elsewhere ADDED that branch, so a read
+ * with no `branchId` bound the home branch and the granted one together. That
+ * pooled two branches into one unlabelled list.
+ *
+ * The fix over-corrected to "your own branch, whatever you ask for", which
+ * took Chatham away from the Branch Data Admin for Chatham and left her
+ * reading Bristol. `branchIdsVisibleFor`'s own doc comment warns against
+ * exactly that: a grant widens what you can reach, it never relocates you.
+ */
+describe('listFellowships: one branch at a time, chosen by the caller', () => {
+  it('gives a grant-holder their own branch when they name none', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    // Not both at once. Pooling them was the leak.
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+
+  it('gives a grant-holder the granted branch when they name it', async () => {
+    // Esther administers Chatham's data and lives in Bristol. This is the
+    // case the whole grant exists for, and the one the over-correction broke.
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, grantElsewhereAuth, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('binds the branch a visiting member is AT, not the one they belong to', async () => {
+    // The regression this block exists to stop coming back. `auth.branchId`
+    // is the SECONDARY branch while a member is visiting it, because that is
+    // what `getActiveBranchId` puts in the token. Both clients used to
+    // default this filter to the profile's `homeBranchId` instead, which
+    // asked for a branch the token had never reached and 403'd the directory
+    // for every visiting member. The clients now send the active branch, and
+    // `activeBranchIdOf` in `@kairos/types` is the one rule all three share.
+    //
+    // Both ids spelled out, because that is what makes this a visitor. A
+    // fixture that sets only `branchId` is a member who LIVES there, and the
+    // assertion below passes for them without exercising the visit at all.
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, visiting, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('builds a fixture who lives where they stand, unless the test says otherwise', () => {
+    // Guarding the fixture, not the product. Every bug in this block has
+    // been a green suite proving nothing because the caller it described was
+    // not the caller it claimed to be. If `homeBranchId` stopped tracking
+    // `branchId` here, `testAuth({ branchId: X })` would quietly carry a
+    // THIRD branch in its visible set, and a test asserting that a member at
+    // X cannot reach Y would pass for the wrong reason.
+    expect(testAuth({ branchId: GRANTED_BRANCH }).homeBranchId).toBe(GRANTED_BRANCH);
+    expect(
+      testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH }).homeBranchId,
+    ).toBe(HOME_BRANCH);
+  });
+
+  it('lets a visiting member read their own branch while they are away', async () => {
+    // Ruled 13/12/2026. A student whose home branch is Bristol and who is at
+    // Chatham through term time keeps Bristol's directory: a visit adds a
+    // branch rather than swapping one out. Before this, standing anywhere
+    // else cost an ungranted member their own branch entirely, while a
+    // grant-holder in the same spot kept theirs, because a grant names its
+    // branch and does not travel. That asymmetry was the bug.
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, visiting, {
+      page: 1,
+      limit: 20,
+      branchId: HOME_BRANCH,
+    });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+
+  it('still refuses a visiting member a third branch they hold nothing over', async () => {
+    // The widening is two branches, not "anywhere you ask from".
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listFellowships(mockDb, visiting, { page: 1, limit: 20, branchId: FOREIGN_BRANCH }),
+    ).rejects.toThrow(/own branch or one you administer/i);
+  });
+
+  it('refuses a branch the caller holds nothing over', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listFellowships(mockDb, grantElsewhereAuth, {
+        page: 1,
+        limit: 20,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).rejects.toThrow('You can only browse fellowships in your own branch or one you administer');
+  });
+
+  it('gives a member with no grants their own branch and nothing to widen it with', async () => {
+    const plainAuth = testAuth({ branchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listFellowships(mockDb, plainAuth, { page: 1, limit: 20, branchId: GRANTED_BRANCH }),
+    ).rejects.toThrow('You can only browse fellowships in your own branch or one you administer');
+  });
+
+  it('gives a branch grant-holder who also leads a fellowship the whole branch', async () => {
+    // Both reads apply, and the branch one is the wider. Narrowing her to
+    // "only the fellowship I lead" would be a downgrade dressed up as a
+    // security fix, which is what dropping the `holdsBranchGrant` guard does.
+    const bothAuth = grantedElsewhere({
+      home: HOME_BRANCH,
+      granted: GRANTED_BRANCH,
+      alsoHolding: [groupGrant('fellowship', fellowshipId, HOME_BRANCH)],
+    });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, bothAuth, { page: 1, limit: 20 });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    // Her own member id would be bound only by the lead/co-lead narrowing.
+    expect(bound).not.toContain(bothAuth.memberId);
+  });
+
+  it('still narrows a leader who holds no branch grant to what they lead', async () => {
+    const leaderAuth = testAuth({
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('fellowship', fellowshipId, HOME_BRANCH)],
+    });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, leaderAuth, { page: 1, limit: 20 });
+
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).toContain(leaderAuth.memberId);
+  });
+
+  it('still binds no branch at all for a platform admin', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, adminAuth, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).not.toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+
+  it('honours any branch for a platform admin, including one nobody granted', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listFellowships(mockDb, adminAuth, {
+      page: 1,
+      limit: 20,
+      branchId: FOREIGN_BRANCH,
+    });
+    expect(boundValues(whereArgOfSelect(0))).toContain(FOREIGN_BRANCH);
+  });
+});
+
+describe('fellowship reads scoped to the fellowship\'s own branch', () => {
+  it('resolveFellowshipRosterAccess gives a grant held elsewhere no roster', async () => {
+    // Names, phone numbers and membership status. Scope-less, a grant over one
+    // branch opened every roster in the church.
+    setupSelect([]);
+    await expect(
+      resolveFellowshipRosterAccess(mockDb, grantElsewhereAuth, {
+        id: fellowshipId,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).resolves.toBe('none');
+  });
+
+  it('resolveFellowshipRosterAccess gives the granted branch the full roster', async () => {
+    await expect(
+      resolveFellowshipRosterAccess(mockDb, grantElsewhereAuth, {
+        id: fellowshipId,
+        branchId: GRANTED_BRANCH,
+      }),
+    ).resolves.toBe('full');
+  });
+
+  it('getFellowshipStats refuses a fellowship in the caller\'s own branch', async () => {
+    setupSelect([fellowshipIn(HOME_BRANCH)]);
+    await expect(
+      getFellowshipStats(mockDb, grantElsewhereAuth, fellowshipId),
+    ).rejects.toThrow('Only the fellowship lead/co-lead or branch admin can view this');
   });
 });

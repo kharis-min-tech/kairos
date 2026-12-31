@@ -9,6 +9,16 @@ import type { EnrollmentCardData } from './types';
 interface StageColumnProps {
   stage: StageDef;
   enrollments: EnrollmentCardData[];
+  /**
+   * How many enrollments sit at this stage across the whole pipeline, from
+   * the server's tally. The column renders `enrollments.length` of it.
+   *
+   * These were the same number for as long as the board loaded everything.
+   * Once it pages they diverge, and the header has to show both or it states
+   * a branch-wide figure it has not counted: one page of a 400-row pipeline
+   * put "60" above a column holding 212 people.
+   */
+  stageTotal?: number;
   canDrag: boolean;
   canSelect: boolean;
   selectedIds: Set<string>;
@@ -20,6 +30,7 @@ interface StageColumnProps {
 export function StageColumn({
   stage,
   enrollments,
+  stageTotal,
   canDrag,
   canSelect,
   selectedIds,
@@ -29,6 +40,9 @@ export function StageColumn({
 }: StageColumnProps) {
   const { setNodeRef, isOver, active } = useDroppable({ id: stage.value });
   const count = enrollments.length;
+  // One number while the page holds the stage whole, two once it does not.
+  const countLabel =
+    stageTotal === undefined || stageTotal === count ? String(count) : `${count} of ${stageTotal}`;
   const activeStage = active?.data.current?.stage as string | undefined;
   const expectedNextStage = activeStage ? getNextStage(activeStage)?.value : undefined;
   const isValidDropTarget = isOver && expectedNextStage === stage.value;
@@ -47,7 +61,7 @@ export function StageColumn({
               {stage.label}
             </CardTitle>
             <span className="inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded text-xs font-semibold bg-foreground/10 text-foreground/60">
-              {count}
+              {countLabel}
             </span>
           </div>
           {stage.topic && (

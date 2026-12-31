@@ -1,6 +1,11 @@
 'use client';
 
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type {
   ServiceListParams,
@@ -13,6 +18,11 @@ import type {
   BranchAttendanceParams,
   AttendanceSummaryParams,
   CohortDiffRequest,
+  AttendanceHeatmapParams,
+  FrequencyBucketParams,
+  FirstTimeReturningParams,
+  PageParams,
+  ServiceAttendanceStatus,
 } from '@kairos/types';
 
 // ── Service queries ────────────────────────────────────────
@@ -53,11 +63,58 @@ export function useServiceRoster(
   });
 }
 
-export function useServiceAttendance(serviceId: string) {
+/** How much of the roll the check-in desk fetches at a time. */
+const ROSTER_PAGE_SIZE = 50;
+
+/**
+ * The roll, a page at a time, appended rather than replaced.
+ *
+ * `useServiceRoster` returns one page and the desk asked for 50 with no way
+ * to reach row 51, so a branch with more than 50 active members could not be
+ * fully checked in from the web at all.
+ *
+ * Appending matters here rather than being a preference: the panel holds
+ * unsaved marks keyed by member and saves them in one go, so an usher
+ * sweeping the roll must not have earlier rows swapped out from under them.
+ */
+export function useServiceRosterPages(
+  serviceId: string,
+  params?: { search?: string; limit?: number },
+) {
+  const limit = params?.limit ?? ROSTER_PAGE_SIZE;
+  const search = params?.search;
+  return useInfiniteQuery({
+    // `search` is in the key, so typing starts a fresh set of pages instead
+    // of appending matches to the unsearched roll.
+    queryKey: ['attendance', 'roster', serviceId, { search, limit }],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const res = await api.attendance.roster(serviceId, {
+        page: pageParam,
+        limit,
+        ...(search ? { search } : {}),
+      });
+      return res.data!;
+    },
+    getNextPageParam: (last) =>
+      last.meta.page < last.meta.totalPages ? last.meta.page + 1 : undefined,
+    enabled: !!serviceId,
+  });
+}
+
+/**
+ * One page of a service's register, with the status tally for the whole
+ * service on `summary`. The tally is deliberately not derived from the rows,
+ * which would describe the page rather than the service.
+ */
+export function useServiceAttendance(
+  serviceId: string,
+  params?: PageParams & { status?: ServiceAttendanceStatus },
+) {
   return useQuery({
-    queryKey: ['attendance', 'records', serviceId],
+    queryKey: ['attendance', 'records', serviceId, params],
     queryFn: async () => {
-      const res = await api.attendance.listAttendance(serviceId);
+      const res = await api.attendance.listAttendance(serviceId, params);
       return res.data!;
     },
     enabled: !!serviceId,
@@ -91,6 +148,40 @@ export function useAttendanceByBranch(params?: BranchAttendanceParams) {
     queryKey: ['attendance', 'by-branch', params],
     queryFn: async () => {
       const res = await api.attendance.byBranch(params);
+      return res.data!;
+    },
+  });
+}
+
+export function useAttendanceHeatmap(
+  params: AttendanceHeatmapParams | undefined,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: ['attendance', 'heatmap', params],
+    queryFn: async () => {
+      const res = await api.attendance.heatmap(params!);
+      return res.data!;
+    },
+    enabled: (options?.enabled ?? true) && !!params?.branchId,
+  });
+}
+
+export function useFrequencyBuckets(params?: FrequencyBucketParams) {
+  return useQuery({
+    queryKey: ['attendance', 'frequency-buckets', params],
+    queryFn: async () => {
+      const res = await api.attendance.frequencyBuckets(params);
+      return res.data!;
+    },
+  });
+}
+
+export function useFirstTimeReturning(params?: FirstTimeReturningParams) {
+  return useQuery({
+    queryKey: ['attendance', 'first-time-returning', params],
+    queryFn: async () => {
+      const res = await api.attendance.firstTimeReturning(params);
       return res.data!;
     },
   });
@@ -180,6 +271,54 @@ export function useCohortDiff() {
       const res = await api.attendance.cohortDiff(data);
       return res.data!;
     },
+  });
+}
+
+// ── Member self-check-in (honour system + rotating QR) ────
+
+export function useSelfCheckInCandidates() {
+  return useQuery({
+    queryKey: ['attendance', 'self-check-in', 'candidates'],
+    queryFn: async () => {
+      const res = await api.attendance.selfCheckInCandidates();
+      return res.data ?? [];
+    },
+    // Poll every 60s while mounted so a window that opens mid-view flips to
+    // "open" without needing a manual refresh — mirrors the mobile tab.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useSelfCheckInQr() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: { serviceId: string; token: string }) => {
+      const res = await api.attendance.selfCheckInQr(params);
+      return res.data!;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['attendance', 'self-check-in', 'candidates'] });
+      qc.invalidateQueries({ queryKey: ['attendance', 'me'] });
+    },
+  });
+}
+
+/**
+ * Admin-desk QR token — polls every 30s to keep the on-screen QR fresh. Only
+ * useful on the admin QR display page; do NOT surface elsewhere (endpoint is
+ * capability-gated so a plain member will 403 anyway).
+ */
+export function useQrToken(serviceId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['attendance', 'qr-token', serviceId],
+    queryFn: async () => {
+      const res = await api.attendance.getQrToken(serviceId!);
+      return res.data!;
+    },
+    enabled: !!serviceId,
+    refetchInterval: 30_000,
+    staleTime: 0,
   });
 }
 

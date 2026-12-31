@@ -1,6 +1,5 @@
 import { eq, and, sql } from 'drizzle-orm';
-import { authHasAnyCapability } from '../lib/grants';
-import { authHasCapability } from '../lib/grants';
+import { reachesSoulBranch } from './souls-service';
 import type { Database } from '@kairos/database';
 import { souls, members, outreachPrograms } from '@kairos/database';
 import type { AuthContext } from '@kairos/types';
@@ -27,7 +26,6 @@ export async function convertSoulToMember(
   soulId: string,
   auth: AuthContext,
 ) {
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
 
   // Fetch soul with outreach program and branch relations
   const [soul] = await db
@@ -53,13 +51,21 @@ export async function convertSoulToMember(
     throw new NotFoundError('Soul not found');
   }
 
-  // Access control
-  if (effectiveRole === 'member' && soul.assignedMemberId !== auth.memberId) {
-    throw new ForbiddenError('You can only convert souls assigned to you');
-  }
-
-  if ((authHasCapability(auth, 'branch:read') || authHasAnyCapability(auth, 'fellowship:read', 'department:read')) && soul.branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only convert souls from your branch');
+  // Converting belongs to whoever may act on the soul: it is assigned to
+  // them, or they administer its branch.
+  //
+  // Both halves were broken in opposite directions. `effectiveRole ===
+  // 'member'` is true for everyone who is not a platform admin, so a Branch
+  // Data Admin could not convert a soul in their own branch unless it was
+  // personally assigned to them; and the branch check then compared the
+  // soul's branch with `auth.branchId`, so a grant-holder was refused in the
+  // one branch they were granted over.
+  const mayConvert =
+    soul.assignedMemberId === auth.memberId || reachesSoulBranch(auth, soul.branchId);
+  if (!mayConvert) {
+    throw new ForbiddenError(
+      'You can only convert souls assigned to you or in a branch you administer',
+    );
   }
 
   // Check if already converted

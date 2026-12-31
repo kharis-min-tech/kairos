@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireCapability, getAuth } from '../middleware/auth';
+import { authMiddleware, requireCapability, getAuth, ANY_SCOPE } from '../middleware/auth';
 import { db } from '../db';
 import { successResponse } from '@kairos/utils';
 import {
@@ -14,6 +14,7 @@ import {
   bulkAdvanceSchema,
   healthQuerySchema,
   createMentorFollowupSchema,
+  updateMentorFollowupSchema,
   removeEnrollmentSchema,
 } from './schemas';
 import {
@@ -24,6 +25,7 @@ import {
   removeFromPipeline,
   bulkAdvance,
   listSessions,
+  getSession,
   createSession,
   updateSession,
   recordSessionAttendance,
@@ -31,7 +33,7 @@ import {
   getHealthSummary,
   listMentorFollowups,
   createMentorFollowup,
-  deleteMentorFollowup,
+  updateMentorFollowup,
   getNewBelieverHats,
 } from './service';
 
@@ -115,7 +117,7 @@ newBelieversRouter.get('/enrollments/:id', async (c) => {
 
 newBelieversRouter.post(
   '/enrollments',
-  requireCapability('branch:write'),
+  requireCapability('branch:write', ANY_SCOPE),
   zValidator('json', createEnrollmentSchema),
   async (c) => {
     const auth = getAuth(c);
@@ -182,6 +184,14 @@ newBelieversRouter.patch(
   }
 );
 
+// One session, for the session-detail screen, which used to find it by
+// scanning the whole session list.
+newBelieversRouter.get('/sessions/:id', async (c) => {
+  const auth = getAuth(c);
+  const session = await getSession(db, auth, c.req.param('id')!);
+  return c.json(successResponse(session));
+});
+
 // ── Attendance ─────────────────────────────────────────────
 
 newBelieversRouter.get('/sessions/:sessionId/attendance', async (c) => {
@@ -219,8 +229,15 @@ newBelieversRouter.post(
   },
 );
 
-newBelieversRouter.delete('/mentor-followups/:id', async (c) => {
-  const auth = getAuth(c);
-  const result = await deleteMentorFollowup(db, auth, c.req.param('id')!);
-  return c.json(successResponse(result));
-});
+// No DELETE. No follow-up in this system is deletable, in any table, by
+// anybody (12/12/2026) — the fellowship and department routes went in the same
+// change. This is the correction path that replaces it.
+newBelieversRouter.patch(
+  '/mentor-followups/:id',
+  zValidator('json', updateMentorFollowupSchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const row = await updateMentorFollowup(db, auth, c.req.param('id')!, c.req.valid('json'));
+    return c.json(successResponse(row));
+  },
+);

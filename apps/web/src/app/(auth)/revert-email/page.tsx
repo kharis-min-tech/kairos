@@ -40,7 +40,7 @@ function RevertEmailContent() {
         heading="Revert email change"
         subtitle="Undo the pending change and lock your account."
       />
-      <div className="mt-6 space-y-4 text-center text-sm">
+      <div className="auth-halo mt-6 space-y-4 rounded-2xl bg-card p-8 text-center text-sm shadow-[0_8px_40px_rgba(26,28,28,0.06)] dark:shadow-[0_8px_40px_rgba(0,0,0,0.3)]">
         {!token && (
           <p className="text-destructive">No undo token in the link.</p>
         )}
@@ -50,7 +50,7 @@ function RevertEmailContent() {
         {state === 'success' && (
           <>
             <p className="text-emerald-700 dark:text-emerald-400">
-              Email reverted. Your account has been locked for safety — set a new
+              Email reverted. Your account has been locked for safety. Set a new
               password to continue.
             </p>
             <p className="text-xs text-muted-foreground">

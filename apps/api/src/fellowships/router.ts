@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireCapability, getAuth } from '../middleware/auth';
+import { authMiddleware, requireCapability, getAuth, branchIdFromBody, ANY_SCOPE } from '../middleware/auth';
 
 const fellowshipScope = (c: import('hono').Context) => ({
   kind: 'fellowship' as const,
@@ -12,6 +12,7 @@ import {
   createFellowshipSchema,
   updateFellowshipSchema,
   createMeetingSchema,
+  listMeetingsQuerySchema,
   updateMeetingSchema,
   addMemberSchema,
   recordAttendanceSchema,
@@ -25,7 +26,7 @@ import {
 } from './schemas';
 import {
   listFellowships,
-  getFellowship,
+  getFellowshipDetail,
   createFellowship,
   updateFellowship,
   deactivateFellowship,
@@ -33,6 +34,7 @@ import {
   addFellowshipMember,
   removeFellowshipMember,
   listMeetings,
+  getMeeting,
   createMeeting,
   updateMeeting,
   recordAttendance,
@@ -41,12 +43,12 @@ import {
   getFellowshipStats,
   createJoinRequest,
   listJoinRequests,
+  listMyJoinRequests,
   reviewJoinRequest,
   listFellowshipsForMap,
 } from './service';
 import {
   createFellowshipFollowup,
-  deleteFellowshipFollowup,
   listFellowshipFollowups,
   listFellowshipFollowupsForMember,
   listOverdueFellowshipFollowups,
@@ -75,23 +77,28 @@ fellowshipsRouter.get('/map', async (c) => {
 
 fellowshipsRouter.get('/:id', async (c) => {
   const auth = getAuth(c);
-  const fellowship = await getFellowship(db, auth, c.req.param('id')!);
+  const fellowship = await getFellowshipDetail(db, auth, c.req.param('id')!);
   return c.json(successResponse(fellowship));
 });
 
-fellowshipsRouter.post('/', requireCapability('branch:write'), zValidator('json', createFellowshipSchema), async (c) => {
-  const auth = getAuth(c);
-  const fellowship = await createFellowship(db, auth, c.req.valid('json'));
-  return c.json(successResponse(fellowship), 201);
-});
+fellowshipsRouter.post(
+  '/',
+  zValidator('json', createFellowshipSchema),
+  requireCapability('branch:write', branchIdFromBody),
+  async (c) => {
+    const auth = getAuth(c);
+    const fellowship = await createFellowship(db, auth, c.req.valid('json'));
+    return c.json(successResponse(fellowship), 201);
+  },
+);
 
-fellowshipsRouter.patch('/:id', requireCapability('branch:write'), zValidator('json', updateFellowshipSchema), async (c) => {
+fellowshipsRouter.patch('/:id', requireCapability('branch:write', ANY_SCOPE), zValidator('json', updateFellowshipSchema), async (c) => {
   const auth = getAuth(c);
   const fellowship = await updateFellowship(db, auth, c.req.param('id')!, c.req.valid('json'));
   return c.json(successResponse(fellowship));
 });
 
-fellowshipsRouter.delete('/:id', requireCapability('branch:write'), async (c) => {
+fellowshipsRouter.delete('/:id', requireCapability('branch:write', ANY_SCOPE), async (c) => {
   const auth = getAuth(c);
   const fellowship = await deactivateFellowship(db, auth, c.req.param('id')!);
   return c.json(successResponse(fellowship, 'Fellowship deactivated'));
@@ -119,10 +126,18 @@ fellowshipsRouter.delete('/:id/members/:memberId', requireCapability('fellowship
 
 // ── Fellowship Meetings ────────────────────────────────────
 
-fellowshipsRouter.get('/:id/meetings', async (c) => {
+fellowshipsRouter.get('/:id/meetings', zValidator('query', listMeetingsQuerySchema), async (c) => {
   const auth = getAuth(c);
-  const meetings = await listMeetings(db, auth, c.req.param('id')!);
+  const meetings = await listMeetings(db, auth, c.req.param('id')!, c.req.valid('query'));
   return c.json(successResponse(meetings));
+});
+
+// One meeting, for the roll-call screen, which used to find it by scanning
+// the whole meeting list.
+fellowshipsRouter.get('/:id/meetings/:meetingId', async (c) => {
+  const auth = getAuth(c);
+  const meeting = await getMeeting(db, auth, c.req.param('id')!, c.req.param('meetingId')!);
+  return c.json(successResponse(meeting));
 });
 
 fellowshipsRouter.post('/:id/meetings', requireCapability('fellowship:write', fellowshipScope), zValidator('json', createMeetingSchema), async (c) => {
@@ -165,6 +180,14 @@ fellowshipsRouter.get('/:id/stats', async (c) => {
 });
 
 // ── Join Requests ──────────────────────────────────────────
+
+// Declared before `/:id/join-requests` so "me" isn't captured as a fellowship
+// id. The caller's own applications; the filter is their own member id.
+fellowshipsRouter.get('/me/join-requests', async (c) => {
+  const auth = getAuth(c);
+  return c.json(successResponse(await listMyJoinRequests(db, auth)));
+});
+
 
 fellowshipsRouter.post('/:id/join-requests', zValidator('json', createJoinRequestSchema), async (c) => {
   const auth = getAuth(c);
@@ -263,17 +286,8 @@ fellowshipsRouter.patch(
   },
 );
 
-fellowshipsRouter.delete(
-  '/:id/followups/:followupId',
-  requireCapability('fellowship:write', fellowshipScope),
-  async (c) => {
-    const auth = getAuth(c);
-    const result = await deleteFellowshipFollowup(
-      db,
-      auth,
-      c.req.param('id')!,
-      c.req.param('followupId')!,
-    );
-    return c.json(successResponse(result, 'Followup deleted'));
-  },
-);
+// There is no DELETE here, deliberately. A follow-up is a contact record and
+// a welfare or safeguarding concern lives on one, so it is corrected through
+// PATCH rather than destroyed. The route that used to be here let a fellowship
+// leader erase a safeguarding concern outright, with no audit trail and no way
+// to recover it. See docs/security/data-retention.md.

@@ -5,11 +5,11 @@ import { useRouter } from 'next/navigation';
 import { useOutreachStore } from '@/stores/outreach-store';
 import { useApi } from '@/hooks/useApi';
 import { useCapabilities } from '@/hooks/use-capabilities';
-import { Button, Input, Badge, Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@kairos/ui';
+import { Button, Input, Badge, Pagination, Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@kairos/ui';
 import { Plus, Search, UserPlus, CheckCircle2, Users } from 'lucide-react';
 import { useAuthStore } from '@/lib/auth-store';
 import { useToast } from '@/hooks/use-toast';
-import { formatShortDate } from '@/lib/date-format';
+import { formatShortDate } from '@kairos/core';
 
 type ProgramTab = 'active' | 'completed';
 
@@ -23,6 +23,7 @@ export default function OutreachProgramsPage() {
     programs,
     filters,
     pagination,
+    summary,
     loading,
     error,
     fetchPrograms,
@@ -35,20 +36,27 @@ export default function OutreachProgramsPage() {
 
   const canCreateProgram = (caps.has('branch:write') || caps.has('fellowship:write') || caps.has('department:write'));
   const isMember = activeRole === 'member';
-  const canRegister = activeRole === 'member' || (caps.has('branch:write') || caps.has('fellowship:write') || caps.has('department:write'));
+  // Everyone who can see a programme can sign up for it. Whoever calls the
+  // evangelism goes out on it too, so there is nobody to exclude.
+  const canRegister = true;
 
-  // Initialize - fetch programs with proper branch isolation
+  /**
+   * Seed the tab's filter before anything is fetched.
+   *
+   * There were two effects here: one firing a bare `fetchPrograms` on mount
+   * and one firing on every filter or page change, so the first load always
+   * made two requests. With the tab server-side the bare one is also wrong —
+   * it asks for both tabs' programmes and the page labels them Active — so it
+   * is replaced by seeding the filter and letting the fetch below run once.
+   */
   useEffect(() => {
-    if (api) {
-      // Don't set any filters - let backend handle branch isolation
-      fetchPrograms(api);
-    }
-  }, [api]);
+    setFilters({ isCompleted: false });
+  }, [setFilters]);
 
-  // Fetch programs when filters or page changes
+  // Fetch programs when filters or page changes. Waits for the seed above:
+  // until the tab's filter is set there is no request worth making.
   useEffect(() => {
-    if (api) {
-      console.log('Fetching programs - filters:', filters, 'page:', pagination.page);
+    if (api && filters.isCompleted !== undefined) {
       fetchPrograms(api);
     }
   }, [api, filters, pagination.page]);
@@ -57,7 +65,6 @@ export default function OutreachProgramsPage() {
   useEffect(() => {
     const handleFocus = () => {
       if (api) {
-        console.log('Page focused - refreshing programs');
         fetchPrograms(api);
       }
     };
@@ -70,9 +77,21 @@ export default function OutreachProgramsPage() {
     setFilters({ search: value });
   };
 
+  /**
+   * The tab is a server filter now, not a client one.
+   *
+   * It used to fetch one page of twenty and `.filter()` it into two tabs, so
+   * the Past tab showed whichever completed programmes happened to land in
+   * the first twenty by date and claimed that was all of them. `setFilters`
+   * resets the page in the store, so there is no separate `setPage(1)`.
+   *
+   * This could not be done until the server's `isCompleted` filter worked:
+   * `z.coerce.boolean()` read the string 'false' as `true`, so asking for the
+   * active programmes returned the completed ones.
+   */
   const handleTabChange = (tab: ProgramTab) => {
     setActiveTab(tab);
-    setPage(1); // Reset to first page when changing tabs
+    setFilters({ isCompleted: tab === 'completed' });
   };
 
   const handleCreateProgram = () => {
@@ -116,21 +135,14 @@ export default function OutreachProgramsPage() {
     }
   };
 
-  // Apply client-side filtering to ensure correct programs show in each tab
-  const filteredPrograms = programs.filter((program) => {
-    if (activeTab === 'active') {
-      return program.isCompleted === false;
-    } else {
-      return program.isCompleted === true;
-    }
-  });
+  // The server has already filtered to the active tab, so the page is the
+  // list. The client-side pass that used to be here is gone with the reason
+  // on `handleTabChange`.
+  const filteredPrograms = programs;
 
-  // Count programs for each tab from ALL programs (not just filtered)
-  const activeCount = programs.filter((p) => p.isCompleted === false).length;
-  const completedCount = programs.filter((p) => p.isCompleted === true).length;
-
-  console.log('Programs page - Tab:', activeTab, 'Total programs:', programs.length, 'Active count:', activeCount, 'Completed count:', completedCount, 'Filtered:', filteredPrograms.length);
-  console.log('Programs in list:', programs.map((p) => ({ name: p.programName, isCompleted: p.isCompleted })));
+  // Across everything visible, from the server, not a count of this page.
+  const activeCount = summary.active;
+  const completedCount = summary.completed;
 
   return (
     <div className="container mx-auto py-6 space-y-6">
@@ -236,32 +248,16 @@ export default function OutreachProgramsPage() {
               </TableRow>
             ) : (
               filteredPrograms.map((program) => {
-                // Registration logic:
-                // 1. Members: Can always register for programs in their branch
-                // 2. Pastor/Leader: Can ONLY register if:
-                //    - Admin created the program AND
-                //    - Coordinator is "Kharis" (not a specific person)
+                // Anyone who can see a programme can register for it, the
+                // person who created it included (the user's decision,
+                // 11/12/2026). The old rule let a leader register only if an
+                // admin created the programme and no member was named as
+                // coordinator, decided via a `creatorRole` the server no
+                // longer sends: it was derived from a `leader`/`pastor` role
+                // value that stopped existing, so in practice it only ever
+                // restricted platform admins.
                 const userCreatedProgram = program.createdBy && program.createdBy === user?.id;
-                
-                // For pastor/leader: can only register if admin created it AND coordinator is "Kharis"
-                const isKharisCoordinator = program.coordinatorName === 'Kharis';
-                const canRegisterForProgram = isMember || 
-                  (canRegister && !userCreatedProgram && program.creatorRole === 'admin' && isKharisCoordinator);
-
-                console.log('Program render:', {
-                  name: program.programName,
-                  createdBy: program.createdBy,
-                  createdByName: program.createdByName,
-                  creatorRole: program.creatorRole,
-                  coordinatorName: program.coordinatorName,
-                  isKharisCoordinator,
-                  userId: user?.id,
-                  activeRole,
-                  userCreatedProgram,
-                  canRegisterForProgram,
-                  isMember,
-                  shouldShowCreatorName: ((caps.has('fellowship:write') || caps.has('department:write')) || caps.has('branch:write')) && program.createdByName
-                });
+                const canRegisterForProgram = true;
 
                 return (
                 <TableRow
@@ -363,27 +359,16 @@ export default function OutreachProgramsPage() {
         </Table>
       </div>
 
-      {pagination.totalPages > 1 && (
-        <div className="flex justify-center gap-2">
-          <Button
-            variant="outline"
-            disabled={pagination.page === 1}
-            onClick={() => setPage(pagination.page - 1)}
-          >
-            Previous
-          </Button>
-          <span className="flex items-center px-4">
-            Page {pagination.page} of {pagination.totalPages}
-          </span>
-          <Button
-            variant="outline"
-            disabled={pagination.page === pagination.totalPages}
-            onClick={() => setPage(pagination.page + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      )}
+      <Pagination
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        total={pagination.total}
+        limit={pagination.limit}
+        shown={filteredPrograms.length}
+        onPageChange={setPage}
+        noun={activeTab === 'completed' ? 'past programmes' : 'active programmes'}
+        disabled={loading}
+      />
     </div>
   );
 }

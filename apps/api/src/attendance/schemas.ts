@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFlag } from '../lib/query-flags';
 
 const serviceTypeEnum = z.enum(['Sunday', 'Midweek', 'Special']);
 const attendanceStatusEnum = z.enum(['Present', 'Late', 'Virtual']);
@@ -65,6 +66,24 @@ export const rosterQuerySchema = z.object({
   search: z.string().max(150).optional(),
 });
 
+/**
+ * The recorded roll for one service. Grows per member per service, so a
+ * well-attended branch's register is a few hundred rows and nothing trims
+ * it. The status tally comes back as a summary rather than being counted
+ * client-side, because a tally over one page describes the page.
+ */
+export const listAttendanceQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  /**
+   * Narrows the page, never the summary. The register's status chips used to
+   * filter the rows already on screen, which stops being the same thing once
+   * the list pages: "Virtual" would show the virtual attendees among the
+   * first fifty while the tile above it counted all twelve.
+   */
+  status: z.enum(['Present', 'Late', 'Virtual']).optional(),
+});
+
 // ── Record attendance (bulk upsert) ────────────────────────
 
 const existingEntrySchema = z.object({
@@ -101,6 +120,10 @@ export const trendsQuerySchema = z.object({
   fellowshipId: z.string().uuid().optional(),
 });
 
+// Engagement window (months) applied wherever "engaged member" is a denominator.
+// User-facing selector on the reports page; default 3.
+const engagedWindowMonthsField = z.coerce.number().int().positive().max(60).default(3);
+
 export const missingMembersQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
   services: z.coerce.number().int().positive().max(52).default(4),
@@ -111,6 +134,30 @@ export const missingMembersQuerySchema = z.object({
 export const byBranchQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
   weeks: z.coerce.number().int().positive().max(52).default(4),
+  engagedWindowMonths: engagedWindowMonthsField,
+});
+
+export const heatmapQuerySchema = z.object({
+  branchId: z.string().uuid(),
+  weeks: z.coerce.number().int().positive().max(26).default(13),
+  departmentId: z.string().uuid().optional(),
+  fellowshipId: z.string().uuid().optional(),
+  engagedWindowMonths: engagedWindowMonthsField,
+  engagedOnly: booleanFlag.default(true),
+});
+
+export const frequencyBucketsQuerySchema = z.object({
+  branchId: z.string().uuid().optional(),
+  engagedWindowMonths: engagedWindowMonthsField,
+  departmentId: z.string().uuid().optional(),
+  fellowshipId: z.string().uuid().optional(),
+});
+
+export const firstTimeReturningQuerySchema = z.object({
+  branchId: z.string().uuid().optional(),
+  weeks: z.coerce.number().int().positive().max(52).default(12),
+  departmentId: z.string().uuid().optional(),
+  fellowshipId: z.string().uuid().optional(),
 });
 
 export const summaryQuerySchema = z.object({
@@ -128,6 +175,13 @@ export const myAttendanceQuerySchema = z.object({
 // Department / fellowship attendance breakdown (Phase 4a/b).
 export const groupAttendanceQuerySchema = z.object({
   weeks: z.coerce.number().int().positive().max(52).default(12),
+});
+
+// Rotating QR — admin polls a token every ~30s to display; member's scan
+// posts it back for verification. Signature check lives in self-check-in-qr.ts;
+// this only enforces the shape of the request body.
+export const selfCheckInQrBodySchema = z.object({
+  token: z.string().min(1, 'QR token is required').max(200),
 });
 
 // Cohort comparison — set-difference between any two service selections.

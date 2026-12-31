@@ -10,7 +10,7 @@ import { useMembers } from '@/hooks/use-members';
 import { useAuthStore } from '@/lib/auth-store';
 import { useConfirm } from '@/components/confirm-dialog';
 import { MemberAvatar } from '@/components/member-avatar';
-import { formatShortDate } from '@/lib/date-format';
+import { formatShortDate } from '@kairos/core';
 import {
   Button,
   Card,
@@ -258,7 +258,7 @@ export default function BranchRolesPage() {
                 }
                 options={assignableMembers.map((m) => ({
                   value: m.id,
-                  label: `${m.firstName} ${m.lastName}${m.email ? ` — ${m.email}` : ''}`,
+                  label: `${m.firstName} ${m.lastName}${m.email ? `, ${m.email}` : ''}`,
                 }))}
               />
               {!membersLoading && assignableMembers.length === 0 && (

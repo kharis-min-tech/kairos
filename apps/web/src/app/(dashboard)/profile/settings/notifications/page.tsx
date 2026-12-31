@@ -7,7 +7,7 @@ import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_LABEL,
   NOTIFICATION_CATEGORY_DESCRIPTION,
-  NotificationCategory,
+  isAlwaysOnCategory,
   type NotificationCadence,
 } from '@kairos/types';
 import {
@@ -77,7 +77,7 @@ export default function NotificationsSettingsPage() {
           )}
           {data && NOTIFICATION_CATEGORIES.map((category, idx) => {
             const pref = prefByCategory.get(category);
-            const isSecurity = category === NotificationCategory.Security;
+            const isLocked = isAlwaysOnCategory(category);
             const selectValue = pref ? toSelect(pref.enabled, pref.cadence) : 'immediate';
 
             return (
@@ -90,7 +90,7 @@ export default function NotificationsSettingsPage() {
                     <p className="text-sm font-medium">
                       {NOTIFICATION_CATEGORY_LABEL[category]}
                     </p>
-                    {isSecurity && (
+                    {isLocked && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#5D3FD3]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#5D3FD3]">
                         <Lock className="h-2.5 w-2.5" /> Always on
                       </span>
@@ -112,7 +112,7 @@ export default function NotificationsSettingsPage() {
                       });
                     }}
                     options={SELECT_OPTIONS}
-                    disabled={isSecurity || updateMutation.isPending}
+                    disabled={isLocked || updateMutation.isPending}
                   />
                 </div>
               </div>
@@ -123,7 +123,7 @@ export default function NotificationsSettingsPage() {
 
       <p className="text-xs text-muted-foreground">
         Daily digest sends a single 8&#8239;AM roundup per category instead of an
-        email per event. Security alerts always go immediately.
+        email per event. Security and concern alerts always go immediately.
       </p>
     </div>
   );

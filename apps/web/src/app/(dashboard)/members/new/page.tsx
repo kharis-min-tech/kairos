@@ -7,9 +7,9 @@ import { useForm } from 'react-hook-form';
 import { useAuthStore } from '@/lib/auth-store';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useCreateMember } from '@/hooks/use-members';
-import { useBranches } from '@/hooks/use-branches';
+import { useWritableBranches } from '@/hooks/use-branches';
 import { DateSelect } from '@/components/date-select';
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, CustomSelect } from '@kairos/ui';
+import { AddressAutofillGroup, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, CustomSelect } from '@kairos/ui';
 import type { CreateMemberRequest } from '@kairos/types';
 
 export default function AddMemberPage() {
@@ -19,7 +19,7 @@ export default function AddMemberPage() {
   const isAdmin = user?.systemRole === 'admin';
   const canCreate = isAdmin || caps.has('branch:write');
   const createMember = useCreateMember();
-  const { data: branches } = useBranches();
+  const { data: branches } = useWritableBranches();
 
   const [generatedPassword, setGeneratedPassword] = useState<string | null>(null);
 
@@ -206,20 +206,20 @@ export default function AddMemberPage() {
             <CardTitle>Address</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div>
-              <Label htmlFor="address">Street Address</Label>
-              <Input id="address" className="mt-1" {...register('address')} />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="city">City</Label>
-                <Input id="city" className="mt-1" {...register('city')} />
-              </div>
-              <div>
-                <Label htmlFor="postalCode">Postal Code</Label>
-                <Input id="postalCode" className="mt-1" {...register('postalCode')} />
-              </div>
-            </div>
+            <AddressAutofillGroup
+              accessToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
+              labels={{ line1: 'Street Address' }}
+              value={{
+                line1: watch('address') ?? '',
+                city: watch('city') ?? '',
+                postalCode: watch('postalCode') ?? '',
+              }}
+              onChange={(v) => {
+                setValue('address', v.line1);
+                setValue('city', v.city);
+                setValue('postalCode', v.postalCode);
+              }}
+            />
           </CardContent>
         </Card>
 
@@ -270,27 +270,24 @@ export default function AddMemberPage() {
                 />
                 {errors.homeBranchId && <p className="mt-1 text-xs text-destructive">{errors.homeBranchId.message}</p>}
               </div>
+              {/* The "System Role" select that used to sit here is gone. The
+                  API no longer accepts systemRole on create — the field was
+                  only gated on `branch:write`, so it was a route to minting a
+                  global admin. Authority is granted afterwards, on Users &
+                  Roles, which writes a `member_roles` grant. */}
               <div>
-                <Label htmlFor="systemRole">System Role</Label>
-                {isAdmin ? (
-                  <CustomSelect
-                    id="systemRole"
-                    value={watch('systemRole') ?? 'member'}
-                    onValueChange={(v) => setValue('systemRole', v as 'member' | 'admin')}
-                    options={[{ value: 'member', label: 'Member' }, { value: 'admin', label: 'Admin' }]}
-                  />
-                ) : (
-                  <Input id="systemRole" value="Member" disabled className="mt-1 cursor-not-allowed" />
-                )}
+                <Label htmlFor="systemRoleNote">System Role</Label>
+                <Input id="systemRoleNote" value="Member" disabled className="mt-1 cursor-not-allowed" />
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {isAdmin ? 'Promote new admins or pastors here.' : 'Only admins can assign pastor or admin roles.'}
+                  Everyone is created as a member. Grant admin rights or a leadership
+                  role afterwards from Users &amp; Roles.
                 </p>
               </div>
             </div>
             {/* Secondary branch */}
             <div>
               <Label htmlFor="secondaryBranchId">Secondary Branch</Label>
-              <p className="mb-1 text-xs text-muted-foreground">Optional — e.g. a branch near their university or workplace</p>
+              <p className="mb-1 text-xs text-muted-foreground">Optional. For example, a branch near their university or workplace</p>
               <CustomSelect
                 id="secondaryBranchId"
                 value={watch('secondaryBranchId') ?? ''}
@@ -300,44 +297,28 @@ export default function AddMemberPage() {
               />
             </div>
             {secondaryBranchId && (
-              <div className="grid gap-4 sm:grid-cols-3 rounded-lg border border-dashed border-input/15 bg-muted/30 p-4">
-                <p className="col-span-full text-xs font-medium text-muted-foreground">Secondary Branch Address <span className="font-normal">(optional)</span></p>
-                <div className="sm:col-span-3">
-                  <Label htmlFor="secondaryAddress">Street Address</Label>
-                  <Input id="secondaryAddress" className="mt-1" {...register('secondaryAddress')} />
-                </div>
-                <div>
-                  <Label htmlFor="secondaryCity">City</Label>
-                  <Input id="secondaryCity" className="mt-1" {...register('secondaryCity')} />
-                </div>
-                <div>
-                  <Label htmlFor="secondaryPostalCode">Postal Code</Label>
-                  <Input id="secondaryPostalCode" className="mt-1" {...register('secondaryPostalCode')} />
-                </div>
+              <div className="rounded-lg border border-dashed border-input/15 bg-muted/30 p-4">
+                <p className="mb-3 text-xs font-medium text-muted-foreground">
+                  Secondary Branch Address <span className="font-normal">(optional)</span>
+                </p>
+                <AddressAutofillGroup
+                  accessToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
+                  labels={{ line1: 'Street Address' }}
+                  value={{
+                    line1: watch('secondaryAddress') ?? '',
+                    city: watch('secondaryCity') ?? '',
+                    postalCode: watch('secondaryPostalCode') ?? '',
+                  }}
+                  onChange={(v) => {
+                    setValue('secondaryAddress', v.line1);
+                    setValue('secondaryCity', v.city);
+                    setValue('secondaryPostalCode', v.postalCode);
+                  }}
+                />
               </div>
             )}
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Profile Photo</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-4">
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[#5D3FD3]/15 text-[#5D3FD3]">
-                <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
-                </svg>
-              </div>
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">Photo upload coming soon</p>
-                <p className="text-xs text-muted-foreground">Profile photos will be available in a future update</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
         {/* Submit */}
         <div className="flex gap-3">
           <Button

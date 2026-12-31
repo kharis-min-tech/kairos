@@ -13,10 +13,16 @@ import {
   CustomSelect,
   Textarea,
   Badge,
+  StatusText,
 } from '@kairos/ui';
-import { formatShortDate } from '@/lib/date-format';
+import { formatShortDate } from '@kairos/core';
 import { useUpdateFormSubmission } from '@/hooks/use-forms';
-import { FORM_META, STATUS_META, STATUS_OPTIONS } from '../../_lib/form-meta';
+import { STATUS_OPTIONS } from '../../_lib/form-meta';
+import {
+  FORM_DEFINITIONS,
+  FORM_SUBMISSION_STATUS_LABEL,
+  isAwaitingAction,
+} from '@kairos/types';
 import type { FormSubmission, FormSubmissionStatus } from '@kairos/types';
 
 interface ReviewDrawerProps {
@@ -36,24 +42,81 @@ const FIELD_LABELS: Record<string, string> = {
   details: 'Details',
   shareAnonymously: 'Share anonymously',
   happyToShareSunday: 'Happy to share on Sunday',
+  // Retired from the form; still present on submissions captured before
+  // 2026-10-07, which must not render as a raw key.
   acknowledged: 'Acknowledged',
   babyFullName: 'Baby’s full name',
   dateOfBirth: 'Date of birth',
   gender: 'Gender',
   fathersName: 'Father’s name',
   mothersName: 'Mother’s name',
+  // Retired from the form — the Father and Mother rows above answer it, a
+  // member reference reading as an openable record and a typed name reading
+  // as name-only. Kept for dedications captured before the change.
   parentsAreMembers: 'Parents are members',
   parentContactPhone: 'Parent contact phone',
   parentContactEmail: 'Parent contact email',
   preferredCeremonyDate: 'Preferred ceremony date',
   preferredDedicationDate: 'Preferred dedication date',
   additionalNotes: 'Additional notes',
+  // Member references and their free-text twins. The pair is deliberately
+  // labelled so a reviewer sees which one they got without decoding the key.
+  guardianMemberId: 'Guardian',
+  guardianName: 'Guardian',
+  guardianPhone: 'Guardian phone',
+  guardianRelationship: 'Relationship to guardian',
+  fatherMemberId: 'Father',
+  motherMemberId: 'Mother',
+  invitedByMemberId: 'Invited by',
+  invitedBy: 'Invited by',
 };
+
+/**
+ * A member-reference key. The convention is the field id, so a new reference
+ * field is readable here without another entry being added by hand.
+ */
+function isMemberRefKey(key: string): boolean {
+  return key.endsWith('MemberId');
+}
+
+/**
+ * The free-text halves of the member-reference pairs. Marked explicitly because
+ * the key alone ("guardianName") doesn't say that the matching reference was
+ * offered and declined — which is exactly what a reviewer needs to know.
+ */
+const MEMBER_FREE_TEXT_KEYS = new Set([
+  'guardianName',
+  'fathersName',
+  'mothersName',
+  'invitedBy',
+]);
 
 function renderValue(value: unknown): string {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (value === null || value === undefined || value === '') return '—';
   return String(value);
+}
+
+/**
+ * A reference is a person who can be followed up; a typed name is only a name.
+ * A raw UUID under `guardianMemberId` told a reviewer neither, so a reference
+ * now reads as an openable record and a typed name is marked as name-only —
+ * the distinction the two keys exist to carry, visible at a glance.
+ */
+function MemberRefValue({ id }: { id: string }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Link
+        href={`/members/${id}`}
+        className="font-medium text-[#5D3FD3] hover:underline"
+      >
+        Open member record
+      </Link>
+      <Badge variant="outline" className="text-muted-foreground">
+        Directory member
+      </Badge>
+    </span>
+  );
 }
 
 export function ReviewDrawer({ submission, open, onOpenChange }: ReviewDrawerProps) {
@@ -73,8 +136,7 @@ export function ReviewDrawer({ submission, open, onOpenChange }: ReviewDrawerPro
   const payload = submission.payload as unknown as Record<string, unknown>;
   const isTestimony = submission.formType === 'testimony';
   const anonymous = isTestimony && payload.shareAnonymously === true;
-  const meta = FORM_META[submission.formType];
-  const statusMeta = STATUS_META[submission.status];
+  const definition = FORM_DEFINITIONS[submission.formType];
 
   // Hide submitter identity for anonymous testimonies.
   const hiddenKeys = anonymous ? new Set(['firstName', 'lastName', 'phone']) : new Set<string>();
@@ -94,8 +156,11 @@ export function ReviewDrawer({ submission, open, onOpenChange }: ReviewDrawerPro
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {meta.title}
-            <Badge className={statusMeta.className}>{statusMeta.label}</Badge>
+            {definition.title}
+            <StatusText
+              label={FORM_SUBMISSION_STATUS_LABEL[submission.status]}
+              awaiting={isAwaitingAction('formSubmission', submission.status)}
+            />
           </DialogTitle>
           <DialogDescription>
             Submitted {formatShortDate(submission.createdAt)}
@@ -118,12 +183,24 @@ export function ReviewDrawer({ submission, open, onOpenChange }: ReviewDrawerPro
                   </div>
                 );
               }
+              const isRef = isMemberRefKey(key) && typeof value === 'string' && value.length > 0;
               return (
                 <div key={key}>
                   <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {FIELD_LABELS[key] ?? key}
                   </dt>
-                  <dd className="text-sm text-foreground break-words">{renderValue(value)}</dd>
+                  <dd className="text-sm text-foreground break-words">
+                    {isRef ? (
+                      <MemberRefValue id={value as string} />
+                    ) : (
+                      <>
+                        {renderValue(value)}
+                        {MEMBER_FREE_TEXT_KEYS.has(key) ? (
+                          <span className="ml-1.5 text-xs text-muted-foreground">(name only)</span>
+                        ) : null}
+                      </>
+                    )}
+                  </dd>
                 </div>
               );
             })}

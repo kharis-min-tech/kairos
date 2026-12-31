@@ -15,14 +15,23 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "dev": "tsc --watch",
+    "db:check-journal": "node scripts/check-journal.mjs",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "npm run db:check-journal && drizzle-kit migrate",
+    "db:bootstrap": "tsx src/bootstrap.ts",
+    "db:diagnose": "tsx src/diagnose.ts",
     "db:drop": "tsx src/reset.ts",
-    "db:fresh": "npm run db:drop && drizzle-kit migrate && tsx src/seed.ts",
+    "db:fresh": "npm run db:check-journal && npm run db:drop && drizzle-kit migrate && tsx src/seed.ts",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/seed.ts",
     "db:seed-souls": "tsx src/seed-souls.ts",
-    "db:seed-admin": "tsx src/seed-admin.ts"
+    "db:seed-admin": "tsx src/seed-admin.ts",
+    "db:audit": "tsx src/audit.ts",
+    "db:seed-reference": "tsx src/seed-production-reference.ts",
+    "test": "vitest run",
+    "db:giftaid-export": "tsx src/giftaid-export.ts",
+    "db:giftaid-import": "tsx src/giftaid-import.ts",
+    "db:giftaid-purge-staging": "tsx src/giftaid-purge-staging.ts"
   },
   "dependencies": {
     "@kairos/utils": "*",
@@ -32,7 +41,9 @@
     "tsx": "^4.21.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.9",
     "drizzle-kit": "^0.30.4",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
   }
 }

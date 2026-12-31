@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { authMiddleware, requireRole, requireCapability, getAuth } from '../middleware/auth';
+import { authMiddleware, requireRole, requireCapability, getAuth, branchIdFromBody, ANY_SCOPE } from '../middleware/auth';
 
 const departmentScope = (c: import('hono').Context) => ({
   kind: 'department' as const,
@@ -51,7 +51,7 @@ import {
   createGlobalDepartment,
   updateGlobalDepartment,
   listBranchDepartments,
-  getBranchDepartment,
+  getBranchDepartmentDetail,
   createBranchDepartment,
   updateBranchDepartment,
   deactivateBranchDepartment,
@@ -73,7 +73,6 @@ import {
 import {
   createFollowup,
   updateFollowup,
-  deleteFollowup,
   listFollowupsForMember,
   listFollowupsForDepartment,
   listOverdueFollowups,
@@ -169,14 +168,14 @@ departmentsRouter.get('/', zValidator('query', listBranchDepartmentsQuerySchema)
 
 departmentsRouter.get('/:id', async (c) => {
   const auth = getAuth(c);
-  const dept = await getBranchDepartment(db, auth, c.req.param('id')!);
+  const dept = await getBranchDepartmentDetail(db, auth, c.req.param('id')!);
   return c.json(successResponse(dept));
 });
 
 departmentsRouter.post(
   '/',
-  requireCapability('branch:write'),
   zValidator('json', createBranchDepartmentSchema),
+  requireCapability('branch:write', branchIdFromBody),
   async (c) => {
     const auth = getAuth(c);
     const dept = await createBranchDepartment(db, auth, c.req.valid('json'));
@@ -194,7 +193,7 @@ departmentsRouter.patch(
   },
 );
 
-departmentsRouter.delete('/:id', requireCapability('branch:write'), async (c) => {
+departmentsRouter.delete('/:id', requireCapability('branch:write', ANY_SCOPE), async (c) => {
   const auth = getAuth(c);
   const dept = await deactivateBranchDepartment(db, auth, c.req.param('id')!);
   return c.json(successResponse(dept, 'Department deactivated'));
@@ -439,16 +438,11 @@ departmentsRouter.patch(
   },
 );
 
-departmentsRouter.delete('/:id/followups/:followupId', async (c) => {
-  const auth = getAuth(c);
-  const result = await deleteFollowup(
-    db,
-    auth,
-    c.req.param('id')!,
-    c.req.param('followupId')!,
-  );
-  return c.json(successResponse(result, 'Followup deleted'));
-});
+// There is no DELETE here, deliberately. A follow-up is a contact record and
+// a welfare or safeguarding concern lives on one, so it is corrected through
+// PATCH rather than destroyed. The route that used to be here let a department
+// lead erase a safeguarding concern outright, with no audit trail and no way
+// to recover it. See docs/security/data-retention.md.
 
 // ── Uniform: outfits ───────────────────────────────────────
 

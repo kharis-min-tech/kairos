@@ -9,6 +9,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "deploy": "wrangler deploy",
+    "deploy:staging": "wrangler deploy --env staging",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "eslint ."
@@ -16,6 +17,7 @@
   "dependencies": {
     "@hono/node-server": "^1.13.8",
     "@hono/zod-validator": "^0.4.3",
+    "@kairos/core": "*",
     "@kairos/database": "*",
     "@kairos/types": "*",
     "@kairos/utils": "*",
@@ -27,6 +29,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250109.0",
+    "@electric-sql/pglite": "^0.5.9",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "vitest": "^3.0.5",

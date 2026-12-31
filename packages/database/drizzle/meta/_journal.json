@@ -243,22 +243,316 @@
     {
       "idx": 34,
       "version": "7",
-      "when": 1791300000000,
+      "when": 1790345875047,
       "tag": "0034_notifications",
       "breakpoints": true
     },
     {
       "idx": 35,
       "version": "7",
-      "when": 1792300000000,
+      "when": 1790391750094,
       "tag": "0035_audit_log",
       "breakpoints": true
     },
     {
       "idx": 36,
       "version": "7",
-      "when": 1793300000000,
+      "when": 1790437625141,
       "tag": "0036_email_change_and_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1790483500188,
+      "tag": "0037_nb_removal_metadata",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1790529375235,
+      "tag": "0038_consent_extend_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1790575250282,
+      "tag": "0039_email_verification_token",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1790621125329,
+      "tag": "0040_regions_composite_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1790667000376,
+      "tag": "0041_branch_self_checkin",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1790712875423,
+      "tag": "0042_branch_coordinates",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1790758750470,
+      "tag": "0043_fellowship_address",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1790804625516,
+      "tag": "0044_oauth_provider_linking",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1790850500563,
+      "tag": "0045_oauth_must_complete_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1790896375610,
+      "tag": "0046_followup_visit_shape",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1790942250657,
+      "tag": "0047_membership_classes",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1790988125704,
+      "tag": "0048_membership_admin_and_pool",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1791034000751,
+      "tag": "0049_membership_interest_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1791079875798,
+      "tag": "0050_membership_interest_isactive",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1791125750845,
+      "tag": "0051_membership_champion_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1791171625892,
+      "tag": "0052_member_followups_branch_context",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1791217500939,
+      "tag": "0053_outreach_coordinator_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1791263375986,
+      "tag": "0054_safeguarding_head_and_minister",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1791326315506,
+      "tag": "0055_persona_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1791363961997,
+      "tag": "0056_member_guardians",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1791450000000,
+      "tag": "0057_oauth_authorization_server",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1791460000000,
+      "tag": "0058_audit_log_oauth_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1791900000000,
+      "tag": "0059_gift_aid_declarations",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1793050000000,
+      "tag": "0060_member_roles_same_day_regrant",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1793100000000,
+      "tag": "0061_gift_aid_online_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1793150000000,
+      "tag": "0062_forms_expansion",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1793200000000,
+      "tag": "0063_audit_log_guardian_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1793250000000,
+      "tag": "0064_audit_log_member_data_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1793300000000,
+      "tag": "0065_gift_aid_maiden_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1793350000000,
+      "tag": "0066_audit_log_erasure_action",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1793400000000,
+      "tag": "0067_member_mfa",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1793450000000,
+      "tag": "0068_gift_aid_bank_account_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1793500000000,
+      "tag": "0069_audit_log_mfa_reset_action",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1793550000000,
+      "tag": "0070_members_token_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1793600000000,
+      "tag": "0071_notification_concerns_category",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1793650000000,
+      "tag": "0072_audit_log_concern_amended",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1793700000000,
+      "tag": "0073_members_membership_class_completed_flag",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1793750000000,
+      "tag": "0074_member_followup_assignments",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1793800000000,
+      "tag": "0075_member_followup_assignment_expiry",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1793850000000,
+      "tag": "0076_role_catalogue_completion",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1793900000000,
+      "tag": "0077_department_catalogue",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1793950000000,
+      "tag": "0078_branch_type_two_values",
       "breakpoints": true
     }
   ]

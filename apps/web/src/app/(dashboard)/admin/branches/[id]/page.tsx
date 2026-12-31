@@ -15,9 +15,9 @@ import { useCapabilities } from '@/hooks/use-capabilities';
 import { useMembers, useMyProfile } from '@/hooks/use-members';
 import { useAuthStore } from '@/lib/auth-store';
 import { useConfirm } from '@/components/confirm-dialog';
-import { formatShortDate } from '@/lib/date-format';
-import { Button, Input, Label, Card, CardContent, CardHeader, CardTitle, CardDescription, CustomSelect } from '@kairos/ui';
-import { BranchType } from '@kairos/types';
+import { formatShortDate } from '@kairos/core';
+import { AddressAutofillGroup, Button, Input, Label, Card, CardContent, CardHeader, CardTitle, CardDescription, CustomSelect } from '@kairos/ui';
+import { BranchType, BranchTypeLabel, branchTypeLabel } from '@kairos/types';
 import { MemberAvatar } from '@/components/member-avatar';
 
 const schema = z.object({
@@ -27,6 +27,8 @@ const schema = z.object({
   address: z.string().optional(),
   city: z.string().optional(),
   postalCode: z.string().optional(),
+  latitude: z.number().nullable().optional(),
+  longitude: z.number().nullable().optional(),
   phone: z.string().optional(),
   email: z.string().email().optional().or(z.literal('')),
   establishedDate: z.string().optional(),
@@ -51,7 +53,7 @@ export default function BranchDetailPage() {
   const canSeeRolesLink = isAdmin || isBSAHere;
   const [showHistory, setShowHistory] = useState(false);
   const [showAssignDialog, setShowAssignDialog] = useState(false);
-  const [assignRole, setAssignRole] = useState<'Main Pastor' | 'Elder'>('Elder');
+  const [assignRole, setAssignRole] = useState<'Main Pastor' | 'Minister'>('Minister');
   const [assignMemberId, setAssignMemberId] = useState('');
   const [assignStartDate, setAssignStartDate] = useState('');
   const { data: branch, isLoading, error } = useBranch(id);
@@ -94,6 +96,8 @@ export default function BranchDetailPage() {
       address: branch.address ?? '',
       city: branch.city ?? '',
       postalCode: branch.postalCode ?? '',
+      latitude: branch.latitude ?? null,
+      longitude: branch.longitude ?? null,
       phone: branch.phone ?? '',
       email: branch.email ?? '',
       establishedDate: branch.establishedDate ?? '',
@@ -110,6 +114,8 @@ export default function BranchDetailPage() {
         address: data.address || undefined,
         city: data.city || undefined,
         postalCode: data.postalCode || undefined,
+        latitude: data.latitude ?? null,
+        longitude: data.longitude ?? null,
         phone: data.phone || undefined,
         email: data.email || undefined,
         establishedDate: data.establishedDate || undefined,
@@ -143,7 +149,7 @@ export default function BranchDetailPage() {
       <div className="flex items-start justify-between gap-3 pb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{branch.branchName}</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground capitalize">{branch.branchType} branch</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{branchTypeLabel(branch.branchType)} branch</p>
         </div>
         {canSeeRolesLink && (
           <Link href={`/admin/branches/${id}/roles`}>
@@ -185,30 +191,31 @@ export default function BranchDetailPage() {
                 value={watch('branchType') ?? ''}
                 onValueChange={(v) => setValue('branchType', v as FormValues['branchType'], { shouldDirty: true })}
                 placeholder="Select type"
-                options={Object.values(BranchType).map((t) => ({ value: t, label: t }))}
+                options={Object.values(BranchType).map((t) => ({ value: t, label: BranchTypeLabel[t] }))}
               />
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="address">Address</Label>
-                <Input id="address" {...register('address')} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="city">City</Label>
-                <Input id="city" {...register('city')} />
-              </div>
-            </div>
+            <AddressAutofillGroup
+              accessToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
+              value={{
+                line1: watch('address') ?? '',
+                city: watch('city') ?? '',
+                postalCode: watch('postalCode') ?? '',
+                latitude: watch('latitude') ?? undefined,
+                longitude: watch('longitude') ?? undefined,
+              }}
+              onChange={(v) => {
+                setValue('address', v.line1, { shouldDirty: true });
+                setValue('city', v.city, { shouldDirty: true });
+                setValue('postalCode', v.postalCode, { shouldDirty: true });
+                if (typeof v.latitude === 'number') setValue('latitude', v.latitude, { shouldDirty: true });
+                if (typeof v.longitude === 'number') setValue('longitude', v.longitude, { shouldDirty: true });
+              }}
+            />
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="postalCode">Postal Code</Label>
-                <Input id="postalCode" {...register('postalCode')} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone</Label>
-                <Input id="phone" type="tel" {...register('phone')} />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="phone">Phone</Label>
+              <Input id="phone" type="tel" {...register('phone')} />
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
@@ -312,8 +319,8 @@ export default function BranchDetailPage() {
                   <label className="text-sm font-medium">Role</label>
                   <CustomSelect
                     value={assignRole}
-                    onValueChange={(v) => setAssignRole(v as 'Main Pastor' | 'Elder')}
-                    options={[{ value: 'Elder', label: 'Elder' }, { value: 'Main Pastor', label: 'Main Pastor' }]}
+                    onValueChange={(v) => setAssignRole(v as 'Main Pastor' | 'Minister')}
+                    options={[{ value: 'Minister', label: 'Minister' }, { value: 'Main Pastor', label: 'Main Pastor' }]}
                   />
                 </div>
                 <div className="space-y-1">
@@ -351,7 +358,7 @@ export default function BranchDetailPage() {
                           setShowAssignDialog(false);
                           setAssignMemberId('');
                           setAssignStartDate('');
-                          setAssignRole('Elder');
+                          setAssignRole('Minister');
                         },
                       }
                     );

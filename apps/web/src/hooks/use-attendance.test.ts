@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import {
   useServices,
   useService,
   useServiceRoster,
+  useServiceRosterPages,
   useAttendanceTrends,
   useMissingMembers,
   useAttendanceByBranch,
@@ -103,6 +104,80 @@ describe('useServiceRoster', () => {
     const { result } = renderHook(() => useServiceRoster('svc-1', { search: 'jo' }), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(api.attendance.roster).toHaveBeenCalledWith('svc-1', { search: 'jo' });
+  });
+});
+
+describe('useServiceRosterPages', () => {
+  /** A roster response: `meta` drives paging, `summary` drives the tiles. */
+  const rosterPage = (page: number, totalPages: number) => ({
+    data: [],
+    meta: { page, limit: 50, total: 250, totalPages },
+    summary: { roster: 250, checkedIn: 0 },
+  });
+
+  it('asks for the first page with an explicit limit', async () => {
+    vi.mocked(api.attendance.roster).mockResolvedValue({ data: rosterPage(1, 5) } as never);
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useServiceRosterPages('svc-1'), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.attendance.roster).toHaveBeenCalledWith('svc-1', { page: 1, limit: 50 });
+  });
+
+  it('leaves `search` off entirely when there is none', async () => {
+    // Not `search: undefined`: the api-client builds the query string from
+    // the object it is handed, and an explicit undefined reads as intent.
+    vi.mocked(api.attendance.roster).mockResolvedValue({ data: rosterPage(1, 1) } as never);
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useServiceRosterPages('svc-1'), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(Object.keys(vi.mocked(api.attendance.roster).mock.calls[0]![1]!)).toEqual([
+      'page',
+      'limit',
+    ]);
+  });
+
+  it('passes a search through alongside the page', async () => {
+    vi.mocked(api.attendance.roster).mockResolvedValue({ data: rosterPage(1, 1) } as never);
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useServiceRosterPages('svc-1', { search: 'jo' }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.attendance.roster).toHaveBeenCalledWith('svc-1', {
+      page: 1,
+      limit: 50,
+      search: 'jo',
+    });
+  });
+
+  it('knows there is more of the roll to fetch, and asks for the next page', async () => {
+    // The whole point: a branch of 250 at 50 a page needs five requests.
+    vi.mocked(api.attendance.roster).mockResolvedValue({ data: rosterPage(1, 5) } as never);
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useServiceRosterPages('svc-1'), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.hasNextPage).toBe(true);
+
+    vi.mocked(api.attendance.roster).mockResolvedValue({ data: rosterPage(2, 5) } as never);
+    // `act`, because fetchNextPage settles state outside React's own batch.
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+
+    // Asserted on the REQUEST, not on the accumulated pages: deriving the
+    // next page param is what this hook owns, and stitching the results
+    // together is TanStack's. `renderHook`'s snapshot also does not refresh
+    // after this await, so asserting on the pages here tests the harness.
+    expect(api.attendance.roster).toHaveBeenCalledTimes(2);
+    expect(api.attendance.roster).toHaveBeenLastCalledWith('svc-1', { page: 2, limit: 50 });
+  });
+
+  it('stops at the last page rather than requesting past the end', async () => {
+    vi.mocked(api.attendance.roster).mockResolvedValue({ data: rosterPage(5, 5) } as never);
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useServiceRosterPages('svc-1'), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.hasNextPage).toBe(false);
   });
 });
 

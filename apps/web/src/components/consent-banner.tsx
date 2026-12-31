@@ -1,22 +1,32 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { ShieldAlert } from 'lucide-react';
 import { Button } from '@kairos/ui';
-import {
-  CONSENT_TYPE_LABEL,
-  CONSENT_TYPE_DESCRIPTION,
-  type ConsentType,
-} from '@kairos/types';
+import { CONSENT_TYPE_LABEL, ConsentType } from '@kairos/types';
 import { useMyConsentStatuses, useRecordConsent } from '@/hooks/use-consent';
 import { useAuthStore } from '@/lib/auth-store';
 
 /**
- * Dashboard-level banner. Renders when any REQUIRED consent (terms / privacy)
- * needs accepting — either it's never been granted or the env-driven version
- * has bumped since the last acceptance. Marketing is optional and surfaces
- * on /profile/settings/legal, not here.
+ * Dashboard-level banner. Renders when any REQUIRED consent needs accepting —
+ * either it's never been granted or the env-driven version has bumped since
+ * the last acceptance. Marketing is optional and surfaces on
+ * /profile/settings/legal, not here.
+ *
+ * Required set is driven by the API's `status.required` flag, which the API
+ * computes per-user: terms + privacy + acceptable_use for everyone, plus
+ * admin_confidentiality for anyone holding a leadership / administrative
+ * role.
  */
+
+const LEGAL_DOC_HREF: Record<ConsentType, string> = {
+  [ConsentType.Terms]: '/legal/terms',
+  [ConsentType.Privacy]: '/legal/privacy',
+  [ConsentType.Marketing]: '/profile/settings/legal',
+  [ConsentType.AcceptableUse]: '/legal/acceptable-use',
+  [ConsentType.AdminConfidentiality]: '/legal/confidentiality',
+};
 export function ConsentBanner() {
   const { user } = useAuthStore();
   const { data, isLoading } = useMyConsentStatuses();
@@ -50,8 +60,18 @@ export function ConsentBanner() {
                 .map((s) => `${CONSENT_TYPE_LABEL[s.consentType]} (v${s.currentVersion})`)
                 .join(' · ')}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {pending.map((s) => CONSENT_TYPE_DESCRIPTION[s.consentType]).join(' ')}
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              {pending.map((s) => (
+                <Link
+                  key={s.consentType}
+                  href={LEGAL_DOC_HREF[s.consentType]}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-[#5D3FD3] underline underline-offset-2 hover:opacity-80"
+                >
+                  Read the {CONSENT_TYPE_LABEL[s.consentType]}
+                </Link>
+              ))}
             </p>
           </div>
         </div>

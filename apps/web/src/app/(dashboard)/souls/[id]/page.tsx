@@ -6,12 +6,13 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useSoulsStore } from '@/stores/souls-store';
 import { useApi } from '@/hooks/useApi';
-import { Button, Input, Label, Textarea, Card, CardContent, CardHeader, CardTitle, Badge, CustomSelect, NumberStepper } from '@kairos/ui';
+import { Button, Input, Label, Textarea, Card, CardContent, CardHeader, CardTitle, Badge, CustomSelect, NumberStepper, StatusText } from '@kairos/ui';
+import { isAwaitingAction } from '@kairos/types';
 import { DateSelect } from '@/components/date-select';
 import { useToast } from '@/hooks/use-toast';
 import { ArrowLeft, Phone, Mail, MapPin, User, Calendar, AlertCircle } from 'lucide-react';
 import { useConfirm } from '@/components/confirm-dialog';
-import { formatShortDate, formatShortDateTime } from '@/lib/date-format';
+import { formatShortDate, formatShortDateTime } from '@kairos/core';
 
 interface FollowUpRecord {
   id: string;
@@ -109,8 +110,8 @@ export default function SoulDetailPage() {
       });
       if (response.success) {
         setFollowUps(response.data?.data || []);
-        if (response.data?.pagination) {
-          setFollowUpsPagination(response.data.pagination);
+        if (response.data?.meta) {
+          setFollowUpsPagination(response.data.meta);
         }
       }
     } catch (error) {
@@ -206,7 +207,7 @@ export default function SoulDetailPage() {
 
     const ok = await confirm({
       title: `Convert ${currentSoul.firstName} ${currentSoul.lastName} to an attendee?`,
-      description: 'A profile is created and linked to this soul record. They start as an attendee — once they complete the 4-week membership class, you can mark them as a confirmed Member from their profile.',
+      description: 'A profile is created and linked to this soul record. They start as an attendee. Once they complete the 4-week membership class, you can mark them as a confirmed Member from their profile.',
       confirmLabel: 'Convert',
     });
     if (!ok) return;
@@ -271,9 +272,10 @@ export default function SoulDetailPage() {
           </h1>
           <p className="text-muted-foreground">Soul Details</p>
         </div>
-        <Badge variant={currentSoul.status === 'Converted' ? 'default' : 'secondary'}>
-          {currentSoul.status}
-        </Badge>
+        <StatusText
+          label={currentSoul.status}
+          awaiting={isAwaitingAction('soul', currentSoul.status)}
+        />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

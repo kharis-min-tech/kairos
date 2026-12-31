@@ -3,7 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
 import {
-  fellowshipFollowups,
+  memberFollowups,
   fellowshipMembers,
   fellowships,
   members,
@@ -15,7 +15,15 @@ import {
   ValidationError,
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
-import { authHasAnyCapability } from '../lib/grants';
+import {
+  hasActiveAssignment,
+  assignedSubjectIds,
+  type FollowupContext,
+  type FollowupTier,
+} from '../lib/followup-tier';
+import { authHasAnyCapability, ANY_SCOPE } from '../lib/grants';
+import { dispatchConcernsRaised } from '../notifications/concerns';
+import { auditConcernAmendment } from '../followups/concern-audit';
 
 const DEFAULT_OVERDUE_DAYS = 7;
 
@@ -36,32 +44,104 @@ async function loadFellowship(db: Database, fellowshipId: string) {
 }
 
 function enforceBranchScope(auth: AuthContext, fellowship: { branchId: string }) {
-  if (authHasCapability(auth, 'branch:read')) return;
-  if (fellowship.branchId !== auth.branchId) {
-    throw new ForbiddenError('You can only access fellowships in your branch');
-  }
+  if (fellowship.branchId === auth.branchId) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId })) return;
+  throw new ForbiddenError('You can only access fellowships in your branch');
 }
 
-function enforceLeaderOrAbove(
-  auth: AuthContext,
-  fellowship: { id: string; leaderId: string | null; coLeaderId: string | null },
-) {
-  if (authHasCapability(auth, 'branch:read')) return;
-  const isFellowshipLead =
-    authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
+type FellowshipRow = {
+  id: string;
+  branchId: string;
+  leaderId: string | null;
+  coLeaderId: string | null;
+};
+
+function fellowshipContext(fellowship: FellowshipRow): FollowupContext {
+  return { kind: 'fellowship', branchId: fellowship.branchId, fellowshipId: fellowship.id };
+}
+
+/**
+ * Whether the caller is the fellowship's leadership, as opposed to somebody
+ * the leadership handed people to.
+ *
+ * Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+ * scope is true when the caller holds the capability over ANY branch, so a
+ * grant over one branch passed this check for every other one. A grant is
+ * effective only where it was granted; the model is attendance/service.ts.
+ */
+function isFellowshipLead(auth: AuthContext, fellowship: FellowshipRow): boolean {
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: fellowship.branchId })) return true;
+  const named =
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read') &&
     (fellowship.leaderId === auth.memberId || fellowship.coLeaderId === auth.memberId);
-  if (isFellowshipLead) {
+  if (named) {
     enforceScopeAllows(auth, 'fellowship', fellowship.id);
-    return;
+    return true;
   }
-  throw new ForbiddenError('Only fellowship leaders or above can perform this action');
+  return false;
 }
 
-async function enforceFellowshipAccess(db: Database, auth: AuthContext, fellowshipId: string) {
+/**
+ * What the caller is on this fellowship's follow-ups: `'lead'`, `'assignee'`,
+ * or refused. The department twin carries the full reasoning; this is
+ * deliberately the same shape, because the two services are near-identical and
+ * a divergence here would be a difference nobody intended.
+ *
+ * `subjectId` narrows the assignee test to one person. Pass it wherever the
+ * operation is ABOUT a member; omit it on the group-wide lists, where an
+ * assignee is asking for their own rows and the read narrowing decides what
+ * comes back.
+ */
+async function resolveFollowupTier(
+  db: Database,
+  auth: AuthContext,
+  fellowship: FellowshipRow,
+  subjectId?: string,
+): Promise<FollowupTier> {
+  if (isFellowshipLead(auth, fellowship)) return 'lead';
+
+  const ctx = fellowshipContext(fellowship);
+  const assigned = subjectId
+    ? await hasActiveAssignment(db, auth, ctx, subjectId)
+    : (await assignedSubjectIds(db, auth, ctx)).length > 0;
+
+  if (assigned) return 'assignee';
+
+  throw new ForbiddenError(
+    'Only fellowship leaders, or someone assigned this member, can perform this action',
+  );
+}
+
+/**
+ * The read narrowing that makes the tier real. See the department twin: an
+ * assignee who could read the leader's notes would have been handed the
+ * fellowship's whole pastoral record by being given one person to ring.
+ */
+function narrowToOwnRows(tier: FollowupTier, auth: AuthContext) {
+  return tier === 'assignee' ? [eq(memberFollowups.recordedById, auth.memberId)] : [];
+}
+
+/**
+ * Load the fellowship, check the branch, and resolve the caller's tier.
+ *
+ * Returns both, because every caller needs the tier to narrow its reads and
+ * the row to know the branch. It used to return the row alone, which is what
+ * made the lead-or-nothing guard invisible at the call sites.
+ */
+async function enforceFellowshipAccess(
+  db: Database,
+  auth: AuthContext,
+  fellowshipId: string,
+  subjectId?: string,
+): Promise<{ fellowship: FellowshipRow; tier: FollowupTier }> {
   const fellowship = await loadFellowship(db, fellowshipId);
   enforceBranchScope(auth, fellowship);
-  enforceLeaderOrAbove(auth, fellowship);
-  return fellowship;
+  const tier = await resolveFollowupTier(db, auth, fellowship, subjectId);
+  return { fellowship, tier };
 }
 
 async function ensureMemberInFellowship(
@@ -90,6 +170,19 @@ export interface CreateFellowshipFollowupInput {
   notes?: string | null;
   nextFollowUpDate?: string | null;
   assignedToId?: string | null;
+  // 0046 visit-shape fields
+  type?: 'contact' | 'visit';
+  methods?: string[];
+  contactReached?: boolean;
+  interestLevel?: 'interested' | 'not_interested' | 'undecided';
+  visitKind?: 'in_person' | 'virtual';
+  visitAnnounced?: boolean;
+  visitArrivalAt?: string;
+  visitDepartureAt?: string;
+  visitOutcome?: 'present' | 'not_present' | 'rescheduled';
+  companionMemberIds?: string[];
+  welfareConcern?: boolean;
+  safeguardingConcern?: boolean;
 }
 
 export async function createFellowshipFollowup(
@@ -99,7 +192,11 @@ export async function createFellowshipFollowup(
   memberId: string,
   input: CreateFellowshipFollowupInput,
 ) {
-  await enforceFellowshipAccess(db, auth, fellowshipId);
+  // Narrowed to the subject: being handed Grace must not let a member log on
+  // Michael. An assignee who may log may also raise a welfare or safeguarding
+  // concern from the same form — anyone who can log can flag (ruled
+  // 09/12/2026). They put something into the inbox; they still cannot read it.
+  const { fellowship } = await enforceFellowshipAccess(db, auth, fellowshipId, memberId);
 
   if (input.durationMinutes !== undefined && input.durationMinutes !== null && input.durationMinutes < 1) {
     throw new ValidationError('Duration must be at least 1 minute');
@@ -108,9 +205,12 @@ export async function createFellowshipFollowup(
   await ensureMemberInFellowship(db, fellowshipId, memberId);
 
   const [created] = await db
-    .insert(fellowshipFollowups)
+    .insert(memberFollowups)
     .values({
+      // Declared, not inferred — see departments/followups-service.ts.
+      contextKind: 'fellowship',
       fellowshipId,
+      branchId: fellowship.branchId,
       memberId,
       recordedById: auth.memberId,
       assignedToId: input.assignedToId ?? null,
@@ -120,8 +220,30 @@ export async function createFellowshipFollowup(
       durationMinutes: input.durationMinutes ?? null,
       notes: input.notes ?? null,
       nextFollowUpDate: input.nextFollowUpDate ?? null,
+      type: input.type ?? 'contact',
+      methods: input.methods ?? null,
+      contactReached: input.contactReached ?? null,
+      interestLevel: input.interestLevel ?? null,
+      visitKind: input.visitKind ?? null,
+      visitAnnounced: input.visitAnnounced ?? null,
+      visitArrivalAt: input.visitArrivalAt ? new Date(input.visitArrivalAt) : null,
+      visitDepartureAt: input.visitDepartureAt ? new Date(input.visitDepartureAt) : null,
+      visitOutcome: input.visitOutcome ?? null,
+      companionMemberIds: input.companionMemberIds ?? null,
+      welfareConcern: input.welfareConcern ?? false,
+      safeguardingConcern: input.safeguardingConcern ?? false,
     })
     .returning();
+
+  // Awaited, not floated: CF Workers cancel un-awaited promises the moment the
+  // response returns. dispatchConcernsRaised swallows its own errors, so this
+  // cannot fail the write that has already happened.
+  await dispatchConcernsRaised(db, {
+    branchId: fellowship.branchId,
+    followupId: created!.id,
+    welfare: created!.welfareConcern,
+    safeguarding: created!.safeguardingConcern,
+  });
 
   return created!;
 }
@@ -134,6 +256,18 @@ export interface UpdateFellowshipFollowupInput {
   notes?: string | null;
   nextFollowUpDate?: string | null;
   assignedToId?: string | null;
+  type?: 'contact' | 'visit';
+  methods?: string[] | null;
+  contactReached?: boolean | null;
+  interestLevel?: 'interested' | 'not_interested' | 'undecided' | null;
+  visitKind?: 'in_person' | 'virtual' | null;
+  visitAnnounced?: boolean | null;
+  visitArrivalAt?: string | null;
+  visitDepartureAt?: string | null;
+  visitOutcome?: 'present' | 'not_present' | 'rescheduled' | null;
+  companionMemberIds?: string[] | null;
+  welfareConcern?: boolean;
+  safeguardingConcern?: boolean;
 }
 
 export async function updateFellowshipFollowup(
@@ -143,18 +277,34 @@ export async function updateFellowshipFollowup(
   followupId: string,
   input: UpdateFellowshipFollowupInput,
 ) {
-  await enforceFellowshipAccess(db, auth, fellowshipId);
+  const { fellowship, tier } = await enforceFellowshipAccess(db, auth, fellowshipId);
 
   const [existing] = await db
     .select({
-      id: fellowshipFollowups.id,
-      fellowshipId: fellowshipFollowups.fellowshipId,
+      id: memberFollowups.id,
+      fellowshipId: memberFollowups.fellowshipId,
+      // Selected for the assignee check below. The department twin always had
+      // it; this one did not, because until the tier existed nobody but the
+      // leadership could reach this function at all.
+      recordedById: memberFollowups.recordedById,
+      // Read before the patch so the concern dispatch below can tell a flag
+      // being raised from a flag that was already set.
+      welfareConcern: memberFollowups.welfareConcern,
+      safeguardingConcern: memberFollowups.safeguardingConcern,
     })
-    .from(fellowshipFollowups)
-    .where(eq(fellowshipFollowups.id, followupId));
+    .from(memberFollowups)
+    .where(eq(memberFollowups.id, followupId));
 
   if (!existing || existing.fellowshipId !== fellowshipId) {
     throw new NotFoundError('Followup not found');
+  }
+
+  // An assignee corrects their own record and nobody else's. A follow-up is
+  // never deletable and editing is the only fix, so letting an assignee edit
+  // the leader's notes would hand them the only mutation path there is over
+  // somebody else's account of a conversation.
+  if (tier === 'assignee' && existing.recordedById !== auth.memberId) {
+    throw new ForbiddenError('You can only edit follow-ups you recorded');
   }
 
   if (input.durationMinutes !== undefined && input.durationMinutes !== null && input.durationMinutes < 1) {
@@ -169,39 +319,57 @@ export async function updateFellowshipFollowup(
   if (input.notes !== undefined) patch.notes = input.notes;
   if (input.nextFollowUpDate !== undefined) patch.nextFollowUpDate = input.nextFollowUpDate;
   if (input.assignedToId !== undefined) patch.assignedToId = input.assignedToId;
+  // The 0046 visit-shape fields. Every one was declared on the input interface
+  // AND accepted by the Zod schema, and none was ever written: the patch
+  // stopped at assignedToId, so the route returned 200 and the unchanged row
+  // while the caller believed the edit had landed. Same defect as the
+  // department twin. The two concern flags are the half that matters here.
+  if (input.type !== undefined) patch.type = input.type;
+  if (input.methods !== undefined) patch.methods = input.methods;
+  if (input.contactReached !== undefined) patch.contactReached = input.contactReached;
+  if (input.interestLevel !== undefined) patch.interestLevel = input.interestLevel;
+  if (input.visitKind !== undefined) patch.visitKind = input.visitKind;
+  if (input.visitAnnounced !== undefined) patch.visitAnnounced = input.visitAnnounced;
+  if (input.visitArrivalAt !== undefined) {
+    patch.visitArrivalAt = input.visitArrivalAt ? new Date(input.visitArrivalAt) : null;
+  }
+  if (input.visitDepartureAt !== undefined) {
+    patch.visitDepartureAt = input.visitDepartureAt ? new Date(input.visitDepartureAt) : null;
+  }
+  if (input.visitOutcome !== undefined) patch.visitOutcome = input.visitOutcome;
+  if (input.companionMemberIds !== undefined) patch.companionMemberIds = input.companionMemberIds;
+  if (input.welfareConcern !== undefined) patch.welfareConcern = input.welfareConcern;
+  if (input.safeguardingConcern !== undefined) patch.safeguardingConcern = input.safeguardingConcern;
 
   const [updated] = await db
-    .update(fellowshipFollowups)
+    .update(memberFollowups)
     .set(patch)
-    .where(eq(fellowshipFollowups.id, followupId))
+    .where(eq(memberFollowups.id, followupId))
     .returning();
+
+  // Unticking the box is the delete we took away, so it is written down.
+  await auditConcernAmendment(db, auth, {
+    followupId,
+    branchId: fellowship.branchId,
+    contextKind: 'fellowship',
+    before: existing,
+    after: updated!,
+  });
+
+  // Only on the false -> true transition. Editing the notes on a row that
+  // already carries a concern must not re-announce it, or the inbox trains its
+  // readers to ignore the alert. Unticking and re-ticking does tell again,
+  // which is correct: that is a concern being raised afresh.
+  await dispatchConcernsRaised(db, {
+    branchId: fellowship.branchId,
+    followupId,
+    welfare: updated!.welfareConcern && !existing.welfareConcern,
+    safeguarding: updated!.safeguardingConcern && !existing.safeguardingConcern,
+  });
 
   return updated!;
 }
 
-export async function deleteFellowshipFollowup(
-  db: Database,
-  auth: AuthContext,
-  fellowshipId: string,
-  followupId: string,
-) {
-  await enforceFellowshipAccess(db, auth, fellowshipId);
-
-  const [existing] = await db
-    .select({
-      id: fellowshipFollowups.id,
-      fellowshipId: fellowshipFollowups.fellowshipId,
-    })
-    .from(fellowshipFollowups)
-    .where(eq(fellowshipFollowups.id, followupId));
-
-  if (!existing || existing.fellowshipId !== fellowshipId) {
-    throw new NotFoundError('Followup not found');
-  }
-
-  await db.delete(fellowshipFollowups).where(eq(fellowshipFollowups.id, followupId));
-  return { id: followupId };
-}
 
 export async function listFellowshipFollowupsForMember(
   db: Database,
@@ -209,42 +377,48 @@ export async function listFellowshipFollowupsForMember(
   fellowshipId: string,
   memberId: string,
 ) {
-  await enforceFellowshipAccess(db, auth, fellowshipId);
+  // Narrowed to the subject: an assignee holding Grace cannot read Michael's
+  // history by asking for it directly.
+  const { tier } = await enforceFellowshipAccess(db, auth, fellowshipId, memberId);
 
   const recordedBy = alias(members, 'recorded_by');
   const assignedTo = alias(members, 'assigned_to');
 
   return db
     .select({
-      id: fellowshipFollowups.id,
-      fellowshipId: fellowshipFollowups.fellowshipId,
-      memberId: fellowshipFollowups.memberId,
-      recordedById: fellowshipFollowups.recordedById,
+      id: memberFollowups.id,
+      fellowshipId: memberFollowups.fellowshipId,
+      memberId: memberFollowups.memberId,
+      recordedById: memberFollowups.recordedById,
       recordedByFirstName: recordedBy.firstName,
       recordedByLastName: recordedBy.lastName,
-      assignedToId: fellowshipFollowups.assignedToId,
+      assignedToId: memberFollowups.assignedToId,
       assignedToFirstName: assignedTo.firstName,
       assignedToLastName: assignedTo.lastName,
-      contactedAt: fellowshipFollowups.contactedAt,
-      contactMethod: fellowshipFollowups.contactMethod,
-      contactStatus: fellowshipFollowups.contactStatus,
-      durationMinutes: fellowshipFollowups.durationMinutes,
-      notes: fellowshipFollowups.notes,
-      nextFollowUpDate: fellowshipFollowups.nextFollowUpDate,
-      createdAt: fellowshipFollowups.createdAt,
-      updatedAt: fellowshipFollowups.updatedAt,
-      daysSinceFollowup: sql<number>`EXTRACT(DAY FROM NOW() - ${fellowshipFollowups.contactedAt})::int`,
+      contactedAt: memberFollowups.contactedAt,
+      contactMethod: memberFollowups.contactMethod,
+      contactStatus: memberFollowups.contactStatus,
+      durationMinutes: memberFollowups.durationMinutes,
+      notes: memberFollowups.notes,
+      nextFollowUpDate: memberFollowups.nextFollowUpDate,
+      createdAt: memberFollowups.createdAt,
+      updatedAt: memberFollowups.updatedAt,
+      daysSinceFollowup: sql<number>`EXTRACT(DAY FROM NOW() - ${memberFollowups.contactedAt})::int`,
     })
-    .from(fellowshipFollowups)
-    .leftJoin(recordedBy, eq(fellowshipFollowups.recordedById, recordedBy.id))
-    .leftJoin(assignedTo, eq(fellowshipFollowups.assignedToId, assignedTo.id))
+    .from(memberFollowups)
+    .leftJoin(recordedBy, eq(memberFollowups.recordedById, recordedBy.id))
+    .leftJoin(assignedTo, eq(memberFollowups.assignedToId, assignedTo.id))
     .where(
       and(
-        eq(fellowshipFollowups.fellowshipId, fellowshipId),
-        eq(fellowshipFollowups.memberId, memberId),
+        eq(memberFollowups.fellowshipId, fellowshipId),
+        eq(memberFollowups.memberId, memberId),
+        // An assignee sees what they recorded, not the leader's notes on the
+        // same person. This spread is the tier doing work rather than
+        // describing itself.
+        ...narrowToOwnRows(tier, auth),
       ),
     )
-    .orderBy(desc(fellowshipFollowups.contactedAt));
+    .orderBy(desc(memberFollowups.contactedAt));
 }
 
 export async function listFellowshipFollowups(
@@ -253,18 +427,24 @@ export async function listFellowshipFollowups(
   fellowshipId: string,
   query: { limit?: number; days?: number; memberId?: string },
 ) {
-  await enforceFellowshipAccess(db, auth, fellowshipId);
+  // No subject: a group-wide list is an assignee asking for their own rows,
+  // and the narrowing below decides which. Passing a subject here would refuse
+  // an assignee the list entirely.
+  const { tier } = await enforceFellowshipAccess(db, auth, fellowshipId);
 
   const limit = query.limit ?? 50;
-  const conditions = [eq(fellowshipFollowups.fellowshipId, fellowshipId)];
+  const conditions = [
+    eq(memberFollowups.fellowshipId, fellowshipId),
+    ...narrowToOwnRows(tier, auth),
+  ];
 
   if (query.days !== undefined) {
     conditions.push(
-      sql`${fellowshipFollowups.contactedAt} >= NOW() - (${query.days} || ' days')::interval`,
+      sql`${memberFollowups.contactedAt} >= NOW() - (${query.days} || ' days')::interval`,
     );
   }
   if (query.memberId) {
-    conditions.push(eq(fellowshipFollowups.memberId, query.memberId));
+    conditions.push(eq(memberFollowups.memberId, query.memberId));
   }
 
   const subject = alias(members, 'subject');
@@ -273,33 +453,33 @@ export async function listFellowshipFollowups(
 
   return db
     .select({
-      id: fellowshipFollowups.id,
-      fellowshipId: fellowshipFollowups.fellowshipId,
-      memberId: fellowshipFollowups.memberId,
+      id: memberFollowups.id,
+      fellowshipId: memberFollowups.fellowshipId,
+      memberId: memberFollowups.memberId,
       memberFirstName: subject.firstName,
       memberLastName: subject.lastName,
-      recordedById: fellowshipFollowups.recordedById,
+      recordedById: memberFollowups.recordedById,
       recordedByFirstName: recordedBy.firstName,
       recordedByLastName: recordedBy.lastName,
-      assignedToId: fellowshipFollowups.assignedToId,
+      assignedToId: memberFollowups.assignedToId,
       assignedToFirstName: assignedTo.firstName,
       assignedToLastName: assignedTo.lastName,
-      contactedAt: fellowshipFollowups.contactedAt,
-      contactMethod: fellowshipFollowups.contactMethod,
-      contactStatus: fellowshipFollowups.contactStatus,
-      durationMinutes: fellowshipFollowups.durationMinutes,
-      notes: fellowshipFollowups.notes,
-      nextFollowUpDate: fellowshipFollowups.nextFollowUpDate,
-      createdAt: fellowshipFollowups.createdAt,
-      updatedAt: fellowshipFollowups.updatedAt,
-      daysSinceFollowup: sql<number>`EXTRACT(DAY FROM NOW() - ${fellowshipFollowups.contactedAt})::int`,
+      contactedAt: memberFollowups.contactedAt,
+      contactMethod: memberFollowups.contactMethod,
+      contactStatus: memberFollowups.contactStatus,
+      durationMinutes: memberFollowups.durationMinutes,
+      notes: memberFollowups.notes,
+      nextFollowUpDate: memberFollowups.nextFollowUpDate,
+      createdAt: memberFollowups.createdAt,
+      updatedAt: memberFollowups.updatedAt,
+      daysSinceFollowup: sql<number>`EXTRACT(DAY FROM NOW() - ${memberFollowups.contactedAt})::int`,
     })
-    .from(fellowshipFollowups)
-    .leftJoin(subject, eq(fellowshipFollowups.memberId, subject.id))
-    .leftJoin(recordedBy, eq(fellowshipFollowups.recordedById, recordedBy.id))
-    .leftJoin(assignedTo, eq(fellowshipFollowups.assignedToId, assignedTo.id))
+    .from(memberFollowups)
+    .leftJoin(subject, eq(memberFollowups.memberId, subject.id))
+    .leftJoin(recordedBy, eq(memberFollowups.recordedById, recordedBy.id))
+    .leftJoin(assignedTo, eq(memberFollowups.assignedToId, assignedTo.id))
     .where(and(...conditions))
-    .orderBy(desc(fellowshipFollowups.contactedAt))
+    .orderBy(desc(memberFollowups.contactedAt))
     .limit(limit);
 }
 
@@ -309,7 +489,7 @@ export async function listOverdueFellowshipFollowups(
   fellowshipId: string,
   days: number = DEFAULT_OVERDUE_DAYS,
 ) {
-  await enforceFellowshipAccess(db, auth, fellowshipId);
+  const { fellowship, tier } = await enforceFellowshipAccess(db, auth, fellowshipId);
 
   const roster = await db
     .select({
@@ -330,29 +510,44 @@ export async function listOverdueFellowshipFollowups(
 
   if (roster.length === 0) return [];
 
-  const memberIds = roster.map((r) => r.memberId);
+  // An assignee's overdue list is the people they hold, not the fellowship's.
+  // The narrowing is on the ROSTER rather than on the follow-ups, because an
+  // overdue row is produced by the ABSENCE of a follow-up: filtering the
+  // follow-ups would leave every unheld member looking overdue to everybody.
+  const mineOnly =
+    tier === 'assignee'
+      ? new Set(await assignedSubjectIds(db, auth, fellowshipContext(fellowship)))
+      : null;
+  const visible = mineOnly ? roster.filter((r) => mineOnly.has(r.memberId)) : roster;
+
+  if (visible.length === 0) return [];
+
+  const memberIds = visible.map((r) => r.memberId);
   const lastFollowups = await db
     .select({
-      memberId: fellowshipFollowups.memberId,
-      lastContactedAt: sql<Date | null>`MAX(${fellowshipFollowups.contactedAt})`,
+      memberId: memberFollowups.memberId,
+      // String at runtime, not a Date — see me/service.ts. Safe here only
+      // because the consumer below coerces through `new Date`.
+      lastContactedAt: sql<Date | string | null>`MAX(${memberFollowups.contactedAt})`,
     })
-    .from(fellowshipFollowups)
+    .from(memberFollowups)
     .where(
       and(
-        eq(fellowshipFollowups.fellowshipId, fellowshipId),
-        inArray(fellowshipFollowups.memberId, memberIds),
+        eq(memberFollowups.fellowshipId, fellowshipId),
+        inArray(memberFollowups.memberId, memberIds),
       ),
     )
-    .groupBy(fellowshipFollowups.memberId);
+    .groupBy(memberFollowups.memberId);
 
-  const lastByMember = new Map<string, Date | null>();
+  // Date | string because the aggregate is a string at runtime (see above).
+  const lastByMember = new Map<string, Date | string | null>();
   for (const r of lastFollowups) {
     lastByMember.set(r.memberId, r.lastContactedAt);
   }
 
   const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
 
-  return roster
+  return visible
     .map((member) => {
       const last = lastByMember.get(member.memberId) ?? null;
       const lastDate = last ? new Date(last) : null;

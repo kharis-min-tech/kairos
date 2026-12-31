@@ -13,9 +13,11 @@ import {
   ClipboardList,
   Archive,
   ChevronRight,
+  PenLine,
+  HeartHandshake,
+  House,
 } from 'lucide-react';
-import { FORM_TYPES, FORM_META } from './_lib/form-meta';
-import type { FormType } from '@kairos/types';
+import { FORM_DEFINITIONS, FORM_TYPES, type FormType } from '@kairos/types';
 
 const FORM_ICONS: Record<FormType, React.ReactNode> = {
   first_time_visitor: <UserPlus className="h-6 w-6" />,
@@ -24,6 +26,9 @@ const FORM_ICONS: Record<FormType, React.ReactNode> = {
   testimony: <MessageSquareQuote className="h-6 w-6" />,
   baby_naming: <Baby className="h-6 w-6" />,
   baby_dedication: <HandHeart className="h-6 w-6" />,
+  signature_request: <PenLine className="h-6 w-6" />,
+  marriage_pack: <HeartHandshake className="h-6 w-6" />,
+  kgroup_host: <House className="h-6 w-6" />,
 };
 
 export default function FormsLandingPage() {
@@ -43,17 +48,17 @@ export default function FormsLandingPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {FORM_TYPES.map((type) => {
-          const meta = FORM_META[type];
+          const definition = FORM_DEFINITIONS[type];
           return (
             <Link key={type} href={`/forms/${type}`} className="group">
               <Card className="h-full transition-shadow hover:shadow-ambient">
                 <CardContent className="flex h-full flex-col gap-3 py-6">
-                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-lg bg-[#5D3FD3]/10 text-[#5D3FD3]">
+                  <span className="inline-flex h-12 w-12 items-center justify-center text-muted-foreground">
                     {FORM_ICONS[type]}
                   </span>
                   <div className="flex-1">
-                    <h2 className="font-semibold text-foreground">{meta.title}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">{meta.description}</p>
+                    <h2 className="font-semibold text-foreground">{definition.title}</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">{definition.description}</p>
                   </div>
                   <span className="inline-flex items-center gap-1 text-sm font-medium text-[#5D3FD3] group-hover:gap-2 transition-all">
                     Open form <ChevronRight className="h-4 w-4" />
@@ -65,6 +70,15 @@ export default function FormsLandingPage() {
         })}
       </div>
 
+      {/* Everyone has a paper trail, whatever else they can see. Not gated:
+          the list behind it is `submittedBy = me`. */}
+      <Link
+        href="/forms/my-submissions"
+        className="inline-flex items-center gap-1 text-sm font-medium text-[#5D3FD3] hover:gap-2 transition-all"
+      >
+        See my submissions <ChevronRight className="h-4 w-4" />
+      </Link>
+
       {showAdminSection ? (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-foreground">Administration</h2>
@@ -73,7 +87,7 @@ export default function FormsLandingPage() {
               <Link href="/forms/submissions" className="group">
                 <Card className="transition-shadow hover:shadow-ambient">
                   <CardContent className="flex items-center gap-4 py-5">
-                    <span className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-[#5D3FD3]/10 text-[#5D3FD3]">
+                    <span className="inline-flex h-11 w-11 items-center justify-center text-muted-foreground">
                       <ClipboardList className="h-5 w-5" />
                     </span>
                     <div className="flex-1">
@@ -90,7 +104,7 @@ export default function FormsLandingPage() {
               <Link href="/forms/attendees" className="group">
                 <Card className="transition-shadow hover:shadow-ambient">
                   <CardContent className="flex items-center gap-4 py-5">
-                    <span className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-[#5D3FD3]/10 text-[#5D3FD3]">
+                    <span className="inline-flex h-11 w-11 items-center justify-center text-muted-foreground">
                       <Archive className="h-5 w-5" />
                     </span>
                     <div className="flex-1">

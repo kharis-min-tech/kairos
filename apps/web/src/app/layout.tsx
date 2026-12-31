@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
-import 'leaflet/dist/leaflet.css';
+import 'mapbox-gl/dist/mapbox-gl.css';
 import { Providers } from '@/components/providers';
 import { Toaster } from 'sonner';
 
@@ -9,8 +9,8 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
-  title: 'Kairos — Church Administration',
-  description: 'Multi-branch church administration platform',
+  title: 'iKharis',
+  description: 'The central church administration platform',
   icons: {
     icon: '/logo.png',
     apple: '/logo.png',

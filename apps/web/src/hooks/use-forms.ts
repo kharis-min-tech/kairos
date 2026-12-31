@@ -12,6 +12,7 @@ import type {
   ListDormantAttendeesParams,
   ArchiveAttendeesRequest,
   ListDormantVisitorsParams,
+  PageParams,
 } from '@kairos/types';
 
 // ── Caller capabilities (drives /forms landing + filter gating) ──
@@ -168,5 +169,19 @@ export function useArchiveVisitors() {
       return res.data!;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['forms', 'visitors'] }),
+  });
+}
+
+/**
+ * The caller's own submissions, across every branch.
+ *
+ * No visibility gate behind this: it filters on `submittedBy = me`, so it is a
+ * personal paper trail rather than a review surface. The endpoint and this
+ * client method both existed for months with nothing on web calling them.
+ */
+export function useMyFormSubmissions(params?: PageParams) {
+  return useQuery({
+    queryKey: ['forms', 'me', 'submissions', params],
+    queryFn: async () => (await api.forms.mySubmissions(params)).data!,
   });
 }

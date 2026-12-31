@@ -1,0 +1,107 @@
+appId: com.kharis.kairos
+name: Persona nav — sign one role in and land on the More tab
+tags:
+  - rbac
+  - navigation
+# No `env:` block at all. PERSONA, EMAIL and PASSWORD all come from `--env`.
+#
+# In Maestro 2.13 a default declared here BEATS the value passed with `--env`,
+# and it is not limited to the empty defaults 10-login.yaml warns about. Both
+# halves of that were learned the hard way in one sitting:
+#
+#   EMAIL: "set-me@example.com"  → the flow typed that address, the API
+#     answered 401, and the run failed on an assertion three steps later
+#     with nothing pointing at the cause. The screenshot showed
+#     "set-me@example.com" sitting in the email field.
+#   PERSONA: "unknown"           → every screenshot was named "unknown-*",
+#     silently, so eleven persona runs would have overwritten each other.
+#
+# A variable that must come from the caller gets no default. Ever.
+---
+# Sign one persona in and leave the app sitting on the More tab. The CAPTURE
+# is the runner's job, not this flow's: `takeScreenshot` reported COMPLETED
+# and left no file anywhere findable in Maestro 2.13, while `adb exec-out
+# screencap` and `uiautomator dump` are dependable and give something better —
+# the view hierarchy, which lists every heading and count whether or not it is
+# scrolled into frame.
+#
+# So Maestro does what it is good at (typing into a real login form) and adb
+# does the rest. Run once per role by `scripts/persona-shots.sh`.
+#
+# ── Why it inlines the login instead of reusing 10-login.yaml ─────────────
+#
+# `runFlow` with an `env:` block did not substitute: the run sat on
+# `Input text ${EMAIL}` with the literal string, because EMAIL is not declared
+# in this flow's own frontmatter and a subflow cannot inherit what its parent
+# never had. Declaring it is the opposite trap, and a worse one — see the
+# note on the env block below. Self-contained, taking EMAIL and PASSWORD only
+# from `--env`, is the shape that fails neither way.
+#
+# ── Why clearState ────────────────────────────────────────────────────────
+#
+# Each persona must start signed out. Without `clearKeychain` the previous
+# persona's refresh token survives in the keychain and the app resumes their
+# session — every screenshot would then show whoever ran first.
+
+- launchApp:
+    clearState: true
+    clearKeychain: true
+
+- extendedWaitUntil:
+    visible:
+      text: "Sign in"
+    timeout: 30000
+
+# No `hideKeyboard` between the fields.
+#
+# On Android, Maestro implements `hideKeyboard` as a BACK press. The login
+# screen is the root of its stack, so when the keyboard is not actually up —
+# which it often is not, a beat after `inputText` — back does not dismiss a
+# keyboard, it exits the app. The step still reports COMPLETED, and the next
+# one fails with "Element not found: login-password" because there is no app
+# on screen any more. The screenshot was the Android home screen.
+#
+# Both fields sit above the keyboard at this screen size, so they can be
+# tapped straight through. The keyboard is dismissed once, at the end, by
+# pressing enter on the password field.
+- tapOn:
+    id: "login-email"
+- inputText: ${EMAIL}
+
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- pressKey: Enter
+
+- tapOn:
+    text: "Sign in"
+    index: 1
+
+# Landing on Home proves the session took and no policy gate intervened.
+- extendedWaitUntil:
+    visible:
+      text: "Home"
+    timeout: 30000
+
+# Reached by deep link, not by tapping the tab.
+#
+# Metro's LogBox toast ("Open debugger to view warnings") renders across the
+# bottom of the screen and its touch area covers the tab bar, so a tap on
+# "More" is swallowed. Maestro reports the tap COMPLETED — it found the text
+# and tapped its coordinates — and the assertion fails a step later on a
+# screen that never changed. The toast reappears on every new warning, so
+# dismissing it is a race; routing round it is not.
+#
+# The warnings themselves are worth fixing separately: expo-router treats the
+# `_form.tsx` files under `app/` as routes and complains they export no
+# component. `__tests__/routes-dir-contains-only-routes.test.ts` already
+# states the principle — "app/ is a filesystem router, not a source folder" —
+# and these files break it.
+- openLink: kairos:///more
+
+# Headers render UPPERCASE via `textTransform` but carry a mixed-case
+# accessibility label, which is what this matches.
+- extendedWaitUntil:
+    visible:
+      text: "For you"
+    timeout: 15000

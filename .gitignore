@@ -11,3 +11,52 @@ test-results
 .claude/worktrees
 .vscode/
 grant-proposal/
+
+# Windows/WSL mark-of-the-web metadata
+*:Zone.Identifier
+
+# Android signing keystores — private material. `eas credentials --download`
+# drops these into apps/mobile/; they must never be committed.
+*.jks
+*.keystore
+# Local dev server logs (scripts/local-up.ps1)
+.local-logs/
+
+# Generated tutorial clips — produced by tools/tour-video, never committed.
+apps/docs/public/clips/
+
+# A build run out of the way of a live dev server (see next.config.ts).
+apps/web/.next-build/
+
+# VitePress build output and dep cache (apps/docs)
+apps/docs/.vitepress/cache/
+apps/docs/.vitepress/dist/
+
+# Docs media. Screenshots and how-to clips live in the ikharis-media R2
+# bucket, not here: 12 MB of binaries that every clone carries forever and
+# that show up as unreadable diffs in any pull request touching them. They are
+# uploaded by scripts/video/publish-assets.mjs and the pages find them through
+# apps/docs/.vitepress/asset-manifest.json, which IS committed because it is
+# the only record of which bytes a page is asking for.
+apps/docs/public/screenshots/
+scripts/video/.build/
+
+# Remotion promo video project. Self-contained, rendered output lives in
+# promo-video/out, and nothing in the app or the docs imports from it.
+promo-video/
+
+# Cloudflare Wrangler local state, and a stray probe file.
+.wrangler/
+.probe
+
+# Persona screenshot output (scripts/persona-shots.sh)
+scripts/.out/
+
+# Impeccable design-hook state, written into the repo root by the hook itself.
+.impeccable/
+
+# Gift Aid migration exports. Donor names, addresses and financial
+# declarations. Never commit these; delete them once the import verifies.
+giftaid*.jsonl
+giftaid*.manifest.json
+giftaid*.branch-map.json

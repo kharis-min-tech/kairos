@@ -5,14 +5,20 @@ export const runtime = 'edge';
 import { use } from 'react';
 import Link from 'next/link';
 import { Button } from '@kairos/ui';
-import { isFormType } from '../_lib/form-meta';
-import { AltarCallForm } from './_components/altar-call-form';
-import { BaptismForm } from './_components/baptism-form';
-import { TestimonyForm } from './_components/testimony-form';
-import { BabyForm } from './_components/baby-form';
 import { DeclarativeForm } from './_components/declarative-form';
-import { FORM_DEFINITIONS } from '@kairos/types';
+import { FORM_DEFINITIONS, isFormType } from '@kairos/types';
 
+/**
+ * Every form renders from its definition.
+ *
+ * There used to be a bespoke component per form beside the declarative
+ * renderer, and the two drifted: web's baby forms asked for parent names where
+ * mobile captured references, and web's testimony used Yes/No radios where the
+ * definition used checkboxes. The questions matched by nobody's decision in
+ * particular. One renderer, one definition per form, one set of questions on
+ * both platforms — including the success copy, which mobile previously had no
+ * way to reach.
+ */
 export default function FormFillPage({
   params,
 }: {
@@ -20,7 +26,9 @@ export default function FormFillPage({
 }) {
   const { formType } = use(params);
 
-  if (!isFormType(formType)) {
+  const definition = isFormType(formType) ? FORM_DEFINITIONS[formType] : undefined;
+
+  if (!definition) {
     return (
       <div className="mx-auto max-w-md py-16 text-center">
         <h1 className="text-2xl font-bold text-foreground">Form not found</h1>
@@ -34,28 +42,5 @@ export default function FormFillPage({
     );
   }
 
-  switch (formType) {
-    case 'first_time_visitor': {
-      const definition = FORM_DEFINITIONS.first_time_visitor!;
-      return (
-        <DeclarativeForm
-          definition={definition}
-          successTitle="Welcome recorded"
-          successMessage="Thank you for visiting. A leader will reach out to you soon."
-        />
-      );
-    }
-    case 'altar_call':
-      return <AltarCallForm />;
-    case 'baptism':
-      return <BaptismForm />;
-    case 'testimony':
-      return <TestimonyForm />;
-    case 'baby_naming':
-      return <BabyForm mode="baby_naming" />;
-    case 'baby_dedication':
-      return <BabyForm mode="baby_dedication" />;
-    default:
-      return null;
-  }
+  return <DeclarativeForm definition={definition} />;
 }

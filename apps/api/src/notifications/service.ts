@@ -10,6 +10,7 @@ import {
   NOTIFICATION_DEFAULT_CADENCE,
   NotificationCategory,
   NotificationCadence,
+  isAlwaysOnCategory,
   type NotificationEventType,
 } from '@kairos/types';
 import { logger, sendNotificationEmail } from '@kairos/utils';
@@ -57,7 +58,9 @@ async function loadPreferences(
 
   for (const memberId of memberIds) {
     const row = stored.get(memberId);
-    if (category === NotificationCategory.Security) {
+    // A stored row for a locked category is ignored rather than honoured. It
+    // can exist: rows written before a category became locked stay behind.
+    if (isAlwaysOnCategory(category)) {
       out.set(memberId, { category, enabled: true, cadence: 'immediate' });
       continue;
     }
@@ -118,7 +121,21 @@ export async function dispatchNotification(
   }
 
   const uniqueRecipients = Array.from(new Set(input.recipientMemberIds));
-  if (uniqueRecipients.length === 0) return;
+  if (uniqueRecipients.length === 0) {
+    // "This branch has no Safeguarding Lead, so nobody was told" used to be a
+    // bare `return`: no log line, no `notification_events` row, nothing to
+    // find afterwards. An event with no recipients is almost never correct,
+    // and for the safeguarding and lifecycle categories it is the exact shape
+    // of a missing appointment. Warned rather than thrown, because the caller
+    // is a user-facing flow that must not fail over a notification.
+    logger.warn('notification: no recipients', {
+      eventType: input.eventType,
+      branchId: input.branchId ?? null,
+      subjectType: input.subjectType ?? null,
+      subjectId: input.subjectId ?? null,
+    });
+    return;
+  }
 
   try {
     const [recipients, prefs] = await Promise.all([
@@ -127,6 +144,14 @@ export async function dispatchNotification(
     ]);
 
     const activeRecipients = recipients.filter((r) => r.isActive && r.email);
+
+    // The other way to reach nobody. Recipients were resolved, so the branch
+    // does have a Lead, and yet none of them is reachable: deactivated
+    // accounts, missing email addresses, or every one of them opted out. That
+    // is a different diagnosis from "nobody holds the role" and the counts
+    // below separate the three, because a deactivated Safeguarding Lead still
+    // holds the grant and so looks fine from the rota.
+    let queued = 0;
 
     for (const r of activeRecipients) {
       const pref = prefs.get(r.id);
@@ -141,6 +166,8 @@ export async function dispatchNotification(
         payload: input.payload as NewNotificationEvent['payload'],
         branchId: input.branchId ?? null,
       };
+
+      queued += 1;
 
       if (pref.cadence === NotificationCadence.DigestDaily) {
         await db.insert(notificationEvents).values(baseEvent);
@@ -165,6 +192,16 @@ export async function dispatchNotification(
           sendError: message,
         });
       }
+    }
+
+    if (queued === 0) {
+      logger.warn('notification: no recipient reachable', {
+        eventType: input.eventType,
+        branchId: input.branchId ?? null,
+        resolved: uniqueRecipients.length,
+        loaded: recipients.length,
+        activeWithEmail: activeRecipients.length,
+      });
     }
   } catch (err) {
     logger.error('notification: dispatch failed', {
@@ -198,7 +235,7 @@ export async function listEffectivePreferences(
   const out: EffectivePreference[] = [];
   for (const category of Object.values(NotificationCategory)) {
     const row = storedMap.get(category);
-    if (category === NotificationCategory.Security) {
+    if (isAlwaysOnCategory(category)) {
       out.push({ category, enabled: true, cadence: 'immediate' });
       continue;
     }
@@ -216,7 +253,12 @@ export async function upsertPreference(
   memberId: string,
   patch: { category: NotificationCategory; enabled: boolean; cadence: NotificationCadence },
 ): Promise<EffectivePreference> {
-  if (patch.category === NotificationCategory.Security) {
+  // Refused at the API, not only in the UI. The settings page disables the
+  // control for a locked category, but the browser is a guardrail and not a
+  // perimeter: a direct PUT reached this function and stored a row that the
+  // dispatcher then ignored, so the member was told they had switched
+  // safeguarding alerts off and had not.
+  if (isAlwaysOnCategory(patch.category)) {
     return { category: patch.category, enabled: true, cadence: 'immediate' };
   }
 

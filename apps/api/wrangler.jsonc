@@ -6,9 +6,21 @@
   "compatibility_flags": ["nodejs_compat"],
 
   // Path-based routing under the Pages custom domain. The Worker handles
-  // `/api/*` on kairos.kharis.org; Pages serves everything else. Same-origin
-  // means zero CORS preflight overhead from the web app.
+  // `/api/*`; Pages serves everything else. Same-origin means zero CORS
+  // preflight overhead from the web app.
+  //
+  // Production moved to ikharis.kharis.org on 25/12/2026, so nothing a
+  // member sees carries the old product name. The old host keeps its route
+  // deliberately: a mobile build already on a tester's phone has its API base
+  // URL baked in at build time and cannot be told about the new one, so
+  // dropping this would break those installs with no way to reach them.
+  // Retire it one release after the first store release.
+  //
+  // The Worker NAME stays `kairos-api`. Renaming it deploys a new, empty
+  // Worker and abandons the live one with its routes still attached, which is
+  // why brand-invariants.test.ts pins it.
   "routes": [
+    { "pattern": "ikharis.kharis.org/api/*", "zone_name": "kharis.org" },
     { "pattern": "kairos.kharis.org/api/*", "zone_name": "kharis.org" }
   ],
 
@@ -22,10 +34,146 @@
     }
   ],
 
-  // Non-secret vars. Secrets (JWT_SECRET, AWS keys, etc.) are set via
-  // `wrangler secret put` and DO NOT belong in this file.
+  // Non-secret vars. Secrets (JWT_SECRET, AWS keys, CF_IMAGES_TOKEN, etc.)
+  // are set via `wrangler secret put` and DO NOT belong in this file.
+  //
+  // Cloudflare Images secrets to set per env (once):
+  //   wrangler secret put CF_IMAGES_ACCOUNT_ID       # numeric CF account id
+  //   wrangler secret put CF_IMAGES_ACCOUNT_HASH     # short public hash
+  //   wrangler secret put CF_IMAGES_TOKEN            # API token with Images:Edit
+  //   (…and `--env staging` variants for staging)
+  //
+  // Rotating QR (member self-check-in) secret — signs the stateless HMAC that
+  // encodes {serviceId, timeBucket}. See docs/self-check-in.md.
+  //   wrangler secret put SELF_CHECK_IN_QR_SECRET              # prod
+  //   wrangler secret put --env staging SELF_CHECK_IN_QR_SECRET # staging
+  // Generate with: openssl rand -base64 48
+  //
+  // OAuth (Better-Auth Phase 1) — see apps/api/BETTER_AUTH_SETUP.md for the
+  // provider-console setup. All optional at runtime; a missing provider
+  // secret makes that provider's /start return 501.
+  //   wrangler secret put GOOGLE_CLIENT_ID
+  //   wrangler secret put GOOGLE_CLIENT_SECRET
+  //   wrangler secret put MICROSOFT_CLIENT_ID
+  //   wrangler secret put MICROSOFT_CLIENT_SECRET
+  //   wrangler secret put APPLE_CLIENT_ID
+  //   wrangler secret put APPLE_TEAM_ID
+  //   wrangler secret put APPLE_KEY_ID
+  //   wrangler secret put APPLE_PRIVATE_KEY   # paste .p8 including PEM boundaries
+  //   wrangler secret put DEFAULT_HOME_BRANCH_ID   # optional; falls through to oldest branch
   "vars": {
-    "AWS_REGION": "eu-west-2"
+    "AWS_REGION": "eu-west-2",
+    "SES_CONFIGURATION_SET": "kairos-transactional",
+    // Two-step sign-in is mandatory for anyone holding an administrative
+    // grant, from this date. It is in the past deliberately: production has
+    // no users yet, so there is no population to lock out and nothing to
+    // phase in. A member who has not enrolled is sent through setup at
+    // sign-in rather than refused.
+    //
+    // The grace period this setting was built for existed to protect people
+    // already using the system from a mid-flight change. Launching with the
+    // requirement already on is not a cutover at all.
+    //
+    // BOOTSTRAP HAZARD, and the reason staging is proved first: the very
+    // first administrator must complete enrolment. If they cannot, nobody can
+    // sign in and there is no second admin to reset them
+    // (POST /api/members/:id/mfa-reset needs an admin). Create and enrol a
+    // second administrator account before this environment carries real data.
+    "MFA_REQUIRED_FROM": "2026-11-14",
+
+    // Retention periods, in days. Every one of these deletes personal data on
+    // a schedule, so read retention-policy.ts before changing one.
+    //
+    // LEAVING A LINE OUT MEANS THAT CATEGORY IS NEVER PURGED. That is the
+    // fail-safe direction and it is deliberate: keeping data too long is a
+    // finding you fix next week, deleting it too early is a record that no
+    // longer exists. The two are not symmetrical.
+    //
+    // Each has a floor. A value below it is refused and logged rather than
+    // applied, so a mistyped 3 where 300 was meant cannot empty a table
+    // overnight. Change these here and deploy; no code change is needed.
+    //
+    // THE VALUES BELOW ARE INTERIM DEFAULTS, NOT A DECISION. They are
+    // benchmarked rather than guessed, and the reasoning for each is kept with
+    // the value itself. The real numbers are still a decision for the church
+    // and its data protection adviser; the questions being asked of her are in
+    // docs/security/data-retention.md.
+    //
+    //   RETENTION_SIGNIN_DAYS            audit rows for sign-in success and
+    //                                    failure. Defaults to 90, which is the
+    //                                    number the privacy notice publishes.
+    //                                    Changing it without editing the notice
+    //                                    logs a warning, because a member
+    //                                    reading one number while the system
+    //                                    enforces another is the defect this
+    //                                    job exists to close. Floor 7.
+    //   RETENTION_OUTREACH_CONTACT_DAYS  people who gave their details at an
+    //                                    outreach event, never became members
+    //                                    and have had no activity since. They
+    //                                    have no account and may not know a
+    //                                    record exists. Converted contacts are
+    //                                    never deleted by this. Floor 30.
+    //   RETENTION_EMAIL_CHANGE_DAYS      finished email change requests, which
+    //                                    hold BOTH the old and new address.
+    //                                    Pending ones are untouched. Floor 7.
+    //   RETENTION_OAUTH_CODE_DAYS        spent or expired OAuth codes. Not
+    //                                    really personal data; an unbounded
+    //                                    table is its own small liability.
+    //                                    Floor 1.
+    
+    // 90 days. CIS Control 8.10 sets 90 days as the minimum retention for
+    // audit logs, and 90 is the number the privacy notice already publishes,
+    // so this is the one setting that needs no decision to be defensible.
+    // NCSC's 10 Steps asks for six months on "your most important logs", and
+    // repeated sign-in failures are how credential stuffing is found months
+    // later, so 180 is the better security answer. It is not set here because
+    // lengthening it means editing a published promise to members first.
+    // Note the narrow blast radius either way: these two actions are the only
+    // audit rows this job can ever delete. Exports, role grants, guardian
+    // links and the OAuth events are kept indefinitely.
+    "RETENTION_SIGNIN_DAYS": "90",
+    
+    // 1095 days, three years from last contact. No statute sets a number for
+    // this. The sector pattern is a documented period measured from last
+    // interaction rather than from collection, which is what this job already
+    // does: the clock runs on updatedAt, so contacting someone again resets
+    // it. Three years matches the published schedules of comparable UK
+    // charities for a general, non-major contact. Two years is the number
+    // people reach for first, and is specifically named in the sector as a
+    // myth rather than a rule, so it would be needlessly short.
+    "RETENTION_OUTREACH_CONTACT_DAYS": "1095",
+    
+    // 90 days, deliberately the same window as the sign-in rows above. A
+    // disputed or malicious email change is investigated from both together,
+    // and a period where one half of that story survives and the other has
+    // gone is worse than either number on its own.
+    "RETENTION_EMAIL_CHANGE_DAYS": "90",
+    
+    // 7 days. RFC 6749 recommends an authorization code lifetime of ten
+    // minutes at most and single use, so a week-old code has been useless for
+    // six days and twenty three hours. The only reason to keep one at all is
+    // to be able to show that a replay was attempted.
+    "RETENTION_OAUTH_CODE_DAYS": "7",
+    
+    // 6 years for a follow-up carrying no safeguarding concern, welfare
+    // concerns included. Decided by the church 12/12/2026. Six years matches
+    // the general UK limitation period for civil claims, which is the usual
+    // anchor for a pastoral record with no statutory obligation attached.
+    //
+    // The clock is the contact date, so a member of twenty years keeps the
+    // last six years of ordinary pastoral contact and no more. That is the
+    // consequence of this number rather than a side effect of the code.
+    "RETENTION_FOLLOWUP_DAYS": "2190",
+    
+    // 75 years for a follow-up carrying a safeguarding concern. Decided by
+    // the church 12/12/2026. This is the IICSA recommendation and what Church
+    // of England and Methodist guidance use, so it is the number an inspector
+    // expects to see without further argument.
+    //
+    // Unsetting this does NOT fall back to the ordinary period: it switches
+    // the whole follow-up purge off, including ordinary rows. See
+    // `retention-policy.ts`. Delete this line only on purpose.
+    "RETENTION_SAFEGUARDING_FOLLOWUP_DAYS": "27375"
   },
 
   // Enable head sampling for logs in the Cloudflare dashboard.
@@ -42,5 +190,155 @@
   // per-branch local-TZ digest is deferred to multi-region work.
   "triggers": {
     "crons": ["0 3 * * *", "0 8 * * *"]
+  },
+
+  // ────────────────────────────────────────────────────────────────
+  // Named environments. `wrangler deploy` (no --env) hits the top-level
+  // production config above. `wrangler deploy --env staging` deploys the
+  // staging Worker below.
+  //
+  // Wrangler env blocks do NOT inherit vars/routes/bindings/triggers from
+  // top-level — every knob has to be restated here to be active in staging.
+  //
+  // Staging shares the code but is fully isolated at every runtime edge:
+  //   - Different Worker name (routing table won't collide)
+  //   - Different Hyperdrive → different PlanetScale branch (schema-only fork)
+  //   - Different SES configuration set (bounce/complaint metrics + suppression
+  //     list stay separate from prod)
+  //   - Different JWT secrets (staging tokens can't unlock prod)
+  //   - Different FRONTEND_URL (email links land on staging.kairos.kharis.org)
+  //
+  // One-time setup checklist for staging:
+  //   1. pscale branch create kairos staging --schema-only
+  //   2. Cloudflare → Hyperdrive → create pointing at staging PS branch → copy ID
+  //   3. Replace REPLACE_ME_STAGING_HYPERDRIVE_ID below
+  //   4. wrangler secret put --env staging JWT_SECRET
+  //      (and: JWT_REFRESH_SECRET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+  //       EMAIL_FROM, FRONTEND_URL)
+  //   5. Cloudflare → DNS → route staging.kairos.kharis.org into the zone
+  //      (Pages custom domain covers the /* half; this Worker's route covers
+  //       /api/*)
+  //   6. AWS SES → Configuration sets → create `kairos-staging`
+  //   7. wrangler deploy --env staging   (from apps/api)
+  // ────────────────────────────────────────────────────────────────
+  "env": {
+    "staging": {
+      "name": "kairos-api-staging",
+      "routes": [
+        { "pattern": "staging.kairos.kharis.org/api/*", "zone_name": "kharis.org" }
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "775cdc5aea814585baa05de36696f12c"
+        }
+      ],
+      "vars": {
+        "AWS_REGION": "eu-west-2",
+        "SES_CONFIGURATION_SET": "kairos-staging",
+        // Enforced on staging first, on purpose: this is where we find out
+        // whether enrolment actually works on a real phone, and staging is
+        // the only place where being locked out costs nothing.
+        "MFA_REQUIRED_FROM": "2026-11-14",
+
+        // Retention periods, in days. Every one of these deletes personal data on
+        // a schedule, so read retention-policy.ts before changing one.
+        //
+        // LEAVING A LINE OUT MEANS THAT CATEGORY IS NEVER PURGED. That is the
+        // fail-safe direction and it is deliberate: keeping data too long is a
+        // finding you fix next week, deleting it too early is a record that no
+        // longer exists. The two are not symmetrical.
+        //
+        // Each has a floor. A value below it is refused and logged rather than
+        // applied, so a mistyped 3 where 300 was meant cannot empty a table
+        // overnight. Change these here and deploy; no code change is needed.
+        //
+        // THE VALUES BELOW ARE INTERIM DEFAULTS, NOT A DECISION. They are
+        // benchmarked rather than guessed, and the reasoning for each is kept with
+        // the value itself. The real numbers are still a decision for the church
+        // and its data protection adviser; the questions being asked of her are in
+        // docs/security/data-retention.md.
+        //
+        //   RETENTION_SIGNIN_DAYS            audit rows for sign-in success and
+        //                                    failure. Defaults to 90, which is the
+        //                                    number the privacy notice publishes.
+        //                                    Changing it without editing the notice
+        //                                    logs a warning, because a member
+        //                                    reading one number while the system
+        //                                    enforces another is the defect this
+        //                                    job exists to close. Floor 7.
+        //   RETENTION_OUTREACH_CONTACT_DAYS  people who gave their details at an
+        //                                    outreach event, never became members
+        //                                    and have had no activity since. They
+        //                                    have no account and may not know a
+        //                                    record exists. Converted contacts are
+        //                                    never deleted by this. Floor 30.
+        //   RETENTION_EMAIL_CHANGE_DAYS      finished email change requests, which
+        //                                    hold BOTH the old and new address.
+        //                                    Pending ones are untouched. Floor 7.
+        //   RETENTION_OAUTH_CODE_DAYS        spent or expired OAuth codes. Not
+        //                                    really personal data; an unbounded
+        //                                    table is its own small liability.
+        //                                    Floor 1.
+        
+        // 90 days. CIS Control 8.10 sets 90 days as the minimum retention for
+        // audit logs, and 90 is the number the privacy notice already publishes,
+        // so this is the one setting that needs no decision to be defensible.
+        // NCSC's 10 Steps asks for six months on "your most important logs", and
+        // repeated sign-in failures are how credential stuffing is found months
+        // later, so 180 is the better security answer. It is not set here because
+        // lengthening it means editing a published promise to members first.
+        // Note the narrow blast radius either way: these two actions are the only
+        // audit rows this job can ever delete. Exports, role grants, guardian
+        // links and the OAuth events are kept indefinitely.
+        "RETENTION_SIGNIN_DAYS": "90",
+        
+        // 1095 days, three years from last contact. No statute sets a number for
+        // this. The sector pattern is a documented period measured from last
+        // interaction rather than from collection, which is what this job already
+        // does: the clock runs on updatedAt, so contacting someone again resets
+        // it. Three years matches the published schedules of comparable UK
+        // charities for a general, non-major contact. Two years is the number
+        // people reach for first, and is specifically named in the sector as a
+        // myth rather than a rule, so it would be needlessly short.
+        "RETENTION_OUTREACH_CONTACT_DAYS": "1095",
+        
+        // 90 days, deliberately the same window as the sign-in rows above. A
+        // disputed or malicious email change is investigated from both together,
+        // and a period where one half of that story survives and the other has
+        // gone is worse than either number on its own.
+        "RETENTION_EMAIL_CHANGE_DAYS": "90",
+        
+        // 7 days. RFC 6749 recommends an authorization code lifetime of ten
+        // minutes at most and single use, so a week-old code has been useless for
+        // six days and twenty three hours. The only reason to keep one at all is
+        // to be able to show that a replay was attempted.
+        "RETENTION_OAUTH_CODE_DAYS": "7",
+
+        // 2190 days, six years, from the date of contact. The ordinary
+        // limitation period. Mentor notes on a new believer sit on this clock
+        // too: that table carries no concern flags, and a disclosure belongs
+        // on a member follow-up where the flag and the longer clock apply.
+        "RETENTION_FOLLOWUP_DAYS": "2190",
+
+        // 27375 days, seventy five years, for a follow-up carrying a
+        // safeguarding concern. The IICSA recommendation, and what the Church
+        // of England and the Methodist Church keep. Decided by the church
+        // 12/12/2026.
+        //
+        // This value and the one above are a pair. If either is absent the
+        // whole follow-up purge is skipped and both are reported unset, so a
+        // half-configured environment can never delete a safeguarding record
+        // on the six year clock. That fail-safe is why the omission of these
+        // two from this block was quiet rather than destructive.
+        "RETENTION_SAFEGUARDING_FOLLOWUP_DAYS": "27375"
+      },
+      "observability": {
+        "enabled": true
+      },
+      "triggers": {
+        "crons": ["0 3 * * *", "0 8 * * *"]
+      }
+    }
   }
 }

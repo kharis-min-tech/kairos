@@ -6,6 +6,7 @@ import type {
   CreateBranchRequest,
   UpdateBranchRequest,
   CreateRegionRequest,
+  UpdateRegionRequest,
   AssignLeadershipRequest,
   GetLeadershipParams,
   AssignBranchRoleRequest,
@@ -13,11 +14,53 @@ import type {
 
 // ── Branch queries ─────────────────────────────────────────
 
+/**
+ * The branches the caller can see: their own, plus every branch they hold a
+ * grant over. For list filters and for looking up a branch's name.
+ */
 export function useBranches() {
   return useQuery({
     queryKey: ['branches'],
     queryFn: async () => {
       const res = await api.branches.list();
+      return res.data!;
+    },
+  });
+}
+
+/**
+ * Every branch with coordinates, church-wide. For the fellowship map only.
+ *
+ * Not `useBranches`: that one is grant-filtered, so a member with no grant
+ * gets a single branch and a map built from it would plot one pin and call
+ * it their nearest. This endpoint carries no member data, only where each
+ * branch is.
+ */
+export function useBranchLocations() {
+  return useQuery({
+    queryKey: ['branches', 'locations'],
+    queryFn: async () => {
+      const res = await api.branches.locations();
+      return res.data ?? [];
+    },
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+/**
+ * The branches the caller may write in. For any picker that feeds a create or
+ * an edit.
+ *
+ * The difference from `useBranches` is the caller's own branch, which the
+ * visible list adds for free: a member with no grants browses their own
+ * branch's fellowships, but must not be offered it in a "create a fellowship"
+ * picker and then refused by the server.
+ */
+export function useWritableBranches() {
+  return useQuery({
+    queryKey: ['branches', 'writable'],
+    queryFn: async () => {
+      const res = await api.branches.listWritable();
       return res.data!;
     },
   });
@@ -84,6 +127,27 @@ export function useCreateRegion() {
     mutationFn: async (data: CreateRegionRequest) => {
       const res = await api.regions.create(data);
       return res.data!;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['regions'] }),
+  });
+}
+
+export function useUpdateRegion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: UpdateRegionRequest }) => {
+      const res = await api.regions.update(id, data);
+      return res.data!;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['regions'] }),
+  });
+}
+
+export function useDeleteRegion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.regions.delete(id);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['regions'] }),
   });

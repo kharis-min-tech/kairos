@@ -16,6 +16,9 @@ import {
   useMemberHealthRecord,
   useUpsertMemberHealthRecord,
   useUnguardedMinors,
+  useMemberGuardians,
+  useAttachGuardian,
+  useDetachGuardian,
 } from './use-members';
 
 vi.mock('@/lib/api', () => ({
@@ -31,6 +34,11 @@ vi.mock('@/lib/api', () => ({
       getHealthRecord: vi.fn(),
       upsertHealthRecord: vi.fn(),
       listUnguardedMinors: vi.fn(),
+      guardians: {
+        list: vi.fn(),
+        attach: vi.fn(),
+        detach: vi.fn(),
+      },
       roles: {
         list: vi.fn(),
         assign: vi.fn(),
@@ -410,9 +418,15 @@ const mockUnguardedMinor = {
   guardianName: null,
 };
 
+/** The endpoint pages now, so the hook returns the envelope, not a bare array. */
+const unguardedPage = {
+  data: [mockUnguardedMinor],
+  meta: { page: 1, limit: 50, total: 1, totalPages: 1 },
+};
+
 describe('useUnguardedMinors', () => {
   it('uses query key ["members", "unguarded-minors", null] and returns res.data', async () => {
-    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: [mockUnguardedMinor] } as never);
+    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: unguardedPage } as never);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) =>
@@ -421,13 +435,37 @@ describe('useUnguardedMinors', () => {
     const { result } = renderHook(() => useUnguardedMinors(), { wrapper });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(api.members.listUnguardedMinors).toHaveBeenCalledWith(undefined);
-    expect(result.current.data).toEqual([mockUnguardedMinor]);
-    expect(qc.getQueryData(['members', 'unguarded-minors', null])).toEqual([mockUnguardedMinor]);
+    // No branch and no page: both are optional, and the server defaults the
+    // page. The call is made with an empty object rather than `undefined`
+    // now that the branch and the page are spread in separately.
+    expect(api.members.listUnguardedMinors).toHaveBeenCalledWith({});
+    expect(result.current.data).toEqual(unguardedPage);
+    expect(qc.getQueryData(['members', 'unguarded-minors', null, null])).toEqual(unguardedPage);
+  });
+
+  it('passes the page through and keys on it, so page 2 is not served page 1', async () => {
+    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: unguardedPage } as never);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+
+    const { result } = renderHook(() => useUnguardedMinors(undefined, { page: 2, limit: 50 }), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.members.listUnguardedMinors).toHaveBeenCalledWith({ page: 2, limit: 50 });
+    // The page is part of the key. Without it page 2 would be served the
+    // cached page 1 and the Next button would change nothing.
+    expect(qc.getQueryData(['members', 'unguarded-minors', null, { page: 2, limit: 50 }])).toEqual(
+      unguardedPage,
+    );
   });
 
   it('keys by branchId and passes it through to the api', async () => {
-    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: [] } as never);
+    const empty = { data: [], meta: { page: 1, limit: 50, total: 0, totalPages: 1 } };
+    vi.mocked(api.members.listUnguardedMinors).mockResolvedValue({ data: empty } as never);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) =>
@@ -437,7 +475,7 @@ describe('useUnguardedMinors', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(api.members.listUnguardedMinors).toHaveBeenCalledWith({ branchId: 'branch-9' });
-    expect(qc.getQueryData(['members', 'unguarded-minors', 'branch-9'])).toEqual([]);
+    expect(qc.getQueryData(['members', 'unguarded-minors', 'branch-9', null])).toEqual(empty);
   });
 
   it('exposes the error (e.g. 403) instead of swallowing it', async () => {
@@ -447,5 +485,101 @@ describe('useUnguardedMinors', () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error?.message).toBe('Forbidden');
+  });
+});
+
+// ── Guardian links ─────────────────────────────────────────
+
+describe('guardian hooks', () => {
+  const link = {
+    id: 'link-1',
+    memberId: 'child-1',
+    guardianMemberId: 'adult-9',
+    guardianFirstName: 'Emma',
+    guardianLastName: 'Thompson',
+    guardianPhotoUrl: null,
+    guardianBranchName: 'Bristol',
+    guardianIsActive: true,
+    relationship: 'Mother',
+    isPrimary: true,
+  };
+
+  it('reads the guardians for a member', async () => {
+    vi.mocked(api.members.guardians.list).mockResolvedValue({ data: [link] } as never);
+
+    const { result } = renderHook(() => useMemberGuardians('child-1'), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.members.guardians.list).toHaveBeenCalledWith('child-1');
+    expect(result.current.data).toEqual([link]);
+  });
+
+  /**
+   * This is a safeguarding read, so calling it for an adult member or for a
+   * reader with no standing is a 403 the screen has no use for. Every caller
+   * already knows whether the member in front of it is a protected minor.
+   */
+  it('does not fetch while the caller says not to', () => {
+    renderHook(() => useMemberGuardians('child-1', false), { wrapper: createWrapper() });
+    expect(api.members.guardians.list).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The assertion the UI actually depends on, and the one that was missing.
+   *
+   * The unguarded-minors queue is computed from exactly this link. Without the
+   * queue in the invalidation set, a Safeguarding Lead attaches a guardian,
+   * the red row stays exactly where it was, so they attach again and get a
+   * conflict error about a link they just made. `['members']` alone does not
+   * reach it: the queue's key carries its page.
+   */
+  it('attaching clears the child off the unguarded queue', async () => {
+    vi.mocked(api.members.guardians.attach).mockResolvedValue({ data: link } as never);
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const { result } = renderHook(() => useAttachGuardian(), { wrapper });
+    await act(async () => {
+      result.current.mutate({ memberId: 'child-1', data: { guardianMemberId: 'adult-9' } });
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.members.guardians.attach).toHaveBeenCalledWith('child-1', {
+      guardianMemberId: 'adult-9',
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['members', 'unguarded-minors'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['members', 'child-1', 'guardians'] });
+  });
+
+  /**
+   * And the other way: removing the last guardian puts the child BACK on the
+   * queue, which is the whole point of a queue nobody has to remember to look
+   * at. A stale list would hide a child who has just lost their only guardian.
+   */
+  it('removing puts the child back on the unguarded queue', async () => {
+    vi.mocked(api.members.guardians.detach).mockResolvedValue({ data: { id: 'link-1' } } as never);
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const { result } = renderHook(() => useDetachGuardian(), { wrapper });
+    await act(async () => {
+      result.current.mutate({ memberId: 'child-1', guardianMemberId: 'adult-9' });
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    // The guardian's member id, not the link id. The route is keyed on that,
+    // and a 404 from the wrong one reads to the user as "already removed".
+    expect(api.members.guardians.detach).toHaveBeenCalledWith('child-1', 'adult-9');
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['members', 'unguarded-minors'] });
   });
 });

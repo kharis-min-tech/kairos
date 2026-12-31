@@ -1,5 +1,6 @@
 import type { NewBelieverSession } from '@kairos/types';
 import { STAGES, SESSION_STAGE_VALUES } from '../../_components/stage-config';
+import { formatShortTime } from '@kairos/core';
 
 export function todayIso(): string {
   const today = new Date();
@@ -36,10 +37,7 @@ export function formatShortSessionDate(sessionDate: string | Date): string {
 }
 
 export function formatSessionTime(sessionDate: string | Date): string {
-  return new Date(sessionDate).toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatShortTime(sessionDate);
 }
 
 export function combineDateAndTime(date: string, time: string): string {

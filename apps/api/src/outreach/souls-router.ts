@@ -19,6 +19,7 @@ import {
   reassignSoul,
   bulkReassignSouls,
   exportSoulsToCSV,
+  enforceSoulsExport,
 } from './souls-service';
 import { logFollowUp, getFollowUpHistory } from './follow-ups-service';
 import { convertSoulToMember } from './conversion-service';
@@ -61,7 +62,7 @@ app.get(
     const query = c.req.valid('query');
 
     const result = await listSouls(db, auth, query);
-    return c.json({ success: true, data: { data: result.data, meta: result.pagination } });
+    return c.json({ success: true, data: { data: result.data, meta: result.meta } });
   }
 );
 
@@ -72,11 +73,7 @@ app.get(
  */
 app.get('/export', async (c) => {
   const auth = c.get('auth');
-  const effectiveRole = auth.activeRole ?? auth.systemRole;
-
-  if (!['admin', 'pastor', 'leader'].includes(effectiveRole)) {
-    return c.json({ error: 'Only Admin, Pastor, and Leader can export souls' }, 403);
-  }
+  enforceSoulsExport(auth);
 
   const csv = await exportSoulsToCSV(db, auth);
 
@@ -124,12 +121,6 @@ app.put(
   zValidator('json', reassignSoulSchema),
   async (c) => {
     const auth = c.get('auth');
-    const effectiveRole = auth.activeRole ?? auth.systemRole;
-
-    if (!['admin', 'pastor', 'leader'].includes(effectiveRole)) {
-      return c.json({ error: 'Only Admin, Pastor, and Leader can reassign souls' }, 403);
-    }
-
     const soulId = c.req.param('id');
     const input = c.req.valid('json');
 
@@ -148,12 +139,6 @@ app.post(
   zValidator('json', bulkReassignSoulsSchema),
   async (c) => {
     const auth = c.get('auth');
-    const effectiveRole = auth.activeRole ?? auth.systemRole;
-
-    if (!['admin', 'pastor', 'leader'].includes(effectiveRole)) {
-      return c.json({ error: 'Only Admin, Pastor, and Leader can bulk reassign souls' }, 403);
-    }
-
     const input = c.req.valid('json');
 
     const result = await bulkReassignSouls(db, input, auth);
@@ -173,7 +158,11 @@ app.get('/:id/follow-ups', async (c) => {
   const limit = parseInt(c.req.query('limit') || '20');
 
   const result = await getFollowUpHistory(db, soulId, auth, { page, limit });
-  return c.json({ success: true, ...result });
+  // Standard envelope: { success, data: { data: [...], meta: {...} } }.
+  // Old shape spread `result` at the top so the client read
+  // `response.data.data` / `response.data.meta` as undefined and pagination
+  // silently never advanced.
+  return c.json({ success: true, data: result });
 });
 
 /**

@@ -12,6 +12,7 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
+  Legend,
 } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CustomSelect } from '@kairos/ui';
 import { useAuthStore } from '@/lib/auth-store';
@@ -24,27 +25,43 @@ import {
   useMissingMembers,
   useAttendanceByBranch,
 } from '@/hooks/use-attendance';
-import { formatShortDate } from '@/lib/date-format';
+import { formatShortDate } from '@kairos/core';
 import { CohortCompareCard } from '../_components/cohort-compare-card';
-
-const REPORT_READER_ROLES = ['admin', 'pastor', 'leader'];
+import { AttendanceHeatmapCard } from '../_components/attendance-heatmap-card';
+import { FrequencyBucketsCard } from '../_components/frequency-buckets-card';
+import { FirstTimeReturningCard } from '../_components/first-time-returning-card';
 
 export default function AttendanceReportsPage() {
   const router = useRouter();
   const activeRole = useAuthStore((s) => s.activeRole);
   const caps = useCapabilities();
   const isAdminOrPastor = caps.has('branch:write');
+  // Mirrors enforceReportReader in apps/api/src/attendance/service.ts, so a
+  // surface this page offers is exactly one the server will allow.
+  const canReadReports =
+    caps.has('branch:read') || caps.has('fellowship:read') || caps.has('department:read');
   const [branchId, setBranchId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [fellowshipId, setFellowshipId] = useState('');
+  // Engagement window drives the "engaged member" denominator across the page.
+  // Values chosen from a small user-visible dropdown — no redeploy needed to
+  // change the number a pastor sees.
+  const [engagedWindowMonths, setEngagedWindowMonths] = useState('3');
+  const engagedWindow = Number(engagedWindowMonths);
 
-  // Second-level guard: only admin/pastor/leader may view attendance reports.
-  // Members would otherwise hit a wall of 403s on each chart query.
+  // Second-level guard: report readers only — a plain member would otherwise
+  // hit a wall of 403s on every chart query.
+  //
+  // This used to test activeRole against ['admin', 'pastor', 'leader'], but
+  // SystemRole has only been 'admin' | 'member' since the RBAC rebuild, so
+  // every branch pastor and group leader — whose systemRole is 'member' and
+  // whose authority lives in grants — was bounced straight back to
+  // /attendance. Authority is read from capabilities, never from a role name.
   useEffect(() => {
-    if (activeRole && !REPORT_READER_ROLES.includes(activeRole)) {
+    if (activeRole && !canReadReports) {
       router.replace('/attendance');
     }
-  }, [activeRole, router]);
+  }, [activeRole, canReadReports, router]);
 
   const { data: branches } = useBranches();
   const branchParam = branchId || undefined;
@@ -57,7 +74,7 @@ export default function AttendanceReportsPage() {
 
   const trends = useAttendanceTrends({ branchId: branchParam, weeks: 12, departmentId: departmentParam, fellowshipId: fellowshipParam });
   const missing = useMissingMembers({ branchId: branchParam, departmentId: departmentParam, fellowshipId: fellowshipParam });
-  const byBranch = useAttendanceByBranch({ weeks: 4 });
+  const byBranch = useAttendanceByBranch({ weeks: 4, engagedWindowMonths: engagedWindow });
 
   const branchOptions = [
     { value: '', label: 'All branches' },
@@ -83,7 +100,14 @@ export default function AttendanceReportsPage() {
   const chartData = (trends.data ?? []).map((p) => ({
     week: formatShortDate(p.weekStart),
     attendees: p.attendees,
+    distinctAttendees: p.distinctAttendees,
   }));
+
+  const engagedWindowOptions = [
+    { value: '3', label: 'Engaged: 3 mo' },
+    { value: '6', label: 'Engaged: 6 mo' },
+    { value: '12', label: 'Engaged: 12 mo' },
+  ];
 
   return (
     <div className="space-y-6">
@@ -98,25 +122,45 @@ export default function AttendanceReportsPage() {
           <h1 className="text-2xl font-bold text-foreground">Attendance Reports</h1>
           {isAdminOrPastor && (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="w-44">
+              <div className="w-56">
                 <CustomSelect value={branchId} onValueChange={setBranchId} options={branchOptions} />
               </div>
-              <div className="w-44">
+              <div className="w-56">
                 <CustomSelect value={departmentId} onValueChange={setDepartmentId} options={deptOptions} />
               </div>
-              <div className="w-44">
+              <div className="w-56">
                 <CustomSelect value={fellowshipId} onValueChange={setFellowshipId} options={fellowshipOptions} />
+              </div>
+              <div className="w-40">
+                <CustomSelect
+                  value={engagedWindowMonths}
+                  onValueChange={setEngagedWindowMonths}
+                  options={engagedWindowOptions}
+                />
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Trends */}
+      {/* Headline heatmap — single-branch only, renders a hint until branch is picked */}
+      <AttendanceHeatmapCard
+        branchId={branchParam}
+        departmentId={departmentParam}
+        fellowshipId={fellowshipParam}
+        engagedWindowMonths={engagedWindow}
+      />
+
+      {/* Trends — check-ins overlaid with distinct members */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Weekly attendance</CardTitle>
-          <CardDescription>Total attendees per week (last 12 weeks)</CardDescription>
+          <CardDescription>
+            Total check-ins per week (attendees × services attended) with a
+            distinct-members overlay showing how many unique humans that was.
+            A big gap = the same regulars showing up to multiple services;
+            the lines together = one-service-per-week attendance.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {trends.isLoading ? (
@@ -134,13 +178,24 @@ export default function AttendanceReportsPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                   <XAxis dataKey="week" fontSize={12} />
                   <YAxis allowDecimals={false} fontSize={12} />
-                  <Tooltip formatter={(v) => [v, 'Attendees']} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Line
                     type="monotone"
                     dataKey="attendees"
+                    name="Check-ins"
                     stroke="#5D3FD3"
                     strokeWidth={2}
                     dot={{ fill: '#5D3FD3', r: 3 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="distinctAttendees"
+                    name="Distinct members"
+                    stroke="#f8b537"
+                    strokeWidth={2}
+                    strokeDasharray="4 4"
+                    dot={{ fill: '#f8b537', r: 3 }}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -149,12 +204,31 @@ export default function AttendanceReportsPage() {
         </CardContent>
       </Card>
 
+      {/* New: frequency buckets + first-time/returning */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <FrequencyBucketsCard
+          branchId={branchParam}
+          departmentId={departmentParam}
+          fellowshipId={fellowshipParam}
+          engagedWindowMonths={engagedWindow}
+        />
+        <FirstTimeReturningCard
+          branchId={branchParam}
+          departmentId={departmentParam}
+          fellowshipId={fellowshipParam}
+        />
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Missing members */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Members not seen recently</CardTitle>
-            <CardDescription>Active members with no recent attendance</CardDescription>
+            <CardDescription>
+              Active members who missed the most recent service. Sorted by
+              consecutive services missed. The top of the list are the
+              members most likely to need a check-in.
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {missing.isLoading ? (
@@ -170,7 +244,9 @@ export default function AttendanceReportsPage() {
             ) : !missing.data || missing.data.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-8 text-center">
                 <UserX className="h-8 w-8 text-muted-foreground" />
-                <p className="text-sm text-muted-foreground">Everyone has been seen recently.</p>
+                <p className="text-sm text-muted-foreground">
+                  Everyone attended the most recent service.
+                </p>
               </div>
             ) : (
               <ul className="space-y-1.5">
@@ -183,7 +259,9 @@ export default function AttendanceReportsPage() {
                       {m.firstName} {m.lastName}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      missed {m.servicesConsidered} service{m.servicesConsidered === 1 ? '' : 's'}
+                      {m.missedStreak === 1
+                        ? 'missed the last service'
+                        : `missed ${m.missedStreak} in a row`}
                     </span>
                   </li>
                 ))}
@@ -196,7 +274,13 @@ export default function AttendanceReportsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Attendance by branch</CardTitle>
-            <CardDescription>Distinct attendees vs active members (last 4 weeks)</CardDescription>
+            <CardDescription>
+              Distinct members who attended at least one service in the last
+              4 weeks. Rate = distinct attendees ÷ <span className="font-medium">engaged
+              members</span> (attended in the last {engagedWindow} months) —
+              the honest denominator; the roll count is shown alongside for
+              context.
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {byBranch.isLoading ? (
@@ -216,7 +300,8 @@ export default function AttendanceReportsPage() {
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
                     <th className="pb-2 font-medium">Branch</th>
-                    <th className="pb-2 text-right font-medium">Attendees</th>
+                    <th className="pb-2 text-right font-medium">Attended / Engaged</th>
+                    <th className="pb-2 text-right font-medium">On roll</th>
                     <th className="pb-2 text-right font-medium">Rate</th>
                   </tr>
                 </thead>
@@ -224,10 +309,13 @@ export default function AttendanceReportsPage() {
                   {byBranch.data.map((b) => (
                     <tr key={b.branchId} className="border-t border-foreground/[0.06]">
                       <td className="py-2 font-medium text-foreground">{b.branchName}</td>
-                      <td className="py-2 text-right text-muted-foreground">
-                        {b.distinctAttendees}/{b.activeMembers}
+                      <td className="py-2 text-right text-muted-foreground tabular-nums">
+                        {b.distinctAttendees}/{b.engagedMembers}
                       </td>
-                      <td className="py-2 text-right font-semibold text-[#5D3FD3]">
+                      <td className="py-2 text-right text-muted-foreground tabular-nums">
+                        {b.activeMembers}
+                      </td>
+                      <td className="py-2 text-right font-semibold text-[#5D3FD3] tabular-nums">
                         {Math.round(b.attendanceRate * 100)}%
                       </td>
                     </tr>

@@ -21,7 +21,7 @@ import { ServiceType } from '@kairos/types';
 import type { CreateServiceRequest, FormMemberSearchResult } from '@kairos/types';
 import { useAuthStore } from '@/lib/auth-store';
 import { useFormMemberSearch } from '@/hooks/use-forms';
-import { useBranches } from '@/hooks/use-branches';
+import { useWritableBranches } from '@/hooks/use-branches';
 
 const serviceSchema = z
   .object({
@@ -63,7 +63,7 @@ export function CreateServiceForm({ onSubmit, submitError, canPickBranch }: Crea
 
   // Branch picker (admin/pastor only). Leaders are pinned to their own branch
   // by the API, so they don't see it.
-  const { data: branches } = useBranches();
+  const { data: branches } = useWritableBranches();
   const branchOptions = (branches ?? []).map((b) => ({ value: b.id, label: b.branchName }));
 
   const {

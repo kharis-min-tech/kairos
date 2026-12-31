@@ -1,5 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FunctionalRole } from '@kairos/types';
+import { boundValues } from '../test-helpers';
+
+/**
+ * The branch ids / member ids a given `db.select()` call bound in its WHERE.
+ * The Drizzle doubles never build real SQL, so the condition object is the
+ * only artefact there is to assert on. `index` is which select call, in order.
+ */
+function whereArgOfSelect(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
 
 // ── Mock the shared member-shell helper ───────────────────
 const createMemberShellMock = vi.fn();
@@ -59,13 +72,14 @@ const serviceId = '770e8400-e29b-41d4-a716-446655440010';
 const memberId = '550e8400-e29b-41d4-a716-446655440002';
 const visitorMemberId = '550e8400-e29b-41d4-a716-4466554400ff';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 // RBAC Phase 4c: pastor/leader systemRole gone — granted explicitly.
 const pastorAuth = {
   memberId: '000-pastor',
   email: 'pastor@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -77,6 +91,7 @@ const leaderAuth = {
   email: 'leader@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -85,11 +100,11 @@ const leaderAuth = {
     { role: FunctionalRole.FellowshipLeader, scope: { kind: 'fellowship' as const, id: '__leader_scope__' }, branchId },
   ],
 };
-const leaderOtherBranch = { memberId: '000-leader2', email: 'l2@test.com', systemRole: 'member' as const, branchId: otherBranchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const leaderOtherBranch = { memberId: '000-leader2', email: 'l2@test.com', systemRole: 'member' as const, branchId: otherBranchId, homeBranchId: otherBranchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 // Admin-desk volunteer: a regular member whose home branch has them on the Admin dept roster.
 // Distinct from `adminAuth` (which is a system admin, branch-agnostic).
-const adminDeptAuth = { memberId: '000-admin-dept', email: 'desk@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminDeptAuth = { memberId: '000-admin-dept', email: 'desk@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 
 /**
  * The new `enforceServiceWriter` calls `isInAdminDepartment` for non-admin/non-pastor
@@ -134,6 +149,7 @@ import {
   listAttendance,
   getMissingMembers,
   getAttendanceByBranch,
+  getAttendanceTrends,
   getAttendanceSummary,
   canRecordAttendance,
   getCohortDiff,
@@ -321,16 +337,36 @@ describe('deleteService', () => {
 // ── getServiceRoster ───────────────────────────────────────
 
 describe('getServiceRoster', () => {
-  it('annotates each member with their current status for the service', async () => {
-    // 1: getService lookup, 2: attendee count, 3: roster members, 4: count, 5: recorded statuses
+  /**
+   * Query order, which `setupSelectSequence` returns results in:
+   *   1 getService lookup   2 getService attendee count
+   *   3 roster page         4 matched count
+   *   5 roll count, ONLY when searching
+   *   6 checked-in count    7 recorded statuses for the page
+   */
+  const unsearched = (
+    page: unknown[],
+    matched: number,
+    checkedIn: number,
+    recorded: unknown[],
+  ) =>
     setupSelectSequence(
       [{ ...sampleService, preacherFirstName: null, preacherLastName: null }],
       [{ value: 1 }],
+      page,
+      [{ value: matched }],
+      [{ value: checkedIn }],
+      recorded,
+    );
+
+  it('annotates each member with their current status for the service', async () => {
+    unsearched(
       [
         { memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null },
         { memberId: 'm2', firstName: 'Ben', lastName: 'Eze', photoUrl: null },
       ],
-      [{ value: 2 }],
+      2,
+      1,
       [{ memberId, attendanceStatus: 'Present' }],
     );
 
@@ -339,6 +375,75 @@ describe('getServiceRoster', () => {
     const ben = result.data.find((r) => r.memberId === 'm2');
     expect(ada?.status).toBe('Present');
     expect(ben?.status).toBeNull();
+  });
+
+  it('reports the whole roll in the summary, not the page', async () => {
+    // A branch of 250 read a page at a time. The desk's tiles must say 250
+    // on page one, or a roll call looks finished when 100 have been seen.
+    unsearched([{ memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null }], 250, 143, []);
+
+    const result = await getServiceRoster(mockDb, adminAuth, serviceId, { page: 1, limit: 100 });
+    expect(result.data).toHaveLength(1);
+    expect(result.summary).toEqual({ roster: 250, checkedIn: 143 });
+  });
+
+  it('pages over the whole roll rather than stopping at the first page', async () => {
+    unsearched([{ memberId, firstName: 'Zoe', lastName: 'Zulu', photoUrl: null }], 250, 0, []);
+
+    const result = await getServiceRoster(mockDb, adminAuth, serviceId, { page: 3, limit: 100 });
+    expect(result.meta).toEqual({ page: 3, limit: 100, total: 250, totalPages: 3 });
+  });
+
+  it('keeps the summary whole while the search narrows the page', async () => {
+    // Searching must not make the roll look smaller: `meta.total` is what
+    // matched, `summary.roster` is still everybody on the roll.
+    setupSelectSequence(
+      [{ ...sampleService, preacherFirstName: null, preacherLastName: null }],
+      [{ value: 1 }],
+      [{ memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null }],
+      [{ value: 1 }], // matched the search
+      [{ value: 250 }], // the whole roll
+      [{ value: 143 }], // checked in
+      [],
+    );
+
+    const result = await getServiceRoster(mockDb, adminAuth, serviceId, {
+      page: 1,
+      limit: 100,
+      search: 'ada',
+    });
+    expect(result.meta.total).toBe(1);
+    expect(result.summary).toEqual({ roster: 250, checkedIn: 143 });
+  });
+
+  it('does not pay for a second count when nothing is searched', async () => {
+    // The matched count and the roll count are the same query without a
+    // search, and this runs on every page of every roll call.
+    unsearched([{ memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null }], 42, 7, []);
+
+    const before = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length;
+    await getServiceRoster(mockDb, adminAuth, serviceId, { page: 1, limit: 100 });
+    const unsearchedCalls = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length - before;
+
+    setupSelectSequence(
+      [{ ...sampleService, preacherFirstName: null, preacherLastName: null }],
+      [{ value: 1 }],
+      [{ memberId, firstName: 'Ada', lastName: 'Obi', photoUrl: null }],
+      [{ value: 1 }],
+      [{ value: 42 }],
+      [{ value: 7 }],
+      [],
+    );
+    const beforeSearch = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length;
+    await getServiceRoster(mockDb, adminAuth, serviceId, {
+      page: 1,
+      limit: 100,
+      search: 'ada',
+    });
+    const searchedCalls =
+      (mockDb.select as ReturnType<typeof vi.fn>).mock.calls.length - beforeSearch;
+
+    expect(searchedCalls).toBe(unsearchedCalls + 1);
   });
 });
 
@@ -444,18 +549,234 @@ describe('recordAttendance', () => {
   });
 });
 
+// ── self check-in (QR-verified — the only path) ────────────
+//
+// The honour-system `selfCheckIn` pass-through is gone: it wrote a row
+// indistinguishable from a verified one, so its existence made every
+// attendance row unverifiable. The window math, Late threshold, branch gate
+// and idempotency it used to be tested through all still apply — they live in
+// the shared core — so these tests drive them through the QR path instead,
+// with a genuinely signed token.
+
+describe('self check-in via a verified QR token', () => {
+  // Times are all "now = 2026-05-24T09:15:00Z"; service starts 09:00.
+  // With defaults (open 30 min before, close 90 after, late after 30) the
+  // window is [08:30, 10:30] and status flips to Late after 09:30.
+  const now = new Date('2026-05-24T09:15:00Z');
+  const QR_SECRET = 'test-self-check-in-qr-secret';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+
+  /**
+   * Check in the way a member actually does: scan the rotating desk code.
+   * The token is signed for the current bucket with the same secret the
+   * verifier uses, so this exercises the real verify step rather than
+   * stubbing past it.
+   */
+  async function checkInWithQr() {
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { selfCheckInWithQrToken } = await import('./service');
+    const { token } = await signQrToken(QR_SECRET, serviceId);
+    return selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, QR_SECRET);
+  }
+
+  const configRow = (overrides: Partial<{
+    enabled: boolean;
+    openBefore: number;
+    closeAfter: number;
+    lateAfter: number;
+    serviceDate: Date;
+    isActive: boolean;
+  }> = {}) => [{
+    serviceId,
+    serviceDate: overrides.serviceDate ?? new Date('2026-05-24T09:00:00Z'),
+    isActive: overrides.isActive ?? true,
+    branchId,
+    enabled: overrides.enabled ?? true,
+    openBefore: overrides.openBefore ?? 30,
+    closeAfter: overrides.closeAfter ?? 90,
+    lateAfter: overrides.lateAfter ?? 30,
+  }];
+
+  it('records Present inside the window before the late threshold', async () => {
+    setupSelectSequence(
+      configRow(), // service+branch config
+      [],          // no existing attendance row
+    );
+    setupInsert(undefined);
+    const r = await checkInWithQr();
+    expect(r.status).toBe('Present');
+    expect(r.alreadyCheckedIn).toBe(false);
+  });
+
+  it('records Late when past the late threshold but inside the close window', async () => {
+    vi.setSystemTime(new Date('2026-05-24T09:45:00Z'));
+    setupSelectSequence(configRow(), []);
+    setupInsert(undefined);
+    const r = await checkInWithQr();
+    expect(r.status).toBe('Late');
+  });
+
+  it('rejects when window has not opened yet', async () => {
+    vi.setSystemTime(new Date('2026-05-24T08:00:00Z'));
+    setupSelectSequence(configRow());
+    await expect(checkInWithQr()).rejects.toMatchObject({
+      statusCode: 403,
+    });
+  });
+
+  it('rejects when window has closed', async () => {
+    vi.setSystemTime(new Date('2026-05-24T11:00:00Z'));
+    setupSelectSequence(configRow());
+    await expect(checkInWithQr()).rejects.toMatchObject({
+      statusCode: 403,
+    });
+  });
+
+  it('rejects when branch has self-check-in disabled', async () => {
+    setupSelectSequence(configRow({ enabled: false }));
+    await expect(checkInWithQr()).rejects.toMatchObject({
+      statusCode: 403,
+    });
+  });
+
+  it('rejects cross-branch attempt from a non-admin', async () => {
+    setupSelectSequence([{
+      serviceId,
+      serviceDate: new Date('2026-05-24T09:00:00Z'),
+      isActive: true,
+      branchId: otherBranchId, // not the caller's branch
+      enabled: true,
+      openBefore: 30,
+      closeAfter: 90,
+      lateAfter: 30,
+    }]);
+    await expect(checkInWithQr()).rejects.toMatchObject({
+      statusCode: 403,
+    });
+  });
+
+  it('is idempotent — returns the existing row if the member already checked in', async () => {
+    setupSelectSequence(
+      configRow(),
+      [{ status: 'Present', arrivalTime: new Date('2026-05-24T09:05:00Z') }],
+    );
+    const r = await checkInWithQr();
+    expect(r.alreadyCheckedIn).toBe(true);
+    expect(r.status).toBe('Present');
+  });
+
+  it('throws NotFound for an inactive or missing service', async () => {
+    setupSelectSequence([]);
+    await expect(checkInWithQr()).rejects.toMatchObject({
+      statusCode: 404,
+    });
+  });
+});
+
 // ── listAttendance ─────────────────────────────────────────
 
 describe('listAttendance', () => {
+  const PAGE_1 = { page: 1, limit: 50 };
+  const svc = [{ ...sampleService, preacherFirstName: null, preacherLastName: null }];
+  /** getService runs a second select for its category breakdown. */
+  const svcCounts = [{ value: 0, members: 0, returners: 0, visitors: 0, children: 0 }];
+  const row = {
+    memberId,
+    memberFirstName: 'Ada',
+    memberLastName: 'Obi',
+    attendanceStatus: 'Present',
+    isFirstTimeVisitor: false,
+  };
+
+  /** The nth select's chain, so a test can read the argument a method got. */
+  function chain(i: number): Record<string, ReturnType<typeof vi.fn>> {
+    const c = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[i]?.value;
+    if (!c) throw new Error(`no select at index ${i}`);
+    return c as Record<string, ReturnType<typeof vi.fn>>;
+  }
+
   it('returns recorded attendance joined with member names', async () => {
+    setupSelectSequence(svc, svcCounts, [row], [{ value: 1 }], []);
+    const result = await listAttendance(mockDb, adminAuth, serviceId, PAGE_1);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]!.attendanceStatus).toBe('Present');
+  });
+
+  it('asks for one page rather than every row of the service', async () => {
+    setupSelectSequence(svc, svcCounts, [], [{ value: 0 }], []);
+    await listAttendance(mockDb, adminAuth, serviceId, { page: 4, limit: 25 });
+    // selects 0 and 1 are getService; select 2 is the page.
+    expect(chain(2)['limit']!.mock.calls[0]![0]).toBe(25);
+    expect(chain(2)['offset']!.mock.calls[0]![0]).toBe(75);
+  });
+
+  /**
+   * The counts are the reason this one needed a summary rather than just a
+   * page. The mobile register tallied Present / Late / Virtual over the rows
+   * it had, and showed `rows.length` as the total; once the list pages, both
+   * describe fifty people rather than the service. So the tally moves to a
+   * GROUP BY on the server and covers every row of the service, whichever
+   * page is on screen.
+   */
+  it('counts the whole service, not the page on screen', async () => {
     setupSelectSequence(
-      [{ ...sampleService, preacherFirstName: null, preacherLastName: null }], // getService
-      [{ value: 1 }], // count
-      [{ memberId, memberFirstName: 'Ada', memberLastName: 'Obi', attendanceStatus: 'Present', isFirstTimeVisitor: false }],
+      svc,
+      svcCounts,
+      [row],
+      [{ value: 412 }],
+      [
+        { attendanceStatus: 'Present', value: 300 },
+        { attendanceStatus: 'Late', value: 100 },
+        { attendanceStatus: 'Virtual', value: 12 },
+      ],
     );
-    const result = await listAttendance(mockDb, adminAuth, serviceId);
-    expect(result).toHaveLength(1);
-    expect(result[0]!.attendanceStatus).toBe('Present');
+    const result = await listAttendance(mockDb, adminAuth, serviceId, { page: 1, limit: 50 });
+    expect(result.meta.total).toBe(412);
+    expect(result.summary).toEqual({ Present: 300, Late: 100, Virtual: 12 });
+    // The tally query must not inherit the page's window, or it describes
+    // fifty rows under a name that claims to describe the service.
+    expect(chain(4)['limit']).not.toHaveBeenCalled();
+    expect(chain(4)['offset']).not.toHaveBeenCalled();
+    expect(chain(4)['groupBy']).toHaveBeenCalled();
+  });
+
+  it('reports a zero for a status nobody on the service has', async () => {
+    setupSelectSequence(svc, svcCounts, [], [{ value: 0 }], []);
+    const result = await listAttendance(mockDb, adminAuth, serviceId, PAGE_1);
+    expect(result.summary).toEqual({ Present: 0, Late: 0, Virtual: 0 });
+  });
+
+  /**
+   * The chip filter narrows what is listed. It must not narrow the tiles
+   * above the list, or filtering to Late makes the register claim the
+   * service had only late arrivals.
+   */
+  it('narrows the page by status without narrowing the tally', async () => {
+    setupSelectSequence(svc, svcCounts, [row], [{ value: 100 }], [
+      { attendanceStatus: 'Present', value: 300 },
+      { attendanceStatus: 'Late', value: 100 },
+    ]);
+    const result = await listAttendance(mockDb, adminAuth, serviceId, {
+      ...PAGE_1,
+      status: 'Late',
+    });
+    // The page and its total carry the status; the tally does not.
+    expect(boundValues(chain(2)['where']!.mock.calls[0]![0])).toContain('Late');
+    expect(boundValues(chain(3)['where']!.mock.calls[0]![0])).toContain('Late');
+    expect(boundValues(chain(4)['where']!.mock.calls[0]![0])).not.toContain('Late');
+    expect(result.summary).toEqual({ Present: 300, Late: 100, Virtual: 0 });
+    expect(result.meta.total).toBe(100);
+  });
+
+  it('returns a well-formed empty page for a service nobody attended', async () => {
+    setupSelectSequence(svc, svcCounts, [], [{ value: 0 }], []);
+    const result = await listAttendance(mockDb, adminAuth, serviceId, PAGE_1);
+    expect(result.data).toEqual([]);
+    expect(result.meta).toEqual({ page: 1, limit: 50, total: 0, totalPages: 0 });
   });
 });
 
@@ -483,9 +804,26 @@ describe('getMissingMembers', () => {
     });
   });
 
-  it('lets a pastor query any branch', async () => {
+  // Regression, 2026-10-06: this used to assert a branch-scoped pastor could
+  // query ANY branch, which is the bug a Branch System Admin for Kharis London
+  // Central hit — they saw every branch's attendance. `branch:read` checked
+  // without a scope is true when the caller holds it on any branch at all.
+  it('refuses a branch-scoped pastor another branch', async () => {
     setupSelectSequence([]);
-    const result = await getMissingMembers(mockDb, pastorAuth, { branchId: otherBranchId });
+    await expect(
+      getMissingMembers(mockDb, pastorAuth, { branchId: otherBranchId }),
+    ).rejects.toThrow(/only access attendance in your branch/i);
+  });
+
+  it('lets a branch-scoped pastor query their own branch', async () => {
+    setupSelectSequence([]);
+    const result = await getMissingMembers(mockDb, pastorAuth, { branchId });
+    expect(result).toEqual([]);
+  });
+
+  it('lets a system admin query any branch', async () => {
+    setupSelectSequence([]);
+    const result = await getMissingMembers(mockDb, adminAuth, { branchId: otherBranchId });
     expect(result).toEqual([]);
   });
 });
@@ -495,38 +833,59 @@ describe('getMissingMembers', () => {
 // counts per branch, (3) distinct attendees per branch over the window.
 
 describe('getAttendanceByBranch', () => {
-  it('merges per-branch member + attendee counts into a rate', async () => {
+  // Rate now uses the engaged-in-last-N-months denominator, not the active
+  // roll. Roll count is returned alongside for context. Four grouped queries:
+  // branches, active-count, distinct-attendees, engaged-member-ids.
+  const engagedRows = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ branchId, memberId: `eng-${i}` }));
+
+  it('uses engaged as rate denominator; returns the roll count alongside', async () => {
     setupSelectSequence(
       [{ id: branchId, branchName: 'London' }], // branchRows
-      [{ branchId, value: 100 }], // active member counts
-      [{ branchId, value: 80 }], // distinct attendees
+      [{ branchId, value: 100 }],                // active member counts (roll)
+      [{ branchId, value: 8 }],                  // distinct attendees in window
+      engagedRows(10),                           // engaged: 10 unique members in last N months
     );
 
     const result = await getAttendanceByBranch(mockDb, adminAuth, { weeks: 4 });
 
     expect(result).toEqual([
-      { branchId, branchName: 'London', activeMembers: 100, distinctAttendees: 80, attendanceRate: 0.8 },
+      {
+        branchId,
+        branchName: 'London',
+        activeMembers: 100,
+        engagedMembers: 10,
+        distinctAttendees: 8,
+        attendanceRate: 0.8, // 8 / 10 engaged
+      },
     ]);
   });
 
-  it('caps the rate at 1.0 when visitors push attendees above active members', async () => {
+  it('caps the rate at 1.0 when a visitor pushes distinct attendees above engaged', async () => {
     setupSelectSequence(
       [{ id: branchId, branchName: 'London' }],
-      [{ branchId, value: 4 }],
+      [{ branchId, value: 100 }],
       [{ branchId, value: 5 }], // 5 attendees incl a first-time visitor
+      engagedRows(4),
     );
     const result = await getAttendanceByBranch(mockDb, adminAuth, { weeks: 4 });
     expect(result[0]!.attendanceRate).toBe(1);
   });
 
-  it('reports 0 for a branch with no active members or attendees', async () => {
+  it('falls back to the active roll when engaged is zero so the display avoids /0', async () => {
     setupSelectSequence(
       [{ id: branchId, branchName: 'London' }],
-      [], // no member counts
-      [], // no attendees
+      [{ branchId, value: 10 }],
+      [{ branchId, value: 0 }],
+      [], // no engaged rows — nobody attended in the window
     );
     const result = await getAttendanceByBranch(mockDb, adminAuth, { weeks: 4 });
-    expect(result[0]!).toMatchObject({ activeMembers: 0, distinctAttendees: 0, attendanceRate: 0 });
+    expect(result[0]).toMatchObject({
+      activeMembers: 10,
+      engagedMembers: 0,
+      distinctAttendees: 0,
+      attendanceRate: 0,
+    });
   });
 
   it('returns empty when no branches are in scope', async () => {
@@ -571,14 +930,24 @@ describe('getAttendanceSummary', () => {
     expect(result.rate.rate).toBe(0);
   });
 
-  it('is readable by a plain member (branch-scoped, no throw)', async () => {
+  it('is readable by a plain member, and narrowed to that member', async () => {
+    // A caller with no branch grant used to get the branch's figures. Narrowed
+    // on the user's ruling of 10/12/2026: no branch grant, no branch figures,
+    // so the summary is about them. It still must not THROW — a member reading
+    // their own attendance is the point of the surface.
     setupSelectSequence(
       [{ status: 'Present', value: 1 }],
       [{ value: 1 }],
       [{ value: 2 }],
     );
     const result = await getAttendanceSummary(mockDb, memberAuth, { weeks: 4 });
-    expect(result.rate.rate).toBe(0.5);
+    expect(result).toBeDefined();
+
+    // Both halves. The member's own id is bound, and no other member's is, so
+    // this is a narrowing rather than a differently-shaped branch query.
+    const bound = boundValues(whereArgOfSelect(1));
+    expect(bound).toContain(memberId);
+    expect(bound).not.toContain('000-leader2');
   });
 });
 
@@ -633,6 +1002,17 @@ describe('getCohortDiff', () => {
     ).rejects.toMatchObject({ statusCode: 403 });
   });
 
+  it('rejects admin/pastor callers who omit branchId — no more silent fallback', async () => {
+    await expect(
+      getCohortDiff(mockDb, adminAuth, {
+        presentInServiceIds: [svcA],
+        absentFromServiceIds: [],
+        presentMode: 'any',
+        absentMode: 'all',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
   it('forbids services outside the caller branch', async () => {
     // service-validation select returns fewer rows than requested
     setupSelectSequence([{ id: svcA }]); // 1 row, but 2 ids requested
@@ -642,6 +1022,7 @@ describe('getCohortDiff', () => {
         absentFromServiceIds: [],
         presentMode: 'any',
         absentMode: 'all',
+        branchId,
       }),
     ).rejects.toMatchObject({ statusCode: 403 });
   });
@@ -664,6 +1045,7 @@ describe('getCohortDiff', () => {
       absentFromServiceIds: [svcB],
       presentMode: 'any',
       absentMode: 'all',
+      branchId,
     });
     expect(result.members).toEqual([{ memberId: m2, firstName: 'Bob', lastName: 'B' }]);
   });
@@ -678,6 +1060,7 @@ describe('getCohortDiff', () => {
       absentFromServiceIds: [],
       presentMode: 'any',
       absentMode: 'all',
+      branchId,
     });
     expect(result.members).toEqual([]);
   });
@@ -694,6 +1077,7 @@ describe('getCohortDiff', () => {
       absentFromServiceIds: [],
       presentMode: 'all',
       absentMode: 'all',
+      branchId,
     });
     expect(result.members).toHaveLength(1);
     expect(result.members[0]?.memberId).toBe(m1);
@@ -938,5 +1322,410 @@ describe('getMissingMembers with dept/fellowship filter', () => {
     );
     const result = await getMissingMembers(mockDb, adminAuth, { branchId, services: 4, departmentId: 'dep-empty' });
     expect(result).toEqual([]);
+  });
+});
+
+// ── Rotating QR (admin-side token issuer + member-side verify) ────
+
+describe('generateQrToken', () => {
+  const secret = 'test-qr-secret';
+
+  it('returns a token + expiresAt for an Admin-dept caller', async () => {
+    setupSelectSequence(
+      [{ ...sampleService, preacherFirstName: null, preacherLastName: null }], // getService
+      [{ value: 0 }], // count
+      deptCheck(true), // Admin dept → passes enforceServiceWriter
+    );
+    const { generateQrToken } = await import('./service');
+    const result = await generateQrToken(mockDb, adminDeptAuth, serviceId, secret);
+    expect(result.serviceId).toBe(serviceId);
+    expect(result.token.length).toBeGreaterThan(0);
+    expect(result.expiresAt).toBeGreaterThan(Date.now());
+  });
+
+  it('forbids a plain member (not in Admin dept, no branch:read grant)', async () => {
+    setupSelectSequence(
+      [{ ...sampleService, preacherFirstName: null, preacherLastName: null }],
+      [{ value: 0 }],
+      deptCheck(false), // not in Admin dept
+    );
+    const { generateQrToken } = await import('./service');
+    await expect(generateQrToken(mockDb, memberAuth, serviceId, secret)).rejects.toMatchObject({
+      statusCode: 403,
+    });
+  });
+});
+
+describe('selfCheckInWithQrToken', () => {
+  const secret = 'test-qr-secret-2';
+  const now = new Date('2026-05-24T09:15:00Z');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+
+  const configRow = () => [{
+    serviceId,
+    serviceDate: new Date('2026-05-24T09:00:00Z'),
+    isActive: true,
+    branchId,
+    enabled: true,
+    openBefore: 30,
+    closeAfter: 90,
+    lateAfter: 30,
+  }];
+
+  it('accepts a current-bucket token and records Present', async () => {
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { token } = await signQrToken(secret, serviceId, now.getTime());
+
+    setupSelectSequence(configRow(), []); // service+branch, no existing attendance
+    setupInsert(undefined);
+
+    const { selfCheckInWithQrToken } = await import('./service');
+    const r = await selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, secret);
+    expect(r.status).toBe('Present');
+    expect(r.alreadyCheckedIn).toBe(false);
+  });
+
+  it('accepts a previous-bucket token (grace window across the 30s boundary)', async () => {
+    const { signQrToken } = await import('./self-check-in-qr');
+    // Sign at a moment that lands in the previous bucket. `now` sits on a
+    // 30s boundary in these tests, so we move BACK to inside the previous
+    // bucket (any millisecond in [now - 30_000, now - 1]) — we pick 15_000ms
+    // before to leave headroom, then re-freeze the clock to `now` for verify.
+    const prevBucketTs = now.getTime() - 15_000;
+    const { token } = await signQrToken(secret, serviceId, prevBucketTs);
+    vi.setSystemTime(now); // make sure verify runs at `now`
+
+    setupSelectSequence(configRow(), []);
+    setupInsert(undefined);
+
+    const { selfCheckInWithQrToken } = await import('./service');
+    const r = await selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, secret);
+    expect(r.alreadyCheckedIn).toBe(false);
+  });
+
+  it('rejects a token signed more than one bucket ago (expired)', async () => {
+    const { signQrToken } = await import('./self-check-in-qr');
+    // Sign 90s ago → three buckets stale → rejected.
+    const { token } = await signQrToken(secret, serviceId, now.getTime() - 90_000);
+
+    const { selfCheckInWithQrToken } = await import('./service');
+    await expect(
+      selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, secret),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('rejects a token signed for a different service', async () => {
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { token } = await signQrToken(secret, 'some-other-service-id', now.getTime());
+
+    const { selfCheckInWithQrToken } = await import('./service');
+    await expect(
+      selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, secret),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('is idempotent — a double-scan returns the existing row rather than inserting twice', async () => {
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { token } = await signQrToken(secret, serviceId, now.getTime());
+
+    setupSelectSequence(
+      configRow(),
+      [{ status: 'Present', arrivalTime: new Date('2026-05-24T09:05:00Z') }], // already checked in
+    );
+
+    const { selfCheckInWithQrToken } = await import('./service');
+    const r = await selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, secret);
+    expect(r.alreadyCheckedIn).toBe(true);
+    expect(r.status).toBe('Present');
+  });
+});
+
+// ── The honour-system path is gone, not hidden ─────────────
+
+describe('the unverified self-check-in path', () => {
+  it('is no longer exported from the service', async () => {
+    // Removing the route alone would have been cosmetic: any client could
+    // still have called the service. The guarantee that every attendance row
+    // was witnessed depends on there being no way in without a token.
+    const service = await import('./service');
+    expect('selfCheckIn' in service).toBe(false);
+  });
+
+  it('refuses a check-in whose token was not signed with the real secret', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-05-24T09:15:00Z'));
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { selfCheckInWithQrToken } = await import('./service');
+    // Signed correctly, but by somebody who guessed the secret wrong — which
+    // is what a forged desk code amounts to.
+    const { token } = await signQrToken('not-the-real-secret', serviceId);
+    await expect(
+      selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, 'the-real-secret'),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('refuses a token minted for a different service', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-05-24T09:15:00Z'));
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { selfCheckInWithQrToken } = await import('./service');
+    const secret = 'shared-secret';
+    const { token } = await signQrToken(secret, otherBranchId);
+    await expect(
+      selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, secret),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+});
+
+// ── Group B, downstream: an empty leader scope must short-circuit ──────────
+//
+// `resolveLeaderScopeMemberIds` answers in two shapes — `null` for "no
+// narrowing" and `[]` for "the scope resolved and contains nobody". Reading
+// `[]` as "no filter" would turn "this leader leads nobody" into "this leader
+// sees the whole branch", which is the same class of mistake as the
+// scope-less capability check. Nine call sites compose that value; this proves
+// the shape survives at one of them rather than asserting it nine times.
+
+describe('getAttendanceTrends: a leader who leads nobody gets nothing, not everything', () => {
+  it('returns an empty trend without running the branch-wide query', async () => {
+    const leaderLeadingNothing = {
+      memberId: '000-leads-nothing',
+      email: 'l@x',
+      systemRole: 'member' as const,
+      branchId,
+      homeBranchId: branchId,
+      branchSystemAdminBranchIds: [],
+      branchDataAdminBranchIds: [],
+      grants: [
+        {
+          role: FunctionalRole.FellowshipLeader,
+          scope: { kind: 'fellowship' as const, id: '880e8400-0000-0000-0000-00000000ffff' },
+          branchId,
+        },
+      ],
+    };
+    // No led fellowships, no led departments -> the scope resolves to [].
+    setupSelectSequence([], []);
+    const result = await getAttendanceTrends(mockDb, leaderLeadingNothing, {
+      branchId,
+      weeks: 4,
+    });
+    expect(result).toEqual([]);
+    // Two selects for the leadership lookup and no third for the trend itself.
+    expect((mockDb.select as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(2);
+  });
+});
+
+// ── Group D: the "or branch admin" arm on the two group reports ────────────
+//
+// `getDepartmentAttendance` and `getFellowshipAttendance` both read
+// `authHasCapability(auth, 'branch:read')` with NO scope as their "or a branch
+// admin" arm. `enforceBranchScope` runs first and already refuses a group in a
+// branch the caller cannot read, so the arm's only reach is the caller's OWN
+// branch: a grant held somewhere else opened the attendance of a group at home
+// they lead nothing in.
+//
+// That is the ONLY observable case, which is why a single-grant test passes
+// before and after and why these need a caller holding a grant elsewhere.
+
+const AD_GRANTED = otherBranchId;
+
+/** Home branch `branchId`, one grant, over `otherBranchId`. */
+const adGrantElsewhere = {
+  memberId: '000-ad-admin',
+  email: 'ada@test.com',
+  systemRole: 'member' as const,
+  branchId,
+  homeBranchId: branchId,
+  branchSystemAdminBranchIds: [],
+  branchDataAdminBranchIds: [],
+  grants: [
+    {
+      role: FunctionalRole.BranchDataAdmin,
+      scope: { kind: 'branch' as const, id: AD_GRANTED },
+      branchId: AD_GRANTED,
+    },
+  ],
+};
+
+describe('group reports: a grant elsewhere is not branch authority at home', () => {
+  const NOBODY = '000-not-the-caller';
+
+  const cases: Array<[string, (branch: string) => unknown[], (auth: typeof adGrantElsewhere) => Promise<unknown>]> = [
+    [
+      'getDepartmentAttendance',
+      (branch) => [
+        {
+          id: 'bd-1',
+          branchId: branch,
+          leadMemberId: NOBODY,
+          deputyMemberId: null,
+          isActive: true,
+          departmentName: 'Ushers',
+          branchName: 'B',
+        },
+      ],
+      (auth) => getDepartmentAttendance(mockDb, auth, 'bd-1', { weeks: 4 }),
+    ],
+    [
+      'getFellowshipAttendance',
+      (branch) => [
+        {
+          id: 'f-1',
+          branchId: branch,
+          fellowshipName: 'Youth',
+          leaderId: NOBODY,
+          coLeaderId: null,
+          isActive: true,
+          branchName: 'B',
+        },
+      ],
+      (auth) => getFellowshipAttendance(mockDb, auth, 'f-1', { weeks: 4 }),
+    ],
+  ];
+
+  it.each(cases)(
+    '%s refuses a group in the caller own branch, where the grant does not reach',
+    async (_name, rowIn, run) => {
+      setupSelectSequence(rowIn(branchId), [], []);
+      await expect(run(adGrantElsewhere)).rejects.toThrow(/can view this/);
+    },
+  );
+
+  it.each(cases)('%s allows a group in the branch the grant names', async (_name, rowIn, run) => {
+    // Non-vacuity. Same caller, same group, different branch: without this the
+    // test above would pass against an arm that refused everyone.
+    setupSelectSequence(rowIn(AD_GRANTED), [], []);
+    await run(adGrantElsewhere).catch((e: Error) => {
+      expect(e.message, 'must fail on the mock DB, not on the branch gate').not.toMatch(
+        /can view this/,
+      );
+    });
+  });
+});
+
+// ── getCohortDiff: "must you name a branch" is a question about the SET ────
+
+describe('getCohortDiff: who has to name a branch', () => {
+  const diffQuery = {
+    presentInServiceIds: [],
+    absentFromServiceIds: [],
+    presentMode: 'any' as const,
+    absentMode: 'any' as const,
+  };
+
+  it('requires an explicit branchId from a caller who can reach more than one branch', async () => {
+    setupSelectSequence([], []);
+    await expect(getCohortDiff(mockDb, adGrantElsewhere, diffQuery)).rejects.toThrow(
+      'branchId is required',
+    );
+  });
+
+  it('does not ask a caller who can only reach their own branch', async () => {
+    // A plain member reaches exactly one branch, so there is nothing to pick
+    // between and demanding a choice would be a bug, not a safeguard.
+    setupSelectSequence([], []);
+    await getCohortDiff(mockDb, memberAuth, diffQuery).catch((e: Error) => {
+      expect(e.message).not.toMatch(/branchId is required/);
+    });
+  });
+
+  it('does not ask a branch admin whose only grant is over their own branch', async () => {
+    // THE case this change is observable through, and the reason the fix is
+    // the set rather than the gate. `pastorAuth` holds BranchAdmin over
+    // `branchId`, which is also their home branch, so they reach exactly one
+    // branch and there is nothing to choose between. Scope-less, the old check
+    // was true for them and demanded a `branchId` they had no alternative to.
+    setupSelectSequence([], []);
+    await getCohortDiff(mockDb, pastorAuth, diffQuery).catch((e: Error) => {
+      expect(e.message, 'a single-branch admin has nothing to pick between').not.toMatch(
+        /branchId is required/,
+      );
+    });
+  });
+});
+
+// ── Pinned open on purpose: self check-in crosses branches ─────────────────
+
+describe('self check-in stays open across branches, deliberately', () => {
+  const now = new Date('2026-05-24T09:15:00Z');
+  const QR_SECRET = 'test-self-check-in-qr-secret';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+
+  it('lets a caller holding a grant over ONE branch check in at a THIRD', async () => {
+    // Confirmed by the user: self check-in is open across branches. This
+    // writes exactly one row, the caller's own attendance, for a service they
+    // are standing in front of with its rotating QR code.
+    //
+    // Pinned so a later sweep does not "fix" it. The caller's grant names
+    // `otherBranchId` and the service is in neither that branch nor their
+    // home branch, so the check being scope-less is the only reason this
+    // passes. If someone scopes it, this test says so.
+    const thirdBranch = '660e8400-e29b-41d4-a716-4466554400ff';
+    setupSelectSequence(
+      [
+        {
+          serviceId,
+          serviceDate: new Date('2026-05-24T09:00:00Z'),
+          isActive: true,
+          branchId: thirdBranch,
+          enabled: true,
+          openBefore: 30,
+          closeAfter: 90,
+          lateAfter: 30,
+        },
+      ],
+      [],
+      [],
+    );
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { selfCheckInWithQrToken } = await import('./service');
+    const { token } = await signQrToken(QR_SECRET, serviceId);
+    await selfCheckInWithQrToken(
+      mockDb,
+      adGrantElsewhere,
+      serviceId,
+      token,
+      QR_SECRET,
+    ).catch((e: Error) => {
+      expect(e.message, 'the branch gate must not be what stops this').not.toMatch(
+        /self-check-in at your home branch/,
+      );
+    });
+  });
+
+  it('still refuses a caller with no branch grant anywhere', async () => {
+    // Non-vacuity: the bypass is a grant-holder bypass, not an open door.
+    const thirdBranch = '660e8400-e29b-41d4-a716-4466554400ff';
+    setupSelectSequence(
+      [
+        {
+          serviceId,
+          serviceDate: new Date('2026-05-24T09:00:00Z'),
+          isActive: true,
+          branchId: thirdBranch,
+          enabled: true,
+          openBefore: 30,
+          closeAfter: 90,
+          lateAfter: 30,
+        },
+      ],
+      [],
+      [],
+    );
+    const { signQrToken } = await import('./self-check-in-qr');
+    const { selfCheckInWithQrToken } = await import('./service');
+    const { token } = await signQrToken(QR_SECRET, serviceId);
+    await expect(
+      selfCheckInWithQrToken(mockDb, memberAuth, serviceId, token, QR_SECRET),
+    ).rejects.toThrow('You can only self-check-in at your home branch');
   });
 });

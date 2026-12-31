@@ -1,0 +1,53 @@
+# Cloudflare Pages redirects.
+#
+# Help links live in the app sidebar, in emails and in bookmarks, so a 404
+# on one is worse than landing slightly off. Every path the docs have ever
+# published keeps resolving.
+
+# Retired: developer reference, never user documentation. It now lives in
+# the repo at docs/auth-and-permissions.md.
+/administration/capabilities  /people/roles-and-access  301
+
+# Restructured from surface-shaped (platform/, church-management/,
+# analytics/) to task-shaped. Same content, grouped by what a reader is
+# trying to do rather than which screen it happens to live on.
+/administration/approvals  /people/approvals  301
+/administration/permissions  /people/roles-and-access  301
+/administration/settings  /your-church/settings  301
+/analytics/attendance-reports  /insights/attendance-reports  301
+/analytics/church-health  /insights/church-health  301
+/analytics/engagement  /insights/engagement  301
+/analytics/growth-reports  /insights/growth  301
+/church-management/attendance-tracking  /services/taking-attendance  301
+/church-management/branch-management  /your-church/branches  301
+/church-management/department-administration  /groups/departments  301
+/church-management/fellowship-management  /groups/fellowships  301
+/church-management/member-lifecycle  /people/member-journey  301
+/church-management/reporting  /insights/reports  301
+/faq  /help/faq  301
+/getting-started/core-concepts  /start-here/how-ikharis-is-organised  301
+/getting-started/introduction  /start-here/finding-your-way-around  301
+/getting-started/roles-permissions  /start-here/what-you-can-do  301
+/getting-started/what-is-kairos  /start-here/what-is-ikharis  301
+/getting-started/your-first-church  /your-church/setting-up  301
+/platform/attendance  /services/taking-attendance  301
+/platform/branches  /your-church/branches  301
+/platform/concerns  /care/concerns  301
+/platform/dashboard  /insights/dashboard  301
+/platform/departments  /groups/departments  301
+/platform/fellowships  /groups/fellowships  301
+/platform/follow-ups  /growing/follow-ups  301
+/platform/forms  /your-account/forms  301
+/platform/members  /people/members  301
+/platform/membership  /growing/membership-classes  301
+/platform/new-believers  /growing/new-believers  301
+/platform/outreach  /outreach/programmes  301
+/platform/profile  /your-account/profile  301
+/platform/regions  /your-church/regions  301
+/platform/reports  /insights/reports  301
+/platform/souls-dashboard  /outreach/conversions  301
+/platform/souls-pipeline  /outreach/souls-pipeline  301
+/release-notes  /  301
+/help/whats-new  /  301
+/legal/terms  https://kairos.kharis.org/legal/terms  301
+/legal/privacy  https://kairos.kharis.org/legal/privacy  301

@@ -2,7 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { UpdateMemberRequest, ApproveMemberRequest, AssignRoleRequest, MemberListParams, CreateMemberRequest, UpsertHealthRecordRequest } from '@kairos/types';
+import type { UpdateMemberRequest, ApproveMemberRequest, AssignRoleRequest, MemberListParams, CreateMemberRequest, UpsertHealthRecordRequest, LinkGuardianRequest } from '@kairos/types';
 
 // ── Member queries ─────────────────────────────────────────
 
@@ -38,6 +38,23 @@ export function useMyProfile() {
   });
 }
 
+/**
+ * Unified follow-up timeline for a member — combines fellowship + department
+ * followups, most-recent first. API 403s if caller is neither self nor a
+ * branch:write leader for the member's home branch, so the caller must gate
+ * `enabled` on capability before firing.
+ */
+export function useMemberFollowupHistory(id: string, enabled: boolean = true) {
+  return useQuery({
+    queryKey: ['members', id, 'followups'],
+    queryFn: async () => {
+      const res = await api.members.followupHistory(id);
+      return res.data!;
+    },
+    enabled: enabled && !!id,
+  });
+}
+
 export function useUpdateMember() {
   const qc = useQueryClient();
   return useMutation({
@@ -70,6 +87,22 @@ export function useDeactivateMember() {
   });
 }
 
+/**
+ * Clear a locked-out member's second factor. Admin only, server-side.
+ *
+ * No cache to invalidate: MFA state is not part of the member record the
+ * directory shows, and the only reader of /mfa/status is the member
+ * themselves, on their own device.
+ */
+export function useResetMemberMfa() {
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await api.members.resetMfa(id);
+      return res.data!;
+    },
+  });
+}
+
 export function useReactivateMember() {
   const qc = useQueryClient();
   return useMutation({
@@ -81,13 +114,26 @@ export function useReactivateMember() {
   });
 }
 
-// Task #33 P1: stamp or clear the membership-class completion timestamp.
-// `completedAt: null` un-marks. Branch-write gated server-side.
+// Task #33 P1: set or clear the membership-class certification.
+//
+// `completed` is the signal, `completedAt` only the date. `completed: true`
+// with no date is the legitimate "they sat the class, nobody recorded when",
+// which the onboarding backfill writes; `completed: false` clears it. A date
+// alone used to mean both, so dropping it un-certified somebody. Branch-write
+// gated server-side.
 export function useSetMembershipClass() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, completedAt }: { id: string; completedAt: string | null }) => {
-      const res = await api.members.setMembershipClass(id, completedAt);
+    mutationFn: async ({
+      id,
+      completed,
+      completedAt,
+    }: {
+      id: string;
+      completed: boolean;
+      completedAt?: string | null;
+    }) => {
+      const res = await api.members.setMembershipClass(id, { completed, completedAt });
       return res.data!;
     },
     onSuccess: (_data, vars) => {
@@ -149,22 +195,28 @@ export function useUpsertMemberHealthRecord(id: string) {
  * a 403, which surfaces as `error`/`isError` so the page can render an access
  * state rather than an empty list.
  */
-export function useUnguardedMinors(branchId?: string) {
+export function useUnguardedMinors(branchId?: string, params?: { page?: number; limit?: number }) {
   return useQuery({
-    queryKey: ['members', 'unguarded-minors', branchId ?? null],
+    queryKey: ['members', 'unguarded-minors', branchId ?? null, params ?? null],
     queryFn: async () => {
-      const res = await api.members.listUnguardedMinors(branchId ? { branchId } : undefined);
+      const res = await api.members.listUnguardedMinors({
+        ...(branchId ? { branchId } : {}),
+        ...params,
+      });
       return res.data!;
     },
   });
 }
 
 // Task #4 Phase B: dormant minors awaiting SG-Lead review.
-export function useDormantMinors(branchId?: string) {
+export function useDormantMinors(branchId?: string, params?: { page?: number; limit?: number }) {
   return useQuery({
-    queryKey: ['members', 'dormant-minors', branchId ?? null],
+    queryKey: ['members', 'dormant-minors', branchId ?? null, params ?? null],
     queryFn: async () => {
-      const res = await api.members.listDormantMinors(branchId ? { branchId } : undefined);
+      const res = await api.members.listDormantMinors({
+        ...(branchId ? { branchId } : {}),
+        ...params,
+      });
       return res.data!;
     },
   });
@@ -181,6 +233,70 @@ export function useReviewMinor() {
       qc.invalidateQueries({ queryKey: ['members', 'dormant-minors'] });
       qc.invalidateQueries({ queryKey: ['members'] });
     },
+  });
+}
+
+// ── Guardian links ─────────────────────────────────────────
+
+/**
+ * Who currently guards this member.
+ *
+ * `enabled` on the id AND on the caller wanting it, because this is a
+ * safeguarding read: calling it for an adult member, or for a reader with no
+ * safeguarding standing over the branch, is a 403 the screen has no use for.
+ * Every caller already knows whether the member in front of it is a protected
+ * minor, so the gate belongs at the call site rather than inside a `catch`.
+ */
+export function useMemberGuardians(memberId: string, enabled: boolean = true) {
+  return useQuery({
+    queryKey: ['members', memberId, 'guardians'],
+    queryFn: async () => {
+      const res = await api.members.guardians.list(memberId);
+      return res.data!;
+    },
+    enabled: enabled && !!memberId,
+  });
+}
+
+/**
+ * Both mutations invalidate three keys, not one.
+ *
+ * Attaching or removing a guardian moves the child between queues as well as
+ * changing their own record: the unguarded list is computed from exactly this
+ * link, so leaving it stale means the row the reader just acted on is still
+ * sitting there in red. `['members']` alone would not reach it, because the
+ * queue's key carries its page.
+ */
+function guardianMutationKeys(qc: ReturnType<typeof useQueryClient>, memberId: string) {
+  qc.invalidateQueries({ queryKey: ['members', memberId, 'guardians'] });
+  qc.invalidateQueries({ queryKey: ['members', 'unguarded-minors'] });
+  qc.invalidateQueries({ queryKey: ['members'] });
+}
+
+export function useAttachGuardian() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ memberId, data }: { memberId: string; data: LinkGuardianRequest }) => {
+      const res = await api.members.guardians.attach(memberId, data);
+      return res.data!;
+    },
+    onSuccess: (_data, { memberId }) => guardianMutationKeys(qc, memberId),
+  });
+}
+
+export function useDetachGuardian() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      memberId,
+      guardianMemberId,
+    }: {
+      memberId: string;
+      guardianMemberId: string;
+    }) => {
+      await api.members.guardians.detach(memberId, guardianMemberId);
+    },
+    onSuccess: (_data, { memberId }) => guardianMutationKeys(qc, memberId),
   });
 }
 

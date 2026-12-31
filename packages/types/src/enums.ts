@@ -1,14 +1,43 @@
 // ── Enums ──────────────────────────────────────────────────
 // Mirrors database CHECK constraints as TypeScript const enums
 
+// Two values, not five. 'Cell', 'Campus' and 'Online' never described a real
+// branch, and 'Satellite' was the seed's name for a Kharis Phase 2 branch —
+// migration 0078 narrows the CHECK and remaps it.
+//
+// The stored value is deliberately not the displayed one. 'Phase2' survives a
+// rebrand that "Kharis Phase 2" would not, and 'KP2' is already in the branch
+// name ("KP2 Romford"), so the type must not repeat it. Display through the
+// two label maps below; never render the stored value.
 export const BranchType = {
   Main: 'Main',
-  Satellite: 'Satellite',
-  Cell: 'Cell',
-  Campus: 'Campus',
-  Online: 'Online',
+  Phase2: 'Phase2',
 } as const;
 export type BranchType = (typeof BranchType)[keyof typeof BranchType];
+
+/** Full display name: branch detail, admin lists, type pickers. */
+export const BranchTypeLabel: Record<BranchType, string> = {
+  [BranchType.Main]: 'Kharis Church',
+  [BranchType.Phase2]: 'Kharis Phase 2',
+};
+
+/** Short display name, for badges and dense list rows. */
+export const BranchTypeShortLabel: Record<BranchType, string> = {
+  [BranchType.Main]: 'Church',
+  [BranchType.Phase2]: 'KP2',
+};
+
+/**
+ * Display helper for a value read back from the database. branchType is typed
+ * as a plain string in several API response shapes, and a row written before
+ * 0078 could in principle still hold an old value, so fall back to the raw
+ * string rather than rendering "undefined".
+ */
+export function branchTypeLabel(value: string | null | undefined, short = false): string {
+  if (!value) return '';
+  const map = short ? BranchTypeShortLabel : BranchTypeLabel;
+  return map[value as BranchType] ?? value;
+}
 
 export const Gender = {
   Male: 'Male',
@@ -18,7 +47,7 @@ export type Gender = (typeof Gender)[keyof typeof Gender];
 
 export const LeadershipRole = {
   MainPastor: 'Main Pastor',
-  Elder: 'Elder',
+  Minister: 'Minister',
 } as const;
 export type LeadershipRole = (typeof LeadershipRole)[keyof typeof LeadershipRole];
 
@@ -102,6 +131,24 @@ export const NewBelieverStage = {
 } as const;
 export type NewBelieverStageValue = (typeof NewBelieverStage)[keyof typeof NewBelieverStage];
 export const NEW_BELIEVER_STAGES = Object.values(NewBelieverStage) as NewBelieverStageValue[];
+
+/**
+ * A stage as a person reads it.
+ *
+ * A stage is a position in a pipeline, not a status: nobody is waiting on
+ * "Session 2". Screens render these as plain text. The raw value was being
+ * shown on two mobile rosters, so somebody saw the literal string
+ * "session-1" beside a member's name.
+ */
+export const NEW_BELIEVER_STAGE_LABEL: Record<NewBelieverStageValue, string> = {
+  enrolled: 'Enrolled',
+  'session-1': 'Session 1',
+  'session-2': 'Session 2',
+  'session-3': 'Session 3',
+  'session-4': 'Session 4',
+  completed: 'Completed',
+  integrated: 'Joined a department',
+};
 // ── Departments ────────────────────────────────────────────
 
 export const DepartmentJoinRequestStatus = {
@@ -214,6 +261,9 @@ export const FormType = {
   BabyNaming: 'baby_naming',
   BabyDedication: 'baby_dedication',
   FirstTimeVisitor: 'first_time_visitor',
+  SignatureRequest: 'signature_request',
+  MarriagePack: 'marriage_pack',
+  KGroupHost: 'kgroup_host',
 } as const;
 export type FormType = (typeof FormType)[keyof typeof FormType];
 
@@ -225,6 +275,20 @@ export const FormSubmissionStatus = {
 } as const;
 export type FormSubmissionStatus =
   (typeof FormSubmissionStatus)[keyof typeof FormSubmissionStatus];
+
+/**
+ * How a submission's status reads to the people who triage them.
+ *
+ * Members see different words on their own submissions ("Received",
+ * "Actioned"), because they are being told what happened to their form, not
+ * what job it is. That map stays on the member screen.
+ */
+export const FORM_SUBMISSION_STATUS_LABEL: Record<FormSubmissionStatus, string> = {
+  new: 'New',
+  reviewed: 'Reviewed',
+  converted: 'Converted',
+  dismissed: 'Dismissed',
+};
 
 // ── Service Attendance ─────────────────────────────────────
 
@@ -243,3 +307,21 @@ export const ServiceAttendanceStatus = {
 } as const;
 export type ServiceAttendanceStatus =
   (typeof ServiceAttendanceStatus)[keyof typeof ServiceAttendanceStatus];
+
+/**
+ * Day options for the membership-class preference.
+ *
+ * Deliberately the whole week rather than the two days the class currently
+ * runs: `membership_interest.preferred_class_day` carries no CHECK, so a
+ * stream that moves to a Wednesday is a copy change, not a migration.
+ */
+export const MEMBERSHIP_CLASS_DAYS = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+] as const;
+export type MembershipClassDay = (typeof MEMBERSHIP_CLASS_DAYS)[number];

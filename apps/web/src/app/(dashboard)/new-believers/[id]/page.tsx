@@ -13,7 +13,7 @@ import { useMembers } from '@/hooks/use-members';
 import { useDepartments } from '@/hooks/use-departments';
 import { useAuthStore } from '@/lib/auth-store';
 import { useConfirm } from '@/components/confirm-dialog';
-import { formatShortDate } from '@/lib/date-format';
+import { formatShortDate } from '@kairos/core';
 import {
   Button,
   Card,
@@ -497,7 +497,7 @@ export default function EnrollmentDetailPage() {
                           ?.departmentName ?? enrollment.joinedDepartmentId
                       ) : (
                         <span className="italic text-muted-foreground">
-                          Integrated — department not recorded
+                          Integrated, department not recorded
                         </span>
                       )}
                     </dd>
@@ -701,7 +701,7 @@ export default function EnrollmentDetailPage() {
                   value: d.id,
                   label: d.departmentName,
                 }))}
-                placeholder="Skip — not specified"
+                placeholder="Skip, not specified"
               />
             )}
           </div>

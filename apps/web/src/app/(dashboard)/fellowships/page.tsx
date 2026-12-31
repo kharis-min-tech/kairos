@@ -9,11 +9,11 @@ import { useFellowships, useDeleteFellowship } from '@/hooks/use-fellowships';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useMyProfile } from '@/hooks/use-members';
 import { useBranches } from '@/hooks/use-branches';
-import { Button, CustomSelect } from '@kairos/ui';
+import { Button, CustomSelect, Pagination } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@kairos/ui';
 import { useAuthStore } from '@/lib/auth-store';
 import type { FellowshipListParams } from '@kairos/types';
-import { FellowshipType } from '@kairos/types';
+import { FellowshipType, activeBranchIdOrNull } from '@kairos/types';
 import type { FellowshipWithBranch } from '@kairos/types';
 import { useConfirm } from '@/components/confirm-dialog';
 
@@ -61,14 +61,6 @@ const FELLOWSHIP_TYPES = [
   { label: 'KOC Colleges', value: FellowshipType.KharisOnCampusColleges },
 ];
 
-const TYPE_BADGE_COLORS: Record<string, string> = {
-  [FellowshipType.KGroups]: 'bg-[#5D3FD3]/15 text-[#5D3FD3] dark:text-[#a392ed]',
-  [FellowshipType.KharisExpress]: 'bg-[#f8b537]/15 text-[#9a6b04] dark:text-[#f8b537]',
-  [FellowshipType.NewBreeds]: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-  [FellowshipType.KharisOnCampus]: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-  [FellowshipType.KharisOnCampusColleges]: 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
-};
-
 function FellowshipsContent() {
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
@@ -88,10 +80,15 @@ function FellowshipsContent() {
   const [showMap, setShowMap] = useState(false);
   const [focusedFellowship, setFocusedFellowship] = useState<FellowshipWithBranch | null>(null);
 
-  // Only admins see all branches; pastors and members are scoped to their branch
+  // Only admins see all branches; pastors and members are scoped to their branch.
+  //
+  // The ACTIVE branch, not the home branch. A member visiting their secondary
+  // branch holds a token naming the branch they are at, and the API accepts
+  // only the branches that token reaches, so sending their home branch here
+  // asked for one it had never granted them and 403'd the directory.
   const fetchParams: FellowshipListParams = activeRole === 'admin'
     ? params
-    : { ...params, branchId: profile?.homeBranchId };
+    : { ...params, branchId: activeBranchIdOrNull(profile) ?? undefined };
 
   const { data: result, isLoading, error } = useFellowships(fetchParams);
   const deleteFellowship = useDeleteFellowship();
@@ -122,7 +119,7 @@ function FellowshipsContent() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Fellowships</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Fellowship groups{pagination ? ` — ${pagination.total} total` : ''}
+            Fellowship groups{pagination ? `, ${pagination.total} total` : ''}
           </p>
         </div>
         {(caps.has('branch:write')) && (
@@ -249,13 +246,13 @@ function FellowshipsContent() {
                       <CardTitle className="text-base leading-snug">
                         {fellowship.fellowshipName}
                       </CardTitle>
-                      <span className={`flex-shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                        TYPE_BADGE_COLORS[fellowship.fellowshipType] ?? 'bg-gray-100 text-gray-600'
-                      }`}>
-                        {fellowship.fellowshipType === FellowshipType.KGroups ? 'K-Groups' : fellowship.fellowshipType}
-                      </span>
                     </div>
-                    <CardDescription className="truncate">{fellowship.branchName}</CardDescription>
+                    {/* The type is a category, so it reads as words beside the
+                        branch rather than as one of five tinted pills. */}
+                    <CardDescription className="truncate">
+                      {fellowship.fellowshipType}
+                      {fellowship.branchName ? ` · ${fellowship.branchName}` : ''}
+                    </CardDescription>
                   </CardHeader>
                   <CardContent className="pt-0">
                     <div className="space-y-1 text-sm text-muted-foreground">
@@ -303,28 +300,17 @@ function FellowshipsContent() {
           </div>
 
           {/* Pagination */}
-          {pagination && pagination.totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pagination.page <= 1}
-                onClick={() => setParams((p) => ({ ...p, page: (p.page ?? 1) - 1 }))}
-              >
-                Previous
-              </Button>
-              <span className="text-sm text-muted-foreground">
-                Page {pagination.page} of {pagination.totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pagination.page >= pagination.totalPages}
-                onClick={() => setParams((p) => ({ ...p, page: (p.page ?? 1) + 1 }))}
-              >
-                Next
-              </Button>
-            </div>
+          {pagination && (
+            <Pagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              total={pagination.total}
+              limit={pagination.limit}
+              shown={fellowships?.length ?? 0}
+              onPageChange={(page) => setParams((p) => ({ ...p, page }))}
+              noun="fellowships"
+              disabled={isLoading}
+            />
           )}
         </>
       )}

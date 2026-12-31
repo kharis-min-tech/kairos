@@ -50,7 +50,13 @@ const pastSession: NewBelieverSession = {
 let sessionsData: NewBelieverSession[] = [upcomingSession, pastSession];
 
 vi.mock('@/hooks/use-new-believers', () => ({
-  useSessions: () => ({ data: sessionsData, isLoading: false }),
+  useSessions: () => ({
+    data: {
+      data: sessionsData,
+      meta: { page: 1, limit: 50, total: sessionsData.length, totalPages: 1 },
+    },
+    isLoading: false,
+  }),
   useSessionAttendance: () => ({ data: [], isLoading: false }),
   useEnrollments: () => ({ data: { data: [], pagination: {} }, isLoading: false }),
   useEnrollmentAlerts: () => ({ data: { data: [], total: 0, page: 1, limit: 100 }, isLoading: false }),

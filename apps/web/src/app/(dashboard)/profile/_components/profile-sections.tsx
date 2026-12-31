@@ -25,8 +25,6 @@ export function useFriendlyRoleLines(opts: {
   const lines: string[] = [];
   if (systemRole === 'admin') {
     lines.push('Church administrator');
-  } else if ((systemRole as string) === 'pastor') {
-    lines.push(homeBranchName ? `Pastor of ${homeBranchName} branch` : 'Pastor');
   }
 
   // Fellowship leadership
@@ -58,7 +56,7 @@ export function useFriendlyRoleLines(opts: {
   if (lines.length === 0) {
     lines.push(
       homeBranchName
-        ? `Member of Kharis Church — ${homeBranchName} branch`
+        ? `Member of Kharis Church, ${homeBranchName} branch`
         : 'Member of Kharis Church',
     );
   }
@@ -213,13 +211,9 @@ export function MyCommunityCard({ memberId }: { memberId?: string | null }) {
 export function MyLeadershipCard({
   memberId,
   showAdminRole = false,
-  showPastorRole = false,
-  homeBranchName,
 }: {
   memberId?: string | null;
   showAdminRole?: boolean;
-  showPastorRole?: boolean;
-  homeBranchName?: string | null;
 }) {
   const { data: fellowshipsRes } = useFellowships(memberId ? { memberId, limit: 100 } : undefined);
   const { data: myDepts } = useMyDepartments();
@@ -239,27 +233,25 @@ export function MyLeadershipCard({
 
   const fellowshipRoles = fellowships.flatMap((f) => {
     if (!memberId) return [];
-    if (f.leaderId === memberId) return [{ key: f.id, label: `Lead — ${f.fellowshipName} fellowship`, href: `/fellowships/${f.id}` }];
-    if (f.coLeaderId === memberId) return [{ key: f.id, label: `Co-lead — ${f.fellowshipName} fellowship`, href: `/fellowships/${f.id}` }];
+    if (f.leaderId === memberId) return [{ key: f.id, label: `Lead, ${f.fellowshipName} fellowship`, href: `/fellowships/${f.id}` }];
+    if (f.coLeaderId === memberId) return [{ key: f.id, label: `Co-lead, ${f.fellowshipName} fellowship`, href: `/fellowships/${f.id}` }];
     return [];
   });
 
   const deptRoles = depts.flatMap((d) => {
     if (!memberId) return [];
     const name = d.departmentName ?? 'Department';
-    if (d.leadMemberId === memberId) return [{ key: d.id, label: `Lead — ${name} department`, href: `/departments/${d.id}` }];
-    if (d.deputyMemberId === memberId) return [{ key: d.id, label: `Deputy — ${name} department`, href: `/departments/${d.id}` }];
+    if (d.leadMemberId === memberId) return [{ key: d.id, label: `Lead, ${name} department`, href: `/departments/${d.id}` }];
+    if (d.deputyMemberId === memberId) return [{ key: d.id, label: `Deputy, ${name} department`, href: `/departments/${d.id}` }];
     return [];
   });
 
   const churchRoles: { key: string; label: string; href?: string }[] = [];
   if (showAdminRole) churchRoles.push({ key: 'admin', label: 'Church administrator' });
-  if (showPastorRole) {
-    churchRoles.push({
-      key: 'pastor',
-      label: homeBranchName ? `Pastor — ${homeBranchName} branch` : 'Pastor',
-    });
-  }
+  // A "Pastor, X branch" row used to sit here behind a systemRole === 'pastor'
+  // test that has been unreachable since the RBAC rebuild. Pastor is an
+  // identity on branch_leadership, not a system role — if this row comes back
+  // it reads from there, never from a role string.
 
   const total = churchRoles.length + fellowshipRoles.length + deptRoles.length;
   if (total === 0) return null;

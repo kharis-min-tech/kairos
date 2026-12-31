@@ -206,15 +206,25 @@ export function useCreateMentorFollowup() {
   });
 }
 
-export function useDeleteMentorFollowup() {
+/**
+ * Correct a mentor follow-up. There is no delete hook and there was one until
+ * 12/12/2026: no follow-up in this system is deletable, in any table.
+ */
+export function useUpdateMentorFollowup() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ followupId }: { followupId: string; enrollmentId: string }) => {
-      const res = await api.newBelievers.enrollments.deleteMentorFollowup(followupId);
+    mutationFn: async ({
+      followupId,
+      data,
+    }: {
+      followupId: string;
+      data: { note?: string; contactedAt?: string };
+    }) => {
+      const res = await api.newBelievers.enrollments.updateMentorFollowup(followupId, data);
       return res.data!;
     },
-    onSuccess: (_res, { enrollmentId }) => {
-      qc.invalidateQueries({ queryKey: ['new-believers', 'enrollments', enrollmentId, 'mentor-followups'] });
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['new-believers'] });
     },
   });
 }

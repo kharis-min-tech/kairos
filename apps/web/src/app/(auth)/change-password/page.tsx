@@ -59,10 +59,13 @@ export default function ChangePasswordPage() {
   async function onSubmit(data: ChangePasswordFormData) {
     setError(null);
     try {
-      await api.auth.changePassword({
+      const res = await api.auth.changePassword({
         currentPassword: data.currentPassword,
         newPassword: data.newPassword,
       });
+      // Every session was just revoked, this one included. Swap in the pair
+      // the server minted or the next refresh signs this browser out.
+      if (res.data) useAuthStore.getState().setTokens(res.data);
       setMustChangePassword(false);
       router.push('/dashboard');
     } catch (err) {
@@ -75,10 +78,10 @@ export default function ChangePasswordPage() {
       {/* Heading — outside card */}
       <KharisCardHeader
         heading="Change your password"
-        subtitle={<>Hi {user?.firstName ?? 'there'} — your account has a temporary password. Set a new one to continue.</>}
+        subtitle={<>Hi {user?.firstName ?? 'there'}, your account has a temporary password. Set a new one to continue.</>}
       />
 
-      <div className="rounded-2xl bg-card p-8 shadow-[0_8px_40px_rgba(26,28,28,0.06)] dark:shadow-[0_8px_40px_rgba(0,0,0,0.3)]">
+      <div className="auth-halo rounded-2xl bg-card p-8 shadow-[0_8px_40px_rgba(26,28,28,0.06)] dark:shadow-[0_8px_40px_rgba(0,0,0,0.3)]">
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           {error && (
             <div role="alert" className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">

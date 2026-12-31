@@ -25,6 +25,13 @@ import type {
   ServiceAttendanceStatus,
 } from './enums';
 
+// `RoleScope` lives in api.ts, which imports from this file. A type-only
+// import is erased at compile time, so the cycle never exists at runtime and
+// the alternative, hand-copying the four scope kinds, is the thing the RBAC
+// notes warn about: `matchesCapability` had three copies before the church
+// scope arrived and two of them were wrong.
+import type { RoleScope } from './api';
+
 // ── Base ───────────────────────────────────────────────────
 
 interface BaseEntity {
@@ -38,6 +45,9 @@ interface BaseEntity {
 export interface Region extends BaseEntity {
   regionName: string;
   country: string;
+  /** Populated by GET /api/branches/regions to gate edit/delete in the UI.
+   *  Other consumers can ignore it. */
+  branchCount?: number;
 }
 
 // ── Branch ─────────────────────────────────────────────────
@@ -55,15 +65,40 @@ export interface Branch extends BaseEntity {
   address: string | null;
   city: string | null;
   postalCode: string | null;
+  latitude: number | null;
+  longitude: number | null;
   phone: string | null;
   email: string | null;
   establishedDate: string | null; // ISO date string
   isActive: boolean;
   serviceSchedule?: ServiceSchedule[];
+  selfCheckInEnabled: boolean;
+  selfCheckInOpenMinutesBefore: number;
+  selfCheckInCloseMinutesAfter: number;
+  selfCheckInLateAfterMinutes: number;
 }
 
 export interface BranchWithRegion extends Branch {
   regionName: string;
+}
+
+/**
+ * A branch reduced to a pin: what the fellowship map needs and nothing else.
+ *
+ * Separate from `BranchWithRegion` because `GET /api/branches/locations` is
+ * church-wide where `GET /api/branches` is grant-filtered, so the two must
+ * not be interchangeable at a call site. `latitude` and `longitude` are
+ * non-nullable here: the endpoint drops rows that have no coordinates.
+ */
+export interface BranchLocation {
+  id: string;
+  branchName: string;
+  branchType: BranchType;
+  city: string | null;
+  regionName: string;
+  country: string;
+  latitude: number;
+  longitude: number;
 }
 
 // ── Member ─────────────────────────────────────────────────
@@ -97,14 +132,27 @@ export interface Member extends BaseEntity {
   // preserved across the systemRole collapse. Null for members who don't
   // hold a ceremonial title.
   honorific: string | null;
+  // Collected once on the Kingdom Service application and kept here rather
+  // than inside that request's row, so it stays queryable church-wide.
+  profession: string | null;
   memberType: MemberType;
-  guardianMemberId: string | null;
-  // Task #33 P1: ISO-8601 timestamp the member completed the 4-week
-  // membership class. NULL = not yet a confirmed Member in the formal
-  // sense. See docs/domain-model.md §0.
+  // Task #33 P1: whether the member completed the 4-week membership class,
+  // and when. The flag is the signal and the timestamp is only the date:
+  // migration 0073 split them so the onboarding backfill could record a
+  // Member whose branch knows they did the class and not when. A client that
+  // asks "is this a Member?" reads `membershipClassCompleted`; one that
+  // prints the date reads `membershipClassCompletedAt` and must handle null
+  // on a confirmed Member. See docs/domain-model.md §0.
+  membershipClassCompleted: boolean;
   membershipClassCompletedAt: string | null;
   emailVerified: boolean;
   mustChangePassword: boolean;
+  // Phase 1.5 Better-Auth: TRUE while an OAuth-signup member still needs to
+  // fill phone, home branch, and T&C consent via the onboarding profile
+  // screen. Dashboard guards redirect to /profile?onboarding=1 until the
+  // POST /api/auth/complete-oauth-profile endpoint clears it. Password
+  // signups always come back FALSE.
+  mustCompleteProfile: boolean;
 }
 
 export interface MemberWithBranch extends Member {
@@ -141,7 +189,28 @@ export interface Role extends BaseEntity {
 export interface MemberRole extends BaseEntity {
   memberId: string;
   roleId: string;
+  /**
+   * The branch the row is FILED under, which is not the same thing as the
+   * authority's reach.
+   *
+   * For a branch-scoped grant the two coincide. For a church-scoped grant
+   * (Safeguarding Head, Membership Admin, Gift Aid Admin) this is only a
+   * query handle, "whose grants are in branch B", and the reach is the whole
+   * church. Read `scopeKind` to tell which, and never present this column as
+   * the answer to "where does this role apply?".
+   *
+   * This interface lagged the table for three scopes' worth of migrations,
+   * which is how two UIs came to render `branchName` as the scope of a
+   * church-wide role.
+   */
   branchId: string;
+  scopeKind: RoleScope['kind'];
+  /**
+   * The entity the grant names. `CHURCH_SCOPE_ID` (the nil UUID) when
+   * `scopeKind` is `'church'`: a church scope names no entity, so this is a
+   * sentinel and must never be dereferenced.
+   */
+  scopeId: string;
   assignedDate: string; // ISO date string
   endDate: string | null;
   isActive: boolean;
@@ -151,6 +220,21 @@ export interface MemberRole extends BaseEntity {
 export interface MemberRoleWithDetails extends MemberRole {
   roleName: string;
   branchName: string;
+}
+
+/**
+ * One row of the assignable-roles catalogue (`GET /api/members/roles`).
+ *
+ * `scopeKind` is what lets a client ask the branch question only when the
+ * branch question has an answer. Without it both member-detail screens showed
+ * a mandatory branch picker for a church-wide role, so the admin had to name
+ * a branch that the grant would then ignore.
+ */
+export interface RoleCatalogEntry {
+  id: string;
+  roleName: string;
+  description: string | null;
+  scopeKind: RoleScope['kind'];
 }
 
 // ── Fellowship ─────────────────────────────────────────────
@@ -165,6 +249,9 @@ export interface Fellowship extends BaseEntity {
   meetingSchedule: string | null;
   meetingDay: string | null;
   meetingTime: string | null;
+  address: string | null;
+  city: string | null;
+  postalCode: string | null;
   latitude: number | null;
   longitude: number | null;
   country: string | null;
@@ -175,7 +262,19 @@ export interface FellowshipWithBranch extends Fellowship {
   branchName: string;
   leaderFirstName?: string | null;
   leaderLastName?: string | null;
+  memberCount?: number;
+  /** Only on the single-fellowship response, not on list rows. */
+  rosterAccess?: RosterAccess;
 }
+
+/**
+ * How much of a group's roster the caller may see. Travels on the DETAIL
+ * response beside the member count, so a client can tell "this group is empty"
+ * from "you may not see who is in it" — the roster endpoint returns `[]` for
+ * both, which is how a department whose list badge read "4 members" came to
+ * say "No members recorded yet" on the next screen.
+ */
+export type RosterAccess = 'full' | 'peer' | 'none';
 
 // ── Fellowship Member ──────────────────────────────────────
 
@@ -188,13 +287,28 @@ export interface FellowshipMember extends BaseEntity {
   notes: string | null;
 }
 
-export interface FellowshipMemberWithDetails extends FellowshipMember {
+/**
+ * A roster row. The fields a caller receives depend on what they are to the
+ * fellowship, so everything beyond "who is this" is OPTIONAL rather than
+ * guaranteed — see `ROSTER_CORE_FIELDS` in apps/api/src/fellowships/service.ts.
+ *
+ *   full (branch read / this fellowship's leader) → every field
+ *   peer (an active member)                       → the core only
+ *
+ * Withheld fields are absent, not null, so a reader cannot confuse "not sent
+ * to you" with "not recorded". Declaring them optional here is what makes the
+ * client handle that instead of trusting a `joinDate` that may not have come.
+ */
+export interface FellowshipMemberWithDetails
+  extends Pick<FellowshipMember, 'id' | 'fellowshipId' | 'memberId' | 'isActive'>,
+    Partial<Omit<FellowshipMember, 'id' | 'fellowshipId' | 'memberId' | 'isActive'>> {
   memberFirstName: string;
   memberLastName: string;
   memberPhotoUrl?: string | null;
   /**
-   * Active New Believers enrollment stage for this member in the fellowship's branch,
-   * or null if the member is not currently enrolled / the caller is not privileged.
+   * Active New Believers enrollment stage for this member in the fellowship's branch.
+   * Absent for a peer: someone's position in a discipleship pipeline is not
+   * their fellow members' business.
    */
   nbStage?: string | null;
 }
@@ -235,6 +349,41 @@ export interface FellowshipJoinRequest extends BaseEntity {
   reviewedAt: Date | null;
 }
 
+/** The applicant's own view: which fellowship, at which branch. */
+/**
+ * A child on the caller's own record. Under-16s have no login; the guardian
+ * holds the record, so this is the shape a parent sees and manages.
+ */
+export interface MyChild {
+  id: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string | null;
+  gender: string | null;
+  memberType: MemberType;
+  photoUrl?: string | null;
+  homeBranchId: string;
+  /** Mother, Father, Guardian … as the parent described it. Null if unsaid. */
+  relationship: string | null;
+  isPrimaryGuardian: boolean;
+  createdAt: Date;
+}
+
+export interface AddMyChildRequest {
+  firstName: string;
+  lastName: string;
+  /** YYYY-MM-DD. Required — every U16 protection keys off the age. */
+  dateOfBirth: string;
+  gender?: 'Male' | 'Female';
+  relationship?: 'Mother' | 'Father' | 'Grandparent' | 'Guardian' | 'Carer' | 'Other';
+}
+
+export interface MyFellowshipJoinRequest extends FellowshipJoinRequest {
+  fellowshipName: string;
+  branchId: string;
+  branchName: string;
+}
+
 export interface FellowshipJoinRequestWithMember extends FellowshipJoinRequest {
   memberFirstName: string;
   memberLastName: string;
@@ -242,6 +391,22 @@ export interface FellowshipJoinRequestWithMember extends FellowshipJoinRequest {
 }
 
 // ── Fellowship Followup ────────────────────────────────────
+
+// 0046 visit-shape: split follow-ups into contact + visit types, each with
+// their own set of populated fields. Legacy contactMethod/contactStatus stay
+// populated for back-compat with old readers.
+export type FollowupType = 'contact' | 'visit';
+export type FollowupMethod =
+  | 'phone_call'
+  | 'text_message'
+  | 'whatsapp'
+  | 'email'
+  | 'in_person'
+  | 'virtual'
+  | 'other';
+export type InterestLevel = 'interested' | 'not_interested' | 'undecided';
+export type VisitKind = 'in_person' | 'virtual';
+export type VisitOutcome = 'present' | 'not_present' | 'rescheduled';
 
 export interface FellowshipFollowup extends BaseEntity {
   fellowshipId: string;
@@ -254,6 +419,19 @@ export interface FellowshipFollowup extends BaseEntity {
   durationMinutes: number | null;
   notes: string | null;
   nextFollowUpDate: string | null; // ISO date string
+  // Visit-shape (0046)
+  type: FollowupType;
+  methods: FollowupMethod[] | null;
+  contactReached: boolean | null;
+  interestLevel: InterestLevel | null;
+  visitKind: VisitKind | null;
+  visitAnnounced: boolean | null;
+  visitArrivalAt: string | null; // ISO timestamp
+  visitDepartureAt: string | null;
+  visitOutcome: VisitOutcome | null;
+  companionMemberIds: string[] | null;
+  welfareConcern: boolean;
+  safeguardingConcern: boolean;
 }
 
 export interface FellowshipFollowupWithDetails extends FellowshipFollowup {
@@ -293,7 +471,6 @@ export interface OutreachProgramWithDetails extends OutreachProgram {
   coordinatorFirstName?: string | null;
   coordinatorLastName?: string | null;
   createdByName?: string | null;
-  creatorRole?: string | null;
   // For members
   isRegistered?: boolean;
   // For leaders/pastors/admin
@@ -395,6 +572,26 @@ export interface NewBelieverEnrollmentWithMember extends NewBelieverEnrollment {
   mentorLastName?: string | null;
 }
 
+export interface NewBelieverAttendanceLogItem {
+  sessionId: string;
+  sessionDate: string;
+  sessionStage: string;
+  topic?: string | null;
+  attended: boolean;
+  notes?: string | null;
+  recordedAt?: string | null;
+}
+
+/**
+ * Return shape of `GET /api/new-believers/enrollments/:id`. Extends the list
+ * row with the per-enrollment attendance history the server joins in — used
+ * by the mobile enrollment detail to gate "Mark session complete" when no
+ * attendance row exists for the current stage.
+ */
+export type NewBelieverEnrollmentDetail = NewBelieverEnrollmentWithMember & {
+  attendanceHistory?: NewBelieverAttendanceLogItem[];
+};
+
 export interface NewBelieverSession {
   id: string;
   branchId: string;
@@ -482,6 +679,8 @@ export interface BranchDepartmentWithDetails extends BranchDepartment {
   deputyPhotoUrl?: string | null;
   memberCount?: number;
   pendingJoinRequestCount?: number;
+  /** Only on the single-department response, not on list rows. */
+  rosterAccess?: RosterAccess;
 }
 
 // ── Department Member ──────────────────────────────────────
@@ -497,15 +696,25 @@ export interface DepartmentMember extends BaseEntity {
   probationEndDate: string | null;
 }
 
-export interface DepartmentMemberWithDetails extends DepartmentMember {
+/**
+ * A roster row. As with the fellowship twin, everything beyond "who is this" is
+ * OPTIONAL, because a peer teammate receives only the core —
+ * `ROSTER_CORE_FIELDS` in apps/api/src/departments/service.ts.
+ *
+ * `notes` in particular is written only by a holder of `department:write`, so
+ * it is leadership commentary about a member and never reaches a peer.
+ */
+export interface DepartmentMemberWithDetails
+  extends Pick<DepartmentMember, 'id' | 'branchDepartmentId' | 'memberId' | 'isActive'>,
+    Partial<Omit<DepartmentMember, 'id' | 'branchDepartmentId' | 'memberId' | 'isActive'>> {
   memberFirstName: string;
   memberLastName: string;
   memberPhotoUrl?: string | null;
   memberEmail?: string | null;
   memberPhone?: string | null;
   /**
-   * Active New Believers enrollment stage for this member in the department's branch,
-   * or null if the member is not currently enrolled / the caller is not privileged.
+   * Active New Believers enrollment stage for this member in the department's branch.
+   * Absent for a peer.
    */
   nbStage?: string | null;
 }
@@ -572,6 +781,19 @@ export interface DepartmentFollowup extends BaseEntity {
   durationMinutes: number | null;
   notes: string | null;
   nextFollowUpDate: string | null; // ISO date string
+  // Visit-shape (0046). See FellowshipFollowup for the field-by-field rationale.
+  type: FollowupType;
+  methods: FollowupMethod[] | null;
+  contactReached: boolean | null;
+  interestLevel: InterestLevel | null;
+  visitKind: VisitKind | null;
+  visitAnnounced: boolean | null;
+  visitArrivalAt: string | null;
+  visitDepartureAt: string | null;
+  visitOutcome: VisitOutcome | null;
+  companionMemberIds: string[] | null;
+  welfareConcern: boolean;
+  safeguardingConcern: boolean;
 }
 
 export interface DepartmentFollowupWithDetails extends DepartmentFollowup {
@@ -772,7 +994,14 @@ export interface TestimonyPayload {
   details: string;
   shareAnonymously: boolean;
   happyToShareSunday: boolean;
-  acknowledged: boolean;
+  /**
+   * Retired 2026-10-07. The form no longer asks for an attestation — the
+   * privacy notice every form already requires covers consent, and the old
+   * sentence asserted two different things at once (that the testimony is
+   * true, and that Kharis may make contact). Submissions captured before
+   * that still carry it, so this stays readable and stays optional.
+   */
+  acknowledged?: boolean;
 }
 
 export interface BabyNamingPayload {
@@ -783,6 +1012,14 @@ export interface BabyNamingPayload {
   mothersName: string;
   parentContactPhone: string;
   parentContactEmail?: string;
+  /** Optional, and often not a member — see the godparents section. */
+  godparentOneName?: string;
+  godparentOneMemberId?: string;
+  godparentTwoName?: string;
+  godparentTwoMemberId?: string;
+  /** Month names, lower case, from the ceremony month list. */
+  preferredMonthFirstChoice?: string;
+  preferredMonthSecondChoice?: string;
   preferredCeremonyDate?: string; // ISO date string
   additionalNotes?: string;
 }
@@ -793,11 +1030,66 @@ export interface BabyDedicationPayload {
   gender?: 'Male' | 'Female';
   fathersName: string;
   mothersName: string;
+  /**
+   * Retired 2026-10-07. Derived from the parent member references instead —
+   * see the note on the dedication form's parents section. Dedications
+   * captured before that still carry it.
+   */
   parentsAreMembers?: boolean;
   parentContactPhone: string;
   parentContactEmail?: string;
+  /** Optional, and often not a member — see the godparents section. */
+  godparentOneName?: string;
+  godparentOneMemberId?: string;
+  godparentTwoName?: string;
+  godparentTwoMemberId?: string;
+  /** Month names, lower case, from the ceremony month list. */
+  preferredMonthFirstChoice?: string;
+  preferredMonthSecondChoice?: string;
   preferredDedicationDate?: string; // ISO date string
   additionalNotes?: string;
+}
+
+export type SignatureDocumentType =
+  | 'Letter from Solicitor'
+  | 'Letter from School or University'
+  | 'Marriage'
+  | 'Other';
+
+export interface SignatureRequestPayload {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  documentType: SignatureDocumentType;
+  /** Asked because `members` carries no join date — see the form definition. */
+  timeInKharis: string;
+  reason: string;
+}
+
+export interface MarriagePackPayload {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email?: string;
+  /** Set when the intended spouse was picked from the directory. */
+  spouseMemberId?: string;
+  /** Set instead when they were only named. Exactly one of the two. */
+  spouseName?: string;
+  spousePhone: string;
+  spouseEmail?: string;
+}
+
+export interface KGroupHostPayload {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email?: string;
+  /** The venue, not a copy of the profile — this is where a group would meet. */
+  address: string;
+  city: string;
+  postalCode: string;
+  capacity: string;
+  notes?: string;
 }
 
 export type FormSubmissionPayload =
@@ -805,7 +1097,10 @@ export type FormSubmissionPayload =
   | BaptismPayload
   | TestimonyPayload
   | BabyNamingPayload
-  | BabyDedicationPayload;
+  | BabyDedicationPayload
+  | SignatureRequestPayload
+  | MarriagePackPayload
+  | KGroupHostPayload;
 
 export interface FormSubmission extends BaseEntity {
   formType: FormType;
@@ -823,6 +1118,13 @@ export interface FormSubmission extends BaseEntity {
   consentGivenAt?: string | null;
   consentBy?: string | null;
   consentPolicyVersion?: string | null;
+  /** True when the submission named a guardian member and no guardian link was
+   *  written — either the subject already existed (a guardian link may only be
+   *  self-asserted over a record the same submission created; see
+   *  apps/api/src/me/service.ts:1004-1017) or the named member did not resolve
+   *  in the branch. The claim is kept in the payload; the link needs an admin
+   *  to confirm it. Optional — only the first-time-visitor form ever sets it. */
+  guardianLinkPending?: boolean;
 }
 
 // ── Member Health Record ───────────────────────────────────

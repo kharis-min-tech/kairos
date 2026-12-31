@@ -22,13 +22,19 @@ import {
 } from '@/hooks/use-fellowships';
 import { useMembers } from '@/hooks/use-members';
 import { useCapabilities } from '@/hooks/use-capabilities';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, CustomSelect, NumberStepper } from '@kairos/ui';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Checkbox, CustomSelect, NumberStepper } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
 import { useAuthStore } from '@/lib/auth-store';
 import { MemberAvatar } from '@/components/member-avatar';
 import { FellowshipFollowupsTab } from './_components/followups-tab';
 import { CombinedAttendanceSummary } from './_components/combined-attendance-summary';
-import { formatDate, formatShortDate } from '@/lib/date-format';
+import {
+  DateFilterCalendar,
+  useDateFilter,
+  localDay,
+  monthWindow,
+} from '@/components/date-filter-calendar';
+import { formatDate, formatShortDate } from '@kairos/core';
 import { useConfirm } from '@/components/confirm-dialog';
 import { NbStageChip } from '@/components/nb-stage-chip';
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
@@ -77,7 +83,25 @@ export default function FellowshipDetailPage() {
 
   const { data: fellowship, isLoading, error } = useFellowship(id);
   const { data: members } = useFellowshipMembers(id);
-  const { data: meetings } = useFellowshipMeetings(id);
+  // The register fetches BY MONTH and the calendar controls which month, the
+  // pattern the service register already uses. Filtering a loaded array was
+  // correct only while the list was the whole history: once it pages, picking
+  // a date outside the loaded page shows an empty week that did happen.
+  const [meetingMonth, setMeetingMonth] = useState(() => new Date());
+  const meetingWindow = monthWindow(meetingMonth);
+  const { data: meetingPage } = useFellowshipMeetings(id, {
+    // Local days to instants: the register is kept in the church's day, not
+    // in UTC, and `new Date('2026-10-01')` would be an hour out in summer.
+    from: new Date(`${meetingWindow.from}T00:00:00`).toISOString(),
+    to: new Date(`${meetingWindow.to}T23:59:59`).toISOString(),
+    page: 1,
+    limit: 100,
+  });
+  const meetings = meetingPage?.data;
+  const meetingFilter = useDateFilter(meetings ?? [], (m) => localDay(m.meetingDate), {
+    month: meetingMonth,
+    setMonth: setMeetingMonth,
+  });
   const { data: attendanceSummary } = useAttendanceSummary(id);
   const removeMember = useRemoveFellowshipMember();
   const addMember = useAddFellowshipMember();
@@ -133,7 +157,9 @@ export default function FellowshipDetailPage() {
     ] : []),
     ...(canManageFollowups ? [{ key: 'followups' as const, label: 'Followups' }] : []),
     ...(!isRestrictedView ? [
-      { key: 'meetings' as const, label: `Meetings${meetings ? ` (${meetings.length})` : ''}` },
+      // The month's total, from the server. `meetings.length` would read as
+      // the page size once the list pages.
+      { key: 'meetings' as const, label: `Meetings${meetingPage ? ` (${meetingPage.meta.total})` : ''}` },
       { key: 'attendance' as const, label: 'Attendance' },
     ] : []),
     ...(isAdminOrPastor ? [{ key: 'join-requests' as const, label: `Requests${joinRequests ? ` (${joinRequests.filter((r) => r.status === 'pending').length})` : ''}` }] : []),
@@ -196,11 +222,11 @@ export default function FellowshipDetailPage() {
                 onError: (error) => {
                   const msg = (error as Error).message;
                   if (msg.includes('pending join request')) {
-                    toast.info('Your request has already been sent — an admin will get back to you!');
+                    toast.info('Your request has already been sent. An admin will get back to you!');
                   } else if (msg.includes('previously been removed')) {
                     toast.error('You cannot request to join at this time. Please contact an admin.');
                   } else {
-                    toast.error('Something went wrong — please try again or contact your admin.');
+                    toast.error('Something went wrong. Please try again or contact your admin.');
                   }
                 },
               },
@@ -557,7 +583,12 @@ export default function FellowshipDetailPage() {
             </Card>
           ) : (
             <div className="space-y-3">
-              {meetings.map((meeting) => (
+              <DateFilterCalendar
+                state={meetingFilter}
+                label="Filter meetings by date"
+                noun="meetings"
+              />
+              {meetingFilter.filtered.map((meeting) => (
                 <Card key={meeting.id}>
                   <CardHeader className="pb-2">
                     <div className="flex items-start justify-between">
@@ -800,8 +831,7 @@ export default function FellowshipDetailPage() {
                     <CardContent className="flex items-center gap-3 py-4">
                       {req.status === 'pending' && (
                         <div className="relative flex-shrink-0" title={atLimit ? 'Maximum 5 at a time' : undefined}>
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={isSelected}
                             disabled={atLimit}
                             onChange={(e) => {
@@ -811,7 +841,6 @@ export default function FellowshipDetailPage() {
                                 return next;
                               });
                             }}
-                            className="h-4 w-4 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-40"
                           />
                         </div>
                       )}
@@ -833,7 +862,7 @@ export default function FellowshipDetailPage() {
                               { fellowshipId: id, requestId: req.id, data: { status: 'approved' } },
                               {
                                 onSuccess: () => {
-                                  toast.success('Request approved — member added.');
+                                  toast.success('Request approved. Member added.');
                                   setSelectedRequestIds((prev) => { const n = new Set(prev); n.delete(req.id); return n; });
                                 },
                                 onError: () => toast.error('Failed to approve request. Please try again.'),

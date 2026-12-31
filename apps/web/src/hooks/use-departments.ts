@@ -2,6 +2,12 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import type {
+  CreateDepartmentFollowupRequest,
+  UpdateDepartmentFollowupRequest,
+  PageParams,
+  RotaInstanceStatus,
+} from '@kairos/types';
 
 // ── Global catalogue ───────────────────────────────────────
 
@@ -184,7 +190,13 @@ export function useCreateDepartmentJoinRequest() {
       data,
     }: {
       branchDeptId: string;
-      data: { notes?: string };
+      data: {
+        notes?: string;
+        experience?: string;
+        profession?: string;
+        declarationAccepted: true;
+        signatureName: string;
+      };
     }) => {
       const res = await api.departments.joinRequests.create(branchDeptId, data);
       return res.data!;
@@ -402,27 +414,6 @@ export function useOverdueFollowups(branchDeptId: string, days?: number) {
   });
 }
 
-export function useMemberFollowups(branchDeptId: string, memberId: string) {
-  return useQuery({
-    queryKey: ['departments', branchDeptId, 'members', memberId, 'followups'],
-    queryFn: async () => {
-      const res = await api.departments.followups.listForMember(branchDeptId, memberId);
-      return res.data!;
-    },
-    enabled: !!branchDeptId && !!memberId,
-  });
-}
-
-interface CreateFollowupInput {
-  contactedAt?: string;
-  contactMethod: string;
-  contactStatus: string;
-  durationMinutes?: number | null;
-  notes?: string | null;
-  nextFollowUpDate?: string | null;
-  assignedToId?: string | null;
-}
-
 export function useCreateDepartmentFollowup() {
   const qc = useQueryClient();
   return useMutation({
@@ -433,7 +424,7 @@ export function useCreateDepartmentFollowup() {
     }: {
       branchDeptId: string;
       memberId: string;
-      data: CreateFollowupInput;
+      data: CreateDepartmentFollowupRequest;
     }) => {
       const res = await api.departments.followups.create(branchDeptId, memberId, data);
       return res.data!;
@@ -457,7 +448,7 @@ export function useUpdateDepartmentFollowup() {
     }: {
       branchDeptId: string;
       followupId: string;
-      data: Partial<CreateFollowupInput>;
+      data: UpdateDepartmentFollowupRequest;
     }) => {
       const res = await api.departments.followups.update(branchDeptId, followupId, data);
       return res.data!;
@@ -468,24 +459,6 @@ export function useUpdateDepartmentFollowup() {
   });
 }
 
-export function useDeleteDepartmentFollowup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      branchDeptId,
-      followupId,
-    }: {
-      branchDeptId: string;
-      followupId: string;
-    }) => {
-      const res = await api.departments.followups.delete(branchDeptId, followupId);
-      return res.data!;
-    },
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: ['departments', vars.branchDeptId, 'followups'] });
-    },
-  });
-}
 
 // ── Uniforms ───────────────────────────────────────────────
 
@@ -795,7 +768,15 @@ export function useRegenerateRotaInstance() {
   });
 }
 
-export function useRotaInstances(branchDeptId: string, params?: { from?: string; to?: string }) {
+export function useRotaInstances(
+  branchDeptId: string,
+  params?: {
+    from?: string;
+    to?: string;
+    status?: RotaInstanceStatus;
+    includeCancelled?: boolean;
+  } & PageParams,
+) {
   return useQuery({
     queryKey: ['departments', branchDeptId, 'rota-instances', params],
     queryFn: async () => {
@@ -860,7 +841,10 @@ export function useCreateRotaSwapRequest() {
   });
 }
 
-export function useRotaSwapRequests(branchDeptId: string, params?: { status?: 'pending' | 'approved' | 'rejected' | 'cancelled' }) {
+export function useRotaSwapRequests(
+  branchDeptId: string,
+  params?: { status?: 'pending' | 'approved' | 'rejected' | 'cancelled' } & PageParams,
+) {
   return useQuery({
     queryKey: ['departments', branchDeptId, 'rota-swap-requests', params],
     queryFn: async () => {

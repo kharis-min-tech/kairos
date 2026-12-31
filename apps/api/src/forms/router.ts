@@ -2,19 +2,23 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { authMiddleware, getAuth } from '../middleware/auth';
 import { db } from '../db';
+import { extractRequestContext } from '../audit/context';
 import { successResponse } from '@kairos/utils';
 import {
   submitFormSchema,
   memberSearchQuerySchema,
   listSubmissionsQuerySchema,
+  listMySubmissionsQuerySchema,
   updateSubmissionSchema,
   exportSubmissionsQuerySchema,
   archiveAttendeesSchema,
+  listDormantQuerySchema,
 } from './schemas';
 import {
   submitForm,
   searchMembers,
   listSubmissions,
+  listMySubmissions,
   getSubmission,
   updateSubmission,
   exportSubmissionsToCSV,
@@ -37,6 +41,18 @@ formsRouter.get('/me/capabilities', async (c) => {
   const result = await getMyFormsCapabilities(db, auth);
   return c.json(successResponse(result));
 });
+
+// Caller's own submissions — their personal paper trail across all branches.
+// No visibility gate: this is `submittedBy = auth.memberId`, not a review surface.
+formsRouter.get(
+  '/me/submissions',
+  zValidator('query', listMySubmissionsQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const result = await listMySubmissions(db, auth, c.req.valid('query'));
+    return c.json(successResponse(result));
+  },
+);
 
 // Member typeahead for the altar-call search-and-select. Any logged-in member.
 formsRouter.get(
@@ -66,7 +82,12 @@ formsRouter.get(
   zValidator('query', exportSubmissionsQuerySchema),
   async (c) => {
     const auth = getAuth(c);
-    const csv = await exportSubmissionsToCSV(db, auth, c.req.valid('query'));
+    const csv = await exportSubmissionsToCSV(
+      db,
+      auth,
+      c.req.valid('query'),
+      extractRequestContext(c),
+    );
     const formType = c.req.valid('query').formType;
     c.header('Content-Type', 'text/csv');
     c.header('Content-Disposition', `attachment; filename="forms-${formType}-export.csv"`);
@@ -92,12 +113,15 @@ formsRouter.patch(
 
 // ── Dormant attendee lifecycle ─────────────────────────────
 
-formsRouter.get('/attendees/dormant', async (c) => {
-  const auth = getAuth(c);
-  const branchId = c.req.query('branchId');
-  const result = await listDormantAttendees(db, auth, { branchId });
-  return c.json(successResponse(result));
-});
+formsRouter.get(
+  '/attendees/dormant',
+  zValidator('query', listDormantQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const result = await listDormantAttendees(db, auth, c.req.valid('query'));
+    return c.json(successResponse(result));
+  },
+);
 
 formsRouter.post(
   '/attendees/archive',
@@ -111,12 +135,15 @@ formsRouter.post(
 
 // ── Dormant visitor lifecycle (#4 Phase A) ─────────────────
 
-formsRouter.get('/visitors/dormant', async (c) => {
-  const auth = getAuth(c);
-  const branchId = c.req.query('branchId');
-  const result = await listDormantVisitors(db, auth, { branchId });
-  return c.json(successResponse(result));
-});
+formsRouter.get(
+  '/visitors/dormant',
+  zValidator('query', listDormantQuerySchema),
+  async (c) => {
+    const auth = getAuth(c);
+    const result = await listDormantVisitors(db, auth, c.req.valid('query'));
+    return c.json(successResponse(result));
+  },
+);
 
 formsRouter.post(
   '/visitors/archive',

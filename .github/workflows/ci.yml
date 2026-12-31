@@ -1,0 +1,125 @@
+name: CI
+
+# The gate every change must pass before it can reach staging or production:
+# build, lint, typecheck and test the whole monorepo, and prove the web app
+# builds for Cloudflare Pages. Deploy workflows depend on this one.
+
+# Pushes to `staging` are gated by deploy-staging.yml, which calls this
+# workflow, so listing `staging` here as well would run the gate twice.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # Build-time public values. Real values are only needed where a build is
+  # deployed; CI just needs the build to succeed.
+  NEXT_PUBLIC_API_URL: http://localhost:3001
+  NEXT_PUBLIC_MAPBOX_TOKEN: ${{ vars.NEXT_PUBLIC_MAPBOX_TOKEN }}
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  check:
+    name: Build, lint, typecheck, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Before the build, because it needs nothing built and it is the one
+      # failure the rest of this job cannot see. `drizzle-kit migrate` applies
+      # the journal, not the folder, so a migration file with no journal entry
+      # is skipped while the migrator still prints success. Four were lost that
+      # way before anyone noticed.
+      - name: Migration journal
+        run: npm run db:check-journal --workspace=@kairos/database
+
+      # Build first, then the rest. Run together, the web typecheck reads
+      # .next/types while `next build` is still rewriting it and fails with
+      # TS6053 "file not found" — a race, not a real error.
+      - name: Build
+        run: npx turbo build
+
+      # --continue reports every failing task in one run instead of turbo
+      # cancelling the rest at the first failure (which once hid the API suite
+      # behind a mobile failure).
+      - name: Lint and typecheck
+        run: npx turbo lint typecheck --continue
+
+      # One suite at a time. The web, mobile and API suites are each heavy and
+      # each spawns its own workers; run together on a 2-4 core runner they
+      # starve each other into timeouts that have nothing to do with the code.
+      - name: Test
+        run: npx turbo test --continue --concurrency=1
+
+  # `next build` passing does not mean Cloudflare Pages will accept the app:
+  # next-on-pages rejects any dynamic route that is not on the edge runtime,
+  # and that only fails at deploy time. This job reproduces the Pages build.
+  pages:
+    name: Cloudflare Pages build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build workspace packages
+        run: npx turbo build --filter=@kairos/web^...
+
+      - name: next-on-pages build
+        run: npm run pages:build --workspace=@kairos/web
+
+  # The `check` job runs a full `turbo build`, which builds every workspace
+  # package whether or not anything declares it. The deploy does not: it runs
+  # `turbo build --filter=@kairos/api^...`, which builds only what the API
+  # declares as a dependency. So an import of an undeclared workspace package
+  # passes every test and then fails at `wrangler deploy` with "Could not
+  # resolve". That is what happened to `@kairos/core`, which `backfill/service.ts`
+  # imported without `apps/api/package.json` listing it: green CI, broken
+  # staging deploy, and nothing in between to catch it.
+  #
+  # This job reproduces the deploy's build and bundles the Worker. `--dry-run`
+  # needs no Cloudflare credentials, so it runs on pull requests like the rest.
+  worker:
+    name: Worker bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Deliberately the deploy's filter, not a full build. A full build here
+      # would defeat the purpose of the job.
+      - name: Build the Worker's dependencies
+        run: npx turbo build --filter=@kairos/api^...
+
+      - name: Bundle the Worker
+        working-directory: apps/api
+        run: npx wrangler deploy --env staging --dry-run

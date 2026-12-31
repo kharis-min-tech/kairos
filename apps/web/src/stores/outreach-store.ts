@@ -15,7 +15,6 @@ interface OutreachProgram {
   coordinatorName?: string;
   createdBy?: string;
   createdByName?: string;
-  creatorRole?: string;
   totalSoulsReached: number;
   isCompleted: boolean;
   isOpenToAllBranches?: boolean;
@@ -40,6 +39,12 @@ interface ProgramFilters {
 
 interface OutreachState {
   programs: OutreachProgram[];
+  /**
+   * Active and completed across everything visible, from the server. The two
+   * tabs used to count the loaded page, so a branch with thirty programmes
+   * read a pair of numbers that were both wrong and summed to twenty.
+   */
+  summary: { active: number; completed: number };
   currentProgram: OutreachProgram | null;
   filters: ProgramFilters;
   pagination: {
@@ -64,6 +69,7 @@ interface OutreachState {
 
 const initialState = {
   programs: [],
+  summary: { active: 0, completed: 0 },
   currentProgram: null,
   filters: {},
   pagination: {
@@ -106,6 +112,7 @@ export const useOutreachStore = create<OutreachState>((set, get) => ({
         set({
           programs: Array.isArray(programs) ? programs : [],
           pagination: meta ?? get().pagination,
+          summary: response.data.summary ?? get().summary,
           loading: false,
         });
       }

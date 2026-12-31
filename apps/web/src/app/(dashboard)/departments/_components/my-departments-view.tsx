@@ -13,7 +13,7 @@ import {
 } from '@kairos/ui';
 import { useMyDepartments } from '@/hooks/use-departments';
 import { useMyRota } from '@/hooks/use-me';
-import { formatDate, formatShortDate } from '@/lib/date-format';
+import { formatDate, formatShortDate, formatShortTime } from '@kairos/core';
 
 const PREVIEW_LIMIT = 3;
 
@@ -53,7 +53,7 @@ function formatStartTime(startTime: string | null): string | null {
   if (Number.isNaN(h) || Number.isNaN(m)) return startTime;
   const date = new Date();
   date.setHours(h, m, 0, 0);
-  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return formatShortTime(date);
 }
 
 export function MyDepartmentsView({ probationByDeptId }: Props = {}) {
@@ -166,7 +166,7 @@ export function MyDepartmentsView({ probationByDeptId }: Props = {}) {
 
                   {remaining > 0 && (
                     <p className="text-xs text-muted-foreground">
-                      + {remaining} more — view all in this department
+                      + {remaining} more, view all in this department
                     </p>
                   )}
                 </div>

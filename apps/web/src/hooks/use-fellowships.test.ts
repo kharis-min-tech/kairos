@@ -22,7 +22,6 @@ import {
   useFellowshipFollowups,
   useOverdueFellowshipFollowups,
   useCreateFellowshipFollowup,
-  useDeleteFellowshipFollowup,
 } from './use-fellowships';
 
 vi.mock('@/lib/api', () => ({
@@ -53,7 +52,8 @@ vi.mock('@/lib/api', () => ({
         listForMember: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
-        delete: vi.fn(),
+        // No `delete`, mirroring the real client. Follow-ups are corrected,
+        // never destroyed (12/12/2026).
       },
       joinRequests: {
         list: vi.fn(),
@@ -239,12 +239,32 @@ describe('useRemoveFellowshipMember', () => {
 describe('useFellowshipMeetings', () => {
   it('calls api.fellowships.meetings.list with fellowshipId', async () => {
     const mockMeetings = [{ id: 'mt1', fellowshipId: 'f1', meetingDate: '2024-06-01' }];
-    vi.mocked(api.fellowships.meetings.list).mockResolvedValue({ data: mockMeetings } as never);
+    vi.mocked(api.fellowships.meetings.list).mockResolvedValue({
+      data: { data: mockMeetings, meta: { page: 1, limit: 50, total: 1, totalPages: 1 } },
+    } as never);
 
     const { result } = renderHook(() => useFellowshipMeetings('f1'), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(api.fellowships.meetings.list).toHaveBeenCalledWith('f1');
+    expect(api.fellowships.meetings.list).toHaveBeenCalledWith('f1', undefined);
+  });
+
+  /**
+   * The register fetches by month, so the window must reach the client method
+   * rather than being applied to whatever the page happened to load.
+   */
+  it('forwards the date window and the page', async () => {
+    vi.mocked(api.fellowships.meetings.list).mockResolvedValue({
+      data: { data: [], meta: { page: 1, limit: 100, total: 0, totalPages: 0 } },
+    } as never);
+    const params = { from: '2026-01-01', to: '2026-01-31', page: 1, limit: 100 };
+
+    const { result } = renderHook(() => useFellowshipMeetings('f1', params), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.fellowships.meetings.list).toHaveBeenCalledWith('f1', params);
   });
 
   it('does not fetch when fellowshipId is empty', () => {
@@ -432,17 +452,3 @@ describe('useCreateFellowshipFollowup', () => {
   });
 });
 
-describe('useDeleteFellowshipFollowup', () => {
-  it('calls api.fellowships.followups.delete', async () => {
-    vi.mocked(api.fellowships.followups.delete).mockResolvedValue({ data: { id: 'fu1' } } as never);
-
-    const { result } = renderHook(() => useDeleteFellowshipFollowup(), { wrapper: createWrapper() });
-
-    await act(async () => {
-      result.current.mutate({ fellowshipId: 'f1', followupId: 'fu1' });
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(api.fellowships.followups.delete).toHaveBeenCalledWith('f1', 'fu1');
-  });
-});

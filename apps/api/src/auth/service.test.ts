@@ -1,8 +1,32 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SignJWT, jwtVerify } from 'jose';
-import { hashPassword } from '@kairos/utils';
+import { hashPassword, logger } from '@kairos/utils';
 import type { AuthSecrets } from '../lib/auth-secrets';
 
+// `isMailerLive()` reads the AWS creds off the environment, which vitest never
+// binds — so without this hook every test runs down the "mailer not live"
+// branch and the production behaviour (plaintext tokens withheld from the
+// response) would never be exercised. Flip `mailerState.live` to assert it.
+const mailerState = vi.hoisted(() => ({ live: false }));
+vi.mock('@kairos/utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@kairos/utils')>();
+  return {
+    ...actual,
+    isMailerLive: () => mailerState.live,
+  };
+});
+
+/**
+ * `LoginResponse.tokens` became optional when MFA landed: a correct password
+ * no longer always ends in a session. These tests are all about the paths
+ * where it does, so they narrow loudly rather than with a non-null assertion,
+ * and a test that unexpectedly gets a challenge says so instead of failing on
+ * a property read.
+ */
+function tokensOf(result: { tokens?: { accessToken: string; refreshToken: string } }) {
+  if (!result.tokens) throw new Error('expected an authenticated session, got an MFA challenge');
+  return result.tokens;
+}
 const TEST_SECRETS: AuthSecrets = {
   accessSecret: 'dev-secret-change-me',
   refreshSecret: 'dev-refresh-secret-change-me',
@@ -95,6 +119,9 @@ const baseMember = {
   homeBranchId: '660e8400-e29b-41d4-a716-446655440000',
   membershipDate: '2024-01-01',
   isActive: true,
+  // Generation zero: refreshAccessToken compares this against the token's
+  // `tv` claim, and a fixture without it reads as a revoked session.
+  tokenVersion: 0,
   photoUrl: null,
   emergencyContactName: null,
   emergencyContactPhone: null,
@@ -115,6 +142,7 @@ const baseMember = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mailerState.live = false;
 });
 
 describe('signup', () => {
@@ -144,13 +172,16 @@ describe('signup', () => {
       email: 'john@example.com',
       homeBranchId: '660e8400-e29b-41d4-a716-446655440000',
       password: 'StrongPass123!',
+      acceptedPolicies: true,
       phone: '1234567890',
     });
 
     expect(result.member).toBeDefined();
     expect(result.member.email).toBe('john@example.com');
+    // Mailer isn't bound in tests → isMailerLive() is false → the plaintext
+    // token is returned as the local-dev auto-verify shortcut.
     expect(result.verificationToken).toBeDefined();
-    expect(result.verificationToken.length).toBeGreaterThan(0);
+    expect(result.verificationToken?.length ?? 0).toBeGreaterThan(0);
     expect(mockInsert).toHaveBeenCalled();
   });
 
@@ -165,6 +196,7 @@ describe('signup', () => {
       email: 'tim@example.com',
       homeBranchId: '660e8400-e29b-41d4-a716-446655440000',
       password: 'StrongPass123!',
+      acceptedPolicies: true,
       dateOfBirth: '2015-01-01',
     })).rejects.toThrow('under 16 cannot create their own account');
 
@@ -188,6 +220,7 @@ describe('signup', () => {
       email: 'john@example.com',
       homeBranchId: '660e8400-e29b-41d4-a716-446655440000',
       password: 'StrongPass123!',
+      acceptedPolicies: true,
       secondaryBranchId: '660e8400-e29b-41d4-a716-000000000099',
       secondaryAddress: '10 Side St',
       secondaryCity: 'Manchester',
@@ -214,9 +247,66 @@ describe('signup', () => {
       email: 'john@example.com',
       homeBranchId: '660e8400-e29b-41d4-a716-446655440000',
       password: 'StrongPass123!',
+      acceptedPolicies: true,
     })).rejects.toThrow('A member with this email already exists');
   });
+
+  it('records terms + privacy consent inline when acceptedPolicies is true', async () => {
+    const { signup } = await import('./service');
+
+    mockSelect.mockReturnValueOnce({ from: mockFrom });
+    mockFrom.mockReturnValueOnce({ where: mockWhere });
+    mockWhere.mockReturnValueOnce({ limit: mockLimit });
+    mockLimit.mockReturnValueOnce(Promise.resolve([]));
+
+    const created = { ...baseMember, isActive: false, approvalStatus: 'pending', emailVerified: false };
+    setupInsertChain([created]);
+
+    await signup(mockDb, {
+      firstName: 'John',
+      lastName: 'Doe',
+      email: 'john@example.com',
+      homeBranchId: '660e8400-e29b-41d4-a716-446655440000',
+      password: 'StrongPass123!',
+      acceptedPolicies: true,
+    });
+
+    const consentCall = mockValues.mock.calls.find(
+      (c) => Array.isArray(c[0]) && c[0].some((r: { consentType?: string }) => r.consentType === 'terms'),
+    );
+    expect(consentCall).toBeTruthy();
+    const rows = consentCall![0] as Array<{ consentType: string; granted: boolean }>;
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.consentType).sort()).toEqual(['privacy', 'terms']);
+    expect(rows.every((r) => r.granted === true)).toBe(true);
+  });
+
+  it('skips inline consent inserts when acceptedPolicies is false (admin-invited path)', async () => {
+    const { signup } = await import('./service');
+
+    mockSelect.mockReturnValueOnce({ from: mockFrom });
+    mockFrom.mockReturnValueOnce({ where: mockWhere });
+    mockWhere.mockReturnValueOnce({ limit: mockLimit });
+    mockLimit.mockReturnValueOnce(Promise.resolve([]));
+
+    const created = { ...baseMember, isActive: false, approvalStatus: 'pending', emailVerified: false };
+    setupInsertChain([created]);
+
+    await signup(mockDb, {
+      firstName: 'John',
+      lastName: 'Doe',
+      email: 'john@example.com',
+      homeBranchId: '660e8400-e29b-41d4-a716-446655440000',
+      password: 'StrongPass123!',
+      // acceptedPolicies omitted — service should fall through to banner-driven consent
+    });
+
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
 });
+
+/** A second branch for the fixture to be visiting. */
+const SECOND_BRANCH = '660e8400-e29b-41d4-a716-4466554400ff';
 
 describe('login', () => {
   it('should return tokens and member profile on valid credentials', async () => {
@@ -229,16 +319,41 @@ describe('login', () => {
 
     const result = await login(mockDb, 'john@example.com', 'MyPassword1!', TEST_SECRETS);
 
-    expect(result.tokens.accessToken).toBeDefined();
-    expect(result.tokens.refreshToken).toBeDefined();
+    expect(tokensOf(result).accessToken).toBeDefined();
+    expect(tokensOf(result).refreshToken).toBeDefined();
     expect(result.member.email).toBe('john@example.com');
     expect(result.isFirstLogin).toBe(true);
 
     // Verify access token is valid JWT
-    const decoded = await verifyAccess(result.tokens.accessToken);
+    const decoded = await verifyAccess(tokensOf(result).accessToken);
     expect(decoded['memberId']).toBe(baseMember.id);
     expect(decoded['email']).toBe('john@example.com');
     expect(decoded['systemRole']).toBe('member');
+  });
+
+  it('mints both branches for a member signing in while visiting their second', async () => {
+    // The token names where they ARE and where they BELONG. Collapsing the
+    // second into the first would sign a visiting member in with no sight of
+    // their own branch, which is the thing the field was added to stop
+    // (ruled 13/12/2026). A member who is not visiting carries the same id
+    // twice, so only this fixture can tell the two apart.
+    const { login } = await import('./service');
+
+    const hashed = await hashPassword('MyPassword1!');
+    const visiting = {
+      ...baseMember,
+      passwordHash: hashed,
+      secondaryBranchId: SECOND_BRANCH,
+      isAtSecondaryBranch: true,
+    };
+    setupSelectChain([visiting]);
+    setupUpdateChain();
+
+    const result = await login(mockDb, 'john@example.com', 'MyPassword1!', TEST_SECRETS);
+    const decoded = await verifyAccess(tokensOf(result).accessToken);
+
+    expect(decoded['branchId']).toBe(SECOND_BRANCH);
+    expect(decoded['homeBranchId']).toBe(baseMember.homeBranchId);
   });
 
   it('should throw UnauthorizedError for non-existent email', async () => {
@@ -279,6 +394,33 @@ describe('login', () => {
       .rejects.toThrow('pending approval');
   });
 
+  it('should reject a deactivated member (isActive false)', async () => {
+    // Deactivation is how a leaver or a suspension is handled. Login checked
+    // emailVerified / approvalStatus / minor but never isActive, so a
+    // deactivated account kept working credentials indefinitely.
+    const { login } = await import('./service');
+
+    const hashed = await hashPassword('MyPassword1!');
+    setupSelectChain([{ ...baseMember, passwordHash: hashed, isActive: false }]);
+    setupUpdateChain();
+
+    await expect(login(mockDb, 'john@example.com', 'MyPassword1!', TEST_SECRETS))
+      .rejects.toThrow('deactivated');
+  });
+
+  it('rejects a deactivated member even when every other state check passes', async () => {
+    // Guards the choke point itself: issueAuthenticatedSession is shared with
+    // the OAuth callback and the OAuth confirm-link exchange, neither of which
+    // ran any account-state check of its own.
+    const { issueAuthenticatedSession } = await import('./service');
+
+    await expect(issueAuthenticatedSession(
+      mockDb,
+      { ...baseMember, isActive: false } as never,
+      TEST_SECRETS,
+    )).rejects.toThrow('deactivated');
+  });
+
   it('should reject a minor (memberType child) from signing in', async () => {
     const { login } = await import('./service');
 
@@ -307,7 +449,7 @@ describe('login', () => {
     setupUpdateChain();
 
     const result = await login(mockDb, 'john@example.com', 'MyPassword1!', TEST_SECRETS);
-    expect(result.tokens.accessToken).toBeDefined();
+    expect(tokensOf(result).accessToken).toBeDefined();
   });
 
   it('JWT branchId is secondaryBranchId when member is at secondary branch', async () => {
@@ -319,7 +461,7 @@ describe('login', () => {
     setupUpdateChain();
 
     const result = await login(mockDb, 'john@example.com', 'MyPassword1!', TEST_SECRETS);
-    const decoded = await verifyAccess(result.tokens.accessToken);
+    const decoded = await verifyAccess(tokensOf(result).accessToken);
     expect(decoded['branchId']).toBe(secondaryBranchId);
   });
 });
@@ -366,6 +508,26 @@ describe('refreshAccessToken', () => {
     expect(result.refreshToken).toBeDefined();
   });
 
+  it('carries both branches through a refresh for a member who is visiting', async () => {
+    // The refresh path mints a full access token from the refresh token
+    // alone, so a field filled in only at login silently disappears on the
+    // first refresh. That exact shape of bug has already happened here once
+    // with `grants`, which is why the comment beside this one in the service
+    // says to re-resolve rather than trust the old token.
+    const { refreshAccessToken } = await import('./service');
+
+    const token = await signTestRefresh(baseMember.id);
+    setupSelectChain([
+      { ...baseMember, secondaryBranchId: SECOND_BRANCH, isAtSecondaryBranch: true },
+    ]);
+
+    const result = await refreshAccessToken(mockDb, token, TEST_SECRETS);
+    const decoded = await verifyAccess(result.accessToken);
+
+    expect(decoded['branchId']).toBe(SECOND_BRANCH);
+    expect(decoded['homeBranchId']).toBe(baseMember.homeBranchId);
+  });
+
   it('should throw UnauthorizedError for invalid refresh token', async () => {
     const { refreshAccessToken } = await import('./service');
 
@@ -386,22 +548,48 @@ describe('refreshAccessToken', () => {
 });
 
 describe('verifyEmail', () => {
-  it('should mark email as verified', async () => {
+  it('should mark email as verified when plaintext token matches stored hash', async () => {
     const { verifyEmail } = await import('./service');
+    const plainToken = 'plaintext-verification-token';
+    const tokenHash = await hashPassword(plainToken);
 
-    setupSelectChain([{ ...baseMember, emailVerified: false }]);
+    setupSelectChain([
+      {
+        id: baseMember.id,
+        emailVerificationToken: tokenHash,
+        emailVerificationExpiry: new Date(Date.now() + 3_600_000),
+      },
+    ]);
     setupUpdateChain();
 
-    await expect(verifyEmail(mockDb, baseMember.id)).resolves.toBeUndefined();
+    await expect(verifyEmail(mockDb, plainToken)).resolves.toBeUndefined();
     expect(mockUpdate).toHaveBeenCalled();
   });
 
-  it('should throw NotFoundError for invalid token', async () => {
+  it('should throw NotFoundError when no candidate rows exist', async () => {
     const { verifyEmail } = await import('./service');
 
     setupSelectChain([]);
 
     await expect(verifyEmail(mockDb, 'bad-token'))
+      .rejects.toThrow('not found');
+  });
+
+  it('should throw NotFoundError when plaintext token does not hash-match any candidate', async () => {
+    const { verifyEmail } = await import('./service');
+    const rightToken = 'the-real-token';
+    const wrongToken = 'guessed-token';
+    const tokenHash = await hashPassword(rightToken);
+
+    setupSelectChain([
+      {
+        id: baseMember.id,
+        emailVerificationToken: tokenHash,
+        emailVerificationExpiry: new Date(Date.now() + 3_600_000),
+      },
+    ]);
+
+    await expect(verifyEmail(mockDb, wrongToken))
       .rejects.toThrow('not found');
   });
 });
@@ -413,8 +601,9 @@ describe('forgotPassword', () => {
     setupSelectChain([{ id: baseMember.id, email: baseMember.email }]);
 
     const result = await forgotPassword(mockDb, 'john@example.com');
+    // Mailer isn't live in tests, so the local-dev token is still returned.
     expect(result.resetToken).toBeDefined();
-    expect(result.resetToken.length).toBeGreaterThan(0);
+    expect(result.resetToken?.length ?? 0).toBeGreaterThan(0);
   });
 
   it('should return empty token for non-existent email (no enumeration)', async () => {
@@ -425,17 +614,51 @@ describe('forgotPassword', () => {
     const result = await forgotPassword(mockDb, 'nope@example.com');
     expect(result.resetToken).toBe('');
   });
+
+  it('withholds the plaintext reset token once the mailer is live', async () => {
+    // POST /api/auth/forgot-password is unauthenticated. Returning the reset
+    // token in its body made any member's email address sufficient to take
+    // over their account. Once the mailer is bound, email is the only path.
+    mailerState.live = true;
+    const { forgotPassword } = await import('./service');
+
+    setupSelectChain([{ id: baseMember.id, email: baseMember.email, firstName: baseMember.firstName }]);
+    setupUpdateChain();
+
+    const result = await forgotPassword(mockDb, 'john@example.com');
+
+    expect(result.resetToken).toBeUndefined();
+    // The token is still minted and persisted — only the response omits it.
+    expect(mockUpdate).toHaveBeenCalled();
+    expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({
+      passwordResetToken: expect.any(String),
+    }));
+  });
 });
 
 describe('resetPassword', () => {
-  it('should update password hash', async () => {
+  /**
+   * This test used to build its own select chain with `mockSelect
+   * .mockReturnValue(...)`, which made EVERY select in the call return the
+   * same `{ from: { where: { limit } } }` shape. `resetPassword` dispatches a
+   * `security.password_changed` notification, and `loadPreferences` ends its
+   * query at `.where(...)` with no `.limit`, so it awaited a plain object and
+   * threw `rows.map is not a function` inside the dispatcher.
+   *
+   * The dispatcher catches and logs, so the test passed. It passed for every
+   * value the notification path could have had, which is the actual defect:
+   * while the mock was wrong this suite could not see a dispatch regression,
+   * and the failure was sitting in the passing log the whole time.
+   *
+   * `setupSelectChain` gives later selects a thenable, and the assertion below
+   * is the one that keeps it honest.
+   */
+  it('should update password hash, and tell the member', async () => {
     const { resetPassword } = await import('./service');
+    const dispatchFailures = vi.spyOn(logger, 'error');
 
-    mockSelect.mockReturnValue({ from: mockFrom });
-    mockFrom.mockReturnValue({ where: mockWhere });
-    mockWhere.mockReturnValue({ limit: mockLimit });
     const realTokenHash = await hashPassword(baseMember.id);
-    mockLimit.mockResolvedValue([{
+    setupSelectChain([{
       id: baseMember.id,
       passwordResetToken: realTokenHash,
       passwordResetExpiry: new Date(Date.now() + 3_600_000).toISOString(),
@@ -446,6 +669,11 @@ describe('resetPassword', () => {
     await expect(resetPassword(mockDb, baseMember.id, 'NewPassword123!'))
       .resolves.toBeUndefined();
     expect(mockUpdate).toHaveBeenCalled();
+    expect(dispatchFailures).not.toHaveBeenCalledWith(
+      'notification: dispatch failed',
+      expect.anything(),
+    );
+    dispatchFailures.mockRestore();
   });
 
   it('should throw UnauthorizedError for invalid token', async () => {
@@ -496,5 +724,157 @@ describe('getMe', () => {
 
     await expect(getMe(mockDb, 'non-existent-id'))
       .rejects.toThrow('not found');
+  });
+});
+
+describe('completeOauthProfile', () => {
+  // Chain factory local to this suite — the parent-scope helpers assume
+  // a single .select() call per test, but completeOauthProfile runs
+  // several (member, branch, phone conflict, consent lookups).
+  function chainReturning(data: unknown) {
+    const self: Record<string, unknown> = {};
+    for (const m of [
+      'from',
+      'where',
+      'limit',
+      'innerJoin',
+      'leftJoin',
+      'orderBy',
+    ]) {
+      self[m] = vi.fn(() => self);
+    }
+    self.then = (resolve: (v: unknown) => unknown) => resolve(data);
+    return self;
+  }
+
+  const ONBOARDING_MEMBER = {
+    ...baseMember,
+    approvalStatus: 'pending',
+    isActive: false,
+    passwordHash: '',
+    mustCompleteProfile: true,
+  };
+
+  const AUTH_CONTEXT = {
+    memberId: ONBOARDING_MEMBER.id,
+    email: ONBOARDING_MEMBER.email,
+    systemRole: 'member' as const,
+    branchId: ONBOARDING_MEMBER.homeBranchId,
+    homeBranchId: ONBOARDING_MEMBER.homeBranchId,
+    activeRole: 'member' as const,
+    branchSystemAdminBranchIds: [],
+    branchDataAdminBranchIds: [],
+    grants: [],
+  };
+
+  it('rejects when the caller is not in onboarding state', async () => {
+    const notOnboarding = { ...ONBOARDING_MEMBER, mustCompleteProfile: false };
+    let call = 0;
+    mockSelect.mockImplementation(() => {
+      call += 1;
+      if (call === 1) return chainReturning([notOnboarding]);
+      return chainReturning([]);
+    });
+
+    const { completeOauthProfile } = await import('./service');
+    await expect(
+      completeOauthProfile(mockDb, AUTH_CONTEXT, {
+        phone: '0700 000 0000',
+        homeBranchId: 'branch-a',
+      }),
+    ).rejects.toThrow(/already completed onboarding/);
+  });
+
+  it('rejects unknown / inactive branch with a clean validation error', async () => {
+    let call = 0;
+    mockSelect.mockImplementation(() => {
+      call += 1;
+      if (call === 1) return chainReturning([ONBOARDING_MEMBER]);
+      if (call === 2) return chainReturning([]); // branch lookup returns nothing
+      return chainReturning([]);
+    });
+
+    const { completeOauthProfile } = await import('./service');
+    await expect(
+      completeOauthProfile(mockDb, AUTH_CONTEXT, {
+        phone: '0700 000 0000',
+        homeBranchId: '00000000-0000-0000-0000-000000000000',
+      }),
+    ).rejects.toThrow(/pick an active branch/);
+  });
+
+  it('rejects when consent is required but the checkbox is unchecked', async () => {
+    let call = 0;
+    mockSelect.mockImplementation(() => {
+      call += 1;
+      if (call === 1) return chainReturning([ONBOARDING_MEMBER]);
+      if (call === 2) return chainReturning([{ id: 'branch-a' }]); // branch OK
+      if (call === 3) return chainReturning([]); // no phone conflict
+      // consent lookups (terms + privacy) — neither exists
+      return chainReturning([]);
+    });
+
+    const { completeOauthProfile } = await import('./service');
+    await expect(
+      completeOauthProfile(mockDb, AUTH_CONTEXT, {
+        phone: '0700 000 0000',
+        homeBranchId: 'branch-a',
+        // acceptedPolicies omitted
+      }),
+    ).rejects.toThrow(/accept the Terms/);
+  });
+
+  it('happy path: writes consent + clears the flag + returns the fresh profile', async () => {
+    let call = 0;
+    mockSelect.mockImplementation(() => {
+      call += 1;
+      if (call === 1) return chainReturning([ONBOARDING_MEMBER]);
+      if (call === 2) return chainReturning([{ id: 'branch-a' }]);
+      if (call === 3) return chainReturning([]); // no phone conflict
+      // consent lookups — neither exists
+      return chainReturning([]);
+    });
+
+    // insert() for consent records (single call, awaited)
+    const insertValues = vi.fn(() => Promise.resolve(undefined));
+    mockInsert.mockReturnValue({ values: insertValues });
+
+    // update() → returning(fresh member row)
+    const updatedRow = {
+      ...ONBOARDING_MEMBER,
+      phone: '0700 000 0000',
+      homeBranchId: 'branch-a',
+      mustCompleteProfile: false,
+    };
+    const returningFn = vi.fn(() => Promise.resolve([updatedRow]));
+    const whereFn = vi.fn(() => ({ returning: returningFn }));
+    mockSet.mockReturnValue({ where: whereFn });
+    mockUpdate.mockReturnValue({ set: mockSet });
+
+    const { completeOauthProfile } = await import('./service');
+    const result = await completeOauthProfile(mockDb, AUTH_CONTEXT, {
+      phone: '0700 000 0000',
+      homeBranchId: 'branch-a',
+      acceptedPolicies: true,
+    });
+
+    expect(result.mustCompleteProfile).toBe(false);
+    expect(result.phone).toBe('0700 000 0000');
+    expect(result.homeBranchId).toBe('branch-a');
+
+    // Consent rows were inserted (terms + privacy, one call with 2 rows)
+    expect(insertValues).toHaveBeenCalledTimes(1);
+    const firstCall = insertValues.mock.calls[0] as unknown as Array<Array<{ consentType: string }>>;
+    const rows = firstCall[0]!;
+    expect(rows.map((r) => r.consentType).sort()).toEqual(['privacy', 'terms']);
+
+    // members.mustCompleteProfile was set to false
+    expect(mockSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        phone: '0700 000 0000',
+        homeBranchId: 'branch-a',
+        mustCompleteProfile: false,
+      }),
+    );
   });
 });

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Search, Plus, X, UserPlus } from 'lucide-react';
 import { Button, Input, Label, Card, CardContent, TimeSelect, CustomSelect } from '@kairos/ui';
-import { useServiceRoster, useRecordAttendance } from '@/hooks/use-attendance';
+import { useServiceRosterPages, useRecordAttendance } from '@/hooks/use-attendance';
 import { ServiceAttendanceStatus } from '@kairos/types';
 import type {
   ServiceAttendanceStatus as Status,
@@ -31,10 +31,25 @@ export function CheckInPanel({ serviceId }: { serviceId: string }) {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounced(search, 300);
 
-  const { data: roster, isLoading, isError, error } = useServiceRoster(
-    serviceId,
-    { search: debouncedSearch || undefined, limit: 50 },
+  const rosterPages = useServiceRosterPages(serviceId, {
+    search: debouncedSearch || undefined,
+  });
+  const { isLoading, isError, error, hasNextPage, isFetchingNextPage, fetchNextPage } =
+    rosterPages;
+
+  const rows = useMemo(
+    () => (rosterPages.data?.pages ?? []).flatMap((p) => p.data),
+    [rosterPages.data],
   );
+  /**
+   * The roll call as a whole, from the server.
+   *
+   * `meta.total` is what the search matched, so it is the wrong number for
+   * a progress line: it collapses to 1 as soon as somebody types a name.
+   */
+  const summary = rosterPages.data?.pages[0]?.summary;
+  const matched = rosterPages.data?.pages[0]?.meta.total ?? 0;
+
   const record = useRecordAttendance(serviceId);
 
   // memberId -> mark. Seeded from the roster's existing status on load.
@@ -43,19 +58,27 @@ export function CheckInPanel({ serviceId }: { serviceId: string }) {
   const [saved, setSaved] = useState<number | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Pre-populate marks from the roster's existing status (only fill ones not yet touched).
+  // Pre-populate marks from the roll's existing status, filling only the
+  // ones not yet touched. Runs again as later pages arrive, so a mark made
+  // on page one survives loading page two.
   useEffect(() => {
-    if (!roster?.data) return;
+    if (rows.length === 0) return;
     setMarks((prev) => {
+      let added = false;
       const next = { ...prev };
-      for (const r of roster.data) {
+      for (const r of rows) {
         if (r.status && !(r.memberId in next)) {
           next[r.memberId] = { status: r.status };
+          added = true;
         }
       }
-      return next;
+      // Returning `prev` unchanged makes React bail out of the re-render.
+      // Without it this effect depends on `rows` staying referentially
+      // stable to avoid looping, and "it does not loop because an upstream
+      // hook happens to memoise" is not a property worth relying on.
+      return added ? next : prev;
     });
-  }, [roster]);
+  }, [rows]);
 
   function setStatus(memberId: string, status: Status) {
     setMarks((p) => ({ ...p, [memberId]: { status, arrivalTime: p[memberId]?.arrivalTime } }));
@@ -146,6 +169,20 @@ export function CheckInPanel({ serviceId }: { serviceId: string }) {
         </Card>
       )}
 
+      {/* Roll-call progress. Always the whole roll, never the page or the
+          search, so it can be read as "how far through are we". */}
+      {summary && (
+        <p className="text-sm text-muted-foreground">
+          <span className="font-semibold text-foreground">
+            {summary.checkedIn} of {summary.roster}
+          </span>{' '}
+          already recorded
+          {debouncedSearch
+            ? ` · ${matched} match${matched === 1 ? '' : 'es'} for “${debouncedSearch}”`
+            : ''}
+        </p>
+      )}
+
       {/* Roster */}
       <Card>
         <CardContent className="py-3">
@@ -159,13 +196,13 @@ export function CheckInPanel({ serviceId }: { serviceId: string }) {
             <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
               {error instanceof Error ? error.message : 'Could not load the roster.'}
             </div>
-          ) : !roster || roster.data.length === 0 ? (
+          ) : rows.length === 0 ? (
             <p className="px-2 py-6 text-center text-sm text-muted-foreground">
               {search ? 'No members match your search.' : 'No members on this roster.'}
             </p>
           ) : (
             <div className="space-y-0.5">
-              {roster.data.map((r) => (
+              {rows.map((r) => (
                 <RosterRow
                   key={r.memberId}
                   firstName={r.firstName}
@@ -177,6 +214,20 @@ export function CheckInPanel({ serviceId }: { serviceId: string }) {
                   onClear={() => clearMark(r.memberId)}
                 />
               ))}
+
+              {hasNextPage ? (
+                <div className="pt-2 text-center">
+                  <Button
+                    variant="outline"
+                    onClick={() => fetchNextPage()}
+                    disabled={isFetchingNextPage}
+                  >
+                    {isFetchingNextPage
+                      ? 'Loading…'
+                      : `Load more (${rows.length} of ${matched})`}
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )}
         </CardContent>

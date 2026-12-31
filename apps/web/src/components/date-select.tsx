@@ -16,7 +16,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
-import { formatShortDate } from '@/lib/date-format';
+import { formatShortDate } from '@kairos/core';
 
 /**
  * DateSelect — the application's standard date picker.
@@ -33,7 +33,16 @@ import { formatShortDate } from '@/lib/date-format';
  * `<input type="date">` or other ad-hoc pickers.
  */
 
-const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+/**
+ * Monday first, which is the UK convention and what the rest of the product
+ * already did. The two date surfaces disagreed: the filter calendars in
+ * `packages/ui` and `packages/ui-native` build their grid from a
+ * `mondayIndex`, while this one started the week on Sunday, so the same
+ * member saw a Sunday-first grid when picking a date and a Monday-first grid
+ * when filtering a list. Change `weekStartsOn` below and this array together
+ * or the column headings stop describing the columns.
+ */
+const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const POPOVER_WIDTH = 280;
 const POPOVER_GAP = 8;
@@ -70,6 +79,12 @@ interface DateSelectProps {
   disabled?: boolean;
   id?: string;
   className?: string;
+  /**
+   * Replaces the trigger's own classes outright, for surfaces whose fields
+   * are not the dashboard's (the marketing pages size and round theirs
+   * differently). The popover is unaffected and stays the house calendar.
+   */
+  triggerClassName?: string;
 }
 
 export function DateSelect({
@@ -84,6 +99,7 @@ export function DateSelect({
   disabled = false,
   id,
   className,
+  triggerClassName,
 }: DateSelectProps) {
   const effectiveMinDate = minDate ?? (minYear ? `${minYear}-01-01` : undefined);
   const effectiveMaxDate = maxDate ?? (maxYear ? `${maxYear}-12-31` : undefined);
@@ -172,8 +188,8 @@ export function DateSelect({
 
   const monthStart = startOfMonth(viewMonth);
   const monthEnd = endOfMonth(viewMonth);
-  const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
-  const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
+  const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
+  const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
   const days = eachDayOfInterval({ start: gridStart, end: gridEnd });
 
   const display = value ? formatShortDate(value, '') : '';
@@ -213,10 +229,12 @@ export function DateSelect({
   const yearGrid = Array.from({ length: 12 }, (_, i) => yearGridStart + i);
 
   // Trigger styles
-  const triggerClass =
+  const defaultTriggerClass =
     variant === 'pill'
       ? 'inline-flex items-center gap-2 rounded bg-[#f0f0f3] px-4 py-2.5 text-sm font-semibold text-foreground shadow-sm transition-all duration-150 hover:bg-[#e6e6ea] dark:bg-white/[0.06] dark:hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:opacity-60'
       : 'flex h-10 w-full items-center justify-between gap-2 rounded border border-input/15 bg-background px-3 py-2 text-sm text-foreground transition-colors hover:border-input/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60';
+
+  const triggerClass = triggerClassName ?? defaultTriggerClass;
 
   const wrapperClass = variant === 'pill' ? 'relative inline-block' : 'relative w-full';
 

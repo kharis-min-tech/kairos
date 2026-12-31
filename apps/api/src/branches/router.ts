@@ -17,12 +17,15 @@ import {
   createBranchSchema,
   updateBranchSchema,
   createRegionSchema,
+  updateRegionSchema,
   assignLeadershipSchema,
   getLeadershipQuerySchema,
   assignBranchRoleSchema,
 } from './schemas';
 import {
   listBranches,
+  listWritableBranches,
+  listBranchLocations,
   getBranch,
   createBranch,
   updateBranch,
@@ -32,6 +35,8 @@ import {
   removeLeadership,
   listRegions,
   createRegion,
+  updateRegion,
+  deleteRegion,
   listBranchRoleAssignments,
   assignBranchSystemAdmin,
   revokeBranchSystemAdmin,
@@ -55,11 +60,48 @@ branchesRouter.post('/regions', requireRole('admin'), zValidator('json', createR
   return c.json(successResponse(region), 201);
 });
 
+// Edit + delete are admin-only and gated on "no branches attached" in the
+// service layer. See [[assertRegionEmpty]] for the rationale — a region with
+// branches is effectively immutable to prevent silent relabeling.
+branchesRouter.patch(
+  '/regions/:id',
+  requireRole('admin'),
+  zValidator('json', updateRegionSchema),
+  async (c) => {
+    const region = await updateRegion(db, c.req.param('id')!, c.req.valid('json'));
+    return c.json(successResponse(region));
+  },
+);
+
+branchesRouter.delete('/regions/:id', requireRole('admin'), async (c) => {
+  await deleteRegion(db, c.req.param('id')!);
+  return c.json(successResponse(null, 'Region deleted'));
+});
+
 // ── Branches CRUD ──────────────────────────────────────────
 
 branchesRouter.get('/', async (c) => {
   const auth = getAuth(c);
   const data = await listBranches(db, auth);
+  return c.json(successResponse(data));
+});
+
+// Before '/:id', or 'writable' is read as a branch id.
+//
+// A separate route rather than a query parameter on '/' so that each client
+// call site says which set it wants. The two differ by the caller's own
+// branch, which a write picker must not offer when they hold no grant there.
+branchesRouter.get('/writable', async (c) => {
+  const auth = getAuth(c);
+  const data = await listWritableBranches(db, auth);
+  return c.json(successResponse(data));
+});
+
+// Also before '/:id'. Church-wide and ungated beyond authentication, unlike
+// '/' — see `listBranchLocations` for why the fellowship map cannot be driven
+// from a grant-filtered list.
+branchesRouter.get('/locations', async (c) => {
+  const data = await listBranchLocations(db);
   return c.json(successResponse(data));
 });
 
@@ -90,7 +132,7 @@ branchesRouter.delete('/:id', requireRole('admin'), async (c) => {
   return c.json(successResponse(null, 'Branch deactivated'));
 });
 
-// ── Leadership (Main Pastor / Elder) ───────────────────────
+// ── Leadership (Main Pastor / Minister) ───────────────────────
 
 branchesRouter.get('/:id/leadership', zValidator('query', getLeadershipQuerySchema), async (c) => {
   const auth = getAuth(c);
@@ -99,7 +141,7 @@ branchesRouter.get('/:id/leadership', zValidator('query', getLeadershipQuerySche
   return c.json(successResponse(leadership));
 });
 
-// Appointing the Main Pastor / Elder is a branch-system-admin decision (and
+// Appointing the Main Pastor / Minister is a branch-system-admin decision (and
 // global admins). Branch Data Admin alone is not enough. RBAC Phase 2: was
 // requireBranchSystemAdmin('id').
 branchesRouter.post('/:id/leadership', requireCapability('branch:rbac', branchScope), zValidator('json', assignLeadershipSchema), async (c) => {

@@ -1,9 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { signTestToken, TEST_IDS } from '../test-helpers';
 
-// RBAC Phase 1: authMiddleware now calls resolveGrants on every request.
-// Router tests use partial-mock DBs, so we stub the resolver to return [].
-// Service-level capability behavior is covered by grants.test.ts.
+// `authMiddleware` calls `resolveGrants` on every request, and these suites
+// run on partial-mock DBs, so the resolver is stubbed to return no grants.
+//
+// That is a default, NOT a limitation: a test that needs a grant overrides it
+// with `vi.mocked(resolveGrants).mockResolvedValue([branchGrant(someBranch)])`
+// (the builders live in ../test-helpers). The comment this replaces read as
+// "routers can't exercise capabilities here", which is why none of them did.
+//
+// TODO: one router-level cross-branch case per module — an explicit
+// `?branchId=<a branch the caller holds no grant over>` must come back 403,
+// not 401, so the api-client does not mistake it for an expired token and
+// bounce the user to /login. The service-level cases are in service.test.ts.
 vi.mock('../lib/grants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/grants')>();
   return {
@@ -127,13 +136,13 @@ describe('POST /api/departments/global', () => {
     expect(res.status).toBe(201);
   });
 
-  it('returns 401 for pastor (admin-only)', async () => {
+  it('returns 403 for pastor (admin-only)', async () => {
     const res = await app.request('/api/departments/global', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pastorToken}` },
       body: JSON.stringify({ departmentName: 'Drama' }),
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 });
 
@@ -166,12 +175,20 @@ describe('GET /api/departments/mine', () => {
 // ── GET /api/departments/:id ───────────────────────────────
 
 describe('GET /api/departments/:id', () => {
-  it('returns dept details', async () => {
-    mockDb.select.mockReturnValueOnce(chainTo([sampleBranchDept]));
+  it('returns dept details, with the team size and the caller\'s roster access', async () => {
+    // 1) the department row, 2) the member tally, 3) roster access. The last
+    // two let the client tell "this team is empty" from "you may not see who
+    // is in it" — the roster endpoint answers `[]` to both.
+    mockDb.select
+      .mockReturnValueOnce(chainTo([sampleBranchDept]))
+      .mockReturnValueOnce(chainTo([{ value: 4 }]));
     const res = await app.request(`/api/departments/${branchDeptId}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data.memberCount).toBe(4);
+    expect(body.data.rosterAccess).toBe('full');
   });
 
   it('returns 404 when missing', async () => {
@@ -186,7 +203,7 @@ describe('GET /api/departments/:id', () => {
 // ── POST /api/departments ──────────────────────────────────
 
 describe('POST /api/departments', () => {
-  it('returns 401 for regular member', async () => {
+  it('returns 403 for regular member', async () => {
     const res = await app.request('/api/departments', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${memberToken}` },
@@ -196,19 +213,19 @@ describe('POST /api/departments', () => {
         leadMemberId: TEST_IDS.pastorId,
       }),
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 });
 
 // ── DELETE /api/departments/:id ────────────────────────────
 
 describe('DELETE /api/departments/:id', () => {
-  it('returns 401 for regular member', async () => {
+  it('returns 403 for regular member', async () => {
     const res = await app.request(`/api/departments/${branchDeptId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${memberToken}` },
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 });
 
@@ -229,25 +246,25 @@ describe('GET /api/departments/:id/members', () => {
 // ── POST /api/departments/:id/members ──────────────────────
 
 describe('POST /api/departments/:id/members', () => {
-  it('returns 401 for regular member', async () => {
+  it('returns 403 for regular member', async () => {
     const res = await app.request(`/api/departments/${branchDeptId}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${memberToken}` },
       body: JSON.stringify({ memberId: TEST_IDS.memberId }),
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 });
 
 // ── DELETE /api/departments/:id/members/:memberId ──────────
 
 describe('DELETE /api/departments/:id/members/:memberId', () => {
-  it('returns 401 for regular member', async () => {
+  it('returns 403 for regular member', async () => {
     const res = await app.request(
       `/api/departments/${branchDeptId}/members/${TEST_IDS.memberId}`,
       { method: 'DELETE', headers: { Authorization: `Bearer ${memberToken}` } },
     );
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 });
 
@@ -278,7 +295,13 @@ describe('POST /api/departments/:id/join-requests', () => {
     const res = await app.request(`/api/departments/${branchDeptId}/join-requests`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${memberToken}` },
-      body: JSON.stringify({ notes: 'I want to join' }),
+      // The declaration and printed signature are mandatory now — an
+      // application without them is a 400, which is the point.
+      body: JSON.stringify({
+        notes: 'I want to join',
+        declarationAccepted: true,
+        signatureName: 'M X',
+      }),
     });
     expect(res.status).toBe(201);
   });

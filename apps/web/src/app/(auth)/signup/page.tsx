@@ -7,10 +7,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Button, Input, Label, Card, CardContent, CardHeader, CustomSelect } from '@kairos/ui';
+import { AddressAutofillGroup, Button, Checkbox, Input, Label, Card, CardContent, CardHeader, CustomSelect } from '@kairos/ui';
 import { useSignup } from '@/hooks/use-auth';
 import { api } from '@/lib/api';
 import { PasswordStrength } from '@/components/password-strength';
+import { OAuthButtonGroup } from '@/components/oauth-button-group';
 import { KharisCardHeader } from '../kharis-logo';
 
 const signupSchema = z.object({
@@ -41,6 +42,9 @@ const signupSchema = z.object({
     .regex(/[0-9]/, 'Password must contain at least one number')
     .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
   confirmPassword: z.string(),
+  acceptedPolicies: z.boolean().refine((v) => v === true, {
+    message: 'You must accept the Terms & Conditions and Privacy Notice to continue',
+  }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: 'Passwords do not match',
   path: ['confirmPassword'],
@@ -125,7 +129,7 @@ export default function SignupPage() {
     formState: { errors, isSubmitting },
   } = useForm<SignupFormData>({
     resolver: zodResolver(signupSchema),
-    defaultValues: { homeBranchId: '' },
+    defaultValues: { homeBranchId: '', acceptedPolicies: false },
   });
 
   const password = watch('password', '');
@@ -148,7 +152,14 @@ export default function SignupPage() {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { confirmPassword: _, ...payload } = data;
       const result = await signupMutation.mutateAsync(payload);
-      router.push(`/verify-email?memberId=${result.member.id}`);
+      // Prefer the emailed link — no token in the URL means the "check your
+      // mailbox" state renders. In dev/staging the API still returns the
+      // plaintext token so QA can complete signup without SES delivery; append
+      // it to shortcut the flow.
+      const query = result.verificationToken
+        ? `?token=${encodeURIComponent(result.verificationToken)}&memberId=${result.member.id}`
+        : `?memberId=${result.member.id}`;
+      router.push(`/verify-email${query}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Signup failed');
     }
@@ -159,7 +170,7 @@ export default function SignupPage() {
       {/* Heading — outside card */}
       <KharisCardHeader heading="Create account" subtitle="Join your church community" />
 
-      <Card className="border-0 shadow-[0_8px_40px_rgba(26,28,28,0.06)] dark:shadow-[0_8px_40px_rgba(0,0,0,0.3)]">
+      <Card className="auth-halo rounded-2xl border-0 shadow-[0_8px_40px_rgba(26,28,28,0.06)] dark:shadow-[0_8px_40px_rgba(0,0,0,0.3)]">
         <CardHeader className="pb-4 pt-6">
           <StepIndicator currentStep={step} />
         </CardHeader>
@@ -250,21 +261,37 @@ export default function SignupPage() {
           {/* Step 2: Contact & Branch */}
           {step === 1 && (
             <>
-              <div className="space-y-2">
-                <Label htmlFor="address">Address</Label>
-                <Input id="address" className="h-11" {...register('address')} />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="city">City</Label>
-                  <Input id="city" className="h-11" {...register('city')} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="postalCode">Postal Code</Label>
-                  <Input id="postalCode" className="h-11" {...register('postalCode')} />
-                </div>
-              </div>
+              <Controller
+                name="address"
+                control={control}
+                render={({ field: addressField }) => (
+                  <Controller
+                    name="city"
+                    control={control}
+                    render={({ field: cityField }) => (
+                      <Controller
+                        name="postalCode"
+                        control={control}
+                        render={({ field: postalField }) => (
+                          <AddressAutofillGroup
+                            accessToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
+                            value={{
+                              line1: addressField.value ?? '',
+                              city: cityField.value ?? '',
+                              postalCode: postalField.value ?? '',
+                            }}
+                            onChange={(v) => {
+                              addressField.onChange(v.line1);
+                              cityField.onChange(v.city);
+                              postalField.onChange(v.postalCode);
+                            }}
+                          />
+                        )}
+                      />
+                    )}
+                  />
+                )}
+              />
 
               <div className="space-y-2">
                 <Label htmlFor="homeBranchId">Home Branch *</Label>
@@ -293,7 +320,7 @@ export default function SignupPage() {
 
               <div className="space-y-2">
                 <Label htmlFor="secondaryBranchId">Secondary Branch</Label>
-                <p className="text-xs text-muted-foreground">Optional — e.g. if you also attend a branch near your university or workplace</p>
+                <p className="text-xs text-muted-foreground">Optional. For example, if you also attend a branch near your university or workplace</p>
                 <Controller
                   name="secondaryBranchId"
                   control={control}
@@ -312,20 +339,42 @@ export default function SignupPage() {
               {secondaryBranchId && (
                 <div className="space-y-3 rounded-lg bg-muted/40 p-4">
                   <p className="text-xs font-medium text-muted-foreground">Secondary Branch Address <span className="font-normal">(optional)</span></p>
-                  <div className="space-y-2">
-                    <Label htmlFor="secondaryAddress">Street Address</Label>
-                    <Input id="secondaryAddress" className="h-11" {...register('secondaryAddress')} />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2">
-                      <Label htmlFor="secondaryCity">City</Label>
-                      <Input id="secondaryCity" className="h-11" {...register('secondaryCity')} />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="secondaryPostalCode">Postal Code</Label>
-                      <Input id="secondaryPostalCode" className="h-11" {...register('secondaryPostalCode')} />
-                    </div>
-                  </div>
+                  <Controller
+                    name="secondaryAddress"
+                    control={control}
+                    render={({ field: addressField }) => (
+                      <Controller
+                        name="secondaryCity"
+                        control={control}
+                        render={({ field: cityField }) => (
+                          <Controller
+                            name="secondaryPostalCode"
+                            control={control}
+                            render={({ field: postalField }) => (
+                              <AddressAutofillGroup
+                                accessToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
+                                labels={{
+                                  line1: 'Street Address',
+                                  city: 'City',
+                                  postalCode: 'Postal Code',
+                                }}
+                                value={{
+                                  line1: addressField.value ?? '',
+                                  city: cityField.value ?? '',
+                                  postalCode: postalField.value ?? '',
+                                }}
+                                onChange={(v) => {
+                                  addressField.onChange(v.line1);
+                                  cityField.onChange(v.city);
+                                  postalField.onChange(v.postalCode);
+                                }}
+                              />
+                            )}
+                          />
+                        )}
+                      />
+                    )}
+                  />
                 </div>
               )}
 
@@ -377,6 +426,41 @@ export default function SignupPage() {
                   <p className="text-xs text-destructive">{errors.confirmPassword.message}</p>
                 )}
               </div>
+
+              <div className="rounded-lg border bg-muted/30 p-3">
+                <label className="flex cursor-pointer items-start gap-2 text-sm">
+                  <Checkbox
+                    id="acceptedPolicies"
+                    {...register('acceptedPolicies')}
+                  />
+                  <span className="text-foreground">
+                    I have read and accept the{' '}
+                    <Link
+                      href="/legal/terms"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-[#5D3FD3] hover:underline"
+                    >
+                      Terms &amp; Conditions
+                    </Link>{' '}
+                    and{' '}
+                    <Link
+                      href="/legal/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-[#5D3FD3] hover:underline"
+                    >
+                      Privacy Notice
+                    </Link>
+                    .
+                  </span>
+                </label>
+                {errors.acceptedPolicies && (
+                  <p className="mt-1 pl-6 text-xs text-destructive">
+                    {errors.acceptedPolicies.message}
+                  </p>
+                )}
+              </div>
             </>
           )}
 
@@ -407,6 +491,28 @@ export default function SignupPage() {
               </button>
             )}
           </div>
+
+          {/* Federated sign-up shortcut on step 1 only. SSO skips branch
+              selection. The API routes new SSO accounts to
+              DEFAULT_HOME_BRANCH_ID (or the oldest branch as a fallback),
+              then onboarding lets the user pick. */}
+          {step === 0 && (
+            <>
+              <div className="relative py-1">
+                <div className="absolute inset-0 flex items-center">
+                  <span className="w-full border-t border-muted-foreground/10" />
+                </div>
+                <div className="relative flex justify-center">
+                  <span className="bg-card px-3 text-[11px] uppercase tracking-wider text-muted-foreground/50">or continue with</span>
+                </div>
+              </div>
+
+              <OAuthButtonGroup returnTo="/welcome" actionLabel="continue" variant="icons" />
+              <p className="text-center text-[11px] text-muted-foreground/60">
+                You&apos;ll pick your branch during onboarding.
+              </p>
+            </>
+          )}
 
           <div className="relative py-2">
             <div className="absolute inset-0 flex items-center">

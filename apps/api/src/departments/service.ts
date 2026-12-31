@@ -1,4 +1,4 @@
-import { eq, and, or, count, sql, exists, ne, inArray } from 'drizzle-orm';
+import { eq, and, or, count, sql, exists, ne, inArray, isNotNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@kairos/database';
 import { authHasCapability } from '../lib/grants';
@@ -23,10 +23,15 @@ import {
   sendOfferExtendedEmail,
   sendProbationStartedEmail,
   sendProbationPassedEmail,
+  logger,
 } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
+import {
+  endBranchAssignmentsOnGroupJoin,
+  endDepartmentAssignmentsOnLeave,
+} from '../followups/handoff-service';
 import { syncDepartmentLeadGrants, syncDepartmentDeputyGrants } from '../lib/role-sync';
-import { authHasAnyCapability } from '../lib/grants';
+import { authHasAnyCapability, directoryBranch, holdsBranchGrant, ANY_SCOPE } from '../lib/grants';
 import { dispatchNotification } from '../notifications/service';
 import {
   resolveBranchAuthority,
@@ -51,13 +56,16 @@ const OPEN_STATUSES = [
 
 // ── Helpers ────────────────────────────────────────────────
 
-function enforceBranchScope(auth: AuthContext, branchId?: string | null) {
-  if (authHasCapability(auth, 'branch:read')) return;
-  if (branchId && branchId !== auth.branchId) {
-    throw new ForbiddenError(
-      'This department belongs to a different branch. You can only join departments in your own branch.',
-    );
-  }
+function enforceBranchScope(auth: AuthContext, branchId: string) {
+  if (branchId === auth.branchId) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: branchId })) return;
+  throw new ForbiddenError(
+    'This department belongs to a different branch. You can only join departments in your own branch.',
+  );
 }
 
 function isLead(
@@ -65,9 +73,100 @@ function isLead(
   bd: { leadMemberId: string | null; deputyMemberId: string | null },
 ) {
   return (
-    authHasAnyCapability(auth, 'fellowship:read', 'department:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read') &&
     (bd.leadMemberId === auth.memberId || bd.deputyMemberId === auth.memberId)
   );
+}
+
+// ── Roster access ──────────────────────────────────────────
+
+/**
+ * How much of a department's roster this caller may see.
+ *
+ *   full  → branch-tier read, or this department's lead / deputy
+ *   peer  → an active member of the department, and nothing more
+ *   none  → everyone else
+ *
+ * Exported and shared with `getBranchDepartment` deliberately. The roster
+ * endpoint used to decide this inline and the detail endpoint didn't know the
+ * answer at all, so the client had no way to tell "this team is empty" from
+ * "you may not see this team" — both arrived as `[]`. The detail response now
+ * carries the verdict beside the count, and it has to be the SAME verdict the
+ * roster applies, or the UI promises a list the next call withholds.
+ */
+export type RosterAccess = 'full' | 'peer' | 'none';
+
+export async function resolveDepartmentRosterAccess(
+  db: Database,
+  auth: AuthContext,
+  bd: { id: string; branchId: string; leadMemberId: string | null; deputyMemberId: string | null },
+): Promise<RosterAccess> {
+  // `branch:read` scoped to THIS department's branch. Scope-less, a grant
+  // over one branch opened every roster in the church.
+  if (
+    authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId }) ||
+    isLead(auth, bd)
+  ) {
+    return 'full';
+  }
+
+  const [active] = await db
+    .select({ id: departmentMembers.id })
+    .from(departmentMembers)
+    .where(
+      and(
+        eq(departmentMembers.branchDepartmentId, bd.id),
+        eq(departmentMembers.memberId, auth.memberId),
+        eq(departmentMembers.isActive, true),
+      ),
+    );
+  return active ? 'peer' : 'none';
+}
+
+/**
+ * The only fields a peer teammate receives: who is on the team, and nothing
+ * about them.
+ *
+ * An allowlist rather than a blocklist, for the reason `DIRECTORY_CORE_FIELDS`
+ * in members/service.ts is one — a column added to the query later is withheld
+ * by default instead of leaking until somebody notices. The previous peer
+ * projection nulled three named fields and shipped the rest, which is how
+ * `notes` ended up on the wire: it is written only by a holder of
+ * `department:write`, so it is leadership commentary about a member, and every
+ * teammate could read it. `joinDate` and `membershipStatus` went with it, and a
+ * probation chip is nobody's business but the member's and their lead's.
+ *
+ * Withheld fields are ABSENT rather than null, so no reader can confuse "not
+ * sent to you" with "not recorded".
+ */
+const ROSTER_CORE_FIELDS = [
+  'id',
+  'branchDepartmentId',
+  'memberId',
+  'memberFirstName',
+  'memberLastName',
+  'memberPhotoUrl',
+  'isActive',
+] as const;
+
+type RosterCoreKey = (typeof ROSTER_CORE_FIELDS)[number];
+
+function projectRosterRow<T extends { memberId: string } & Record<string, unknown>>(
+  row: T,
+  full: boolean,
+  selfMemberId: string,
+): Partial<T> & Pick<T, Extract<keyof T, RosterCoreKey>> {
+  // Your own row always comes back whole. You are a peer to everyone else on
+  // the roster and entitled to your own record — the "My department" and "My
+  // fellowship" screens read the caller's own row off this list to show their
+  // join date and probation status, and narrowing it would hide a member's
+  // own membership from them.
+  if (full || row.memberId === selfMemberId) return row;
+  const core = {} as Record<string, unknown>;
+  for (const field of ROSTER_CORE_FIELDS) {
+    if (field in row) core[field] = row[field];
+  }
+  return core as Partial<T> & Pick<T, Extract<keyof T, RosterCoreKey>>;
 }
 
 /**
@@ -80,9 +179,13 @@ function isLead(
  */
 function enforceLeaderOrAbove(
   auth: AuthContext,
-  bd: { id: string; leadMemberId: string | null; deputyMemberId: string | null },
+  bd: { id: string; branchId: string; leadMemberId: string | null; deputyMemberId: string | null },
 ) {
-  if (authHasCapability(auth, 'branch:read')) return;
+  // Scoped, NOT scope-less. `authHasCapability(auth, 'branch:read')` with no
+  // scope is true when the caller holds the capability over ANY branch, so a
+  // grant over one branch passed this check for every other one. A grant is
+  // effective only where it was granted; the model is attendance/service.ts.
+  if (authHasCapability(auth, 'branch:read', { kind: 'branch', id: bd.branchId })) return;
   if (isLead(auth, bd)) {
     enforceScopeAllows(auth, 'department', bd.id);
     return;
@@ -163,23 +266,29 @@ export async function listBranchDepartments(
 ) {
   const conditions = [eq(branchDepartments.isActive, true)];
 
-  if (authHasCapability(auth, 'branch:read')) {
-    if (query.branchId) {
-      conditions.push(eq(branchDepartments.branchId, query.branchId));
-    }
-  } else if (authHasAnyCapability(auth, 'fellowship:read', 'department:read')) {
-    // Leaders see only departments they lead or co-lead, scoped to their branch.
-    // A department-only leader who doesn't lead anything (e.g. a fellowship leader)
-    // gets an empty list.
-    conditions.push(eq(branchDepartments.branchId, auth.branchId));
+  // One branch at a time — the twin of the block in fellowships/service.ts.
+  const target = directoryBranch(auth, 'branch:read', query.branchId);
+  if (target === null) {
+    throw new ForbiddenError(
+      'You can only browse departments in your own branch or one you administer',
+    );
+  }
+  if (target !== 'all') {
+    conditions.push(eq(branchDepartments.branchId, target));
+  }
+
+  // Leaders see only departments they lead or deputise. A department-only
+  // leader who leads nothing gets an empty list, which is pre-existing.
+  if (
+    !holdsBranchGrant(auth, 'branch:read') &&
+    authHasAnyCapability(auth, ANY_SCOPE, 'fellowship:read', 'department:read')
+  ) {
     conditions.push(
       or(
         eq(branchDepartments.leadMemberId, auth.memberId),
         eq(branchDepartments.deputyMemberId, auth.memberId),
       )!,
     );
-  } else {
-    conditions.push(eq(branchDepartments.branchId, auth.branchId));
   }
 
   if (query.departmentId) {
@@ -247,8 +356,32 @@ export async function listBranchDepartments(
     db.select({ value: count() }).from(branchDepartments).where(where),
   ]);
 
+  // Recruitment volume is leader information, so it is stripped per row rather
+  // than hidden in the UI. Every signed-in member can list the departments in
+  // their branch, and a count sitting in the response body is readable from the
+  // network tab whether or not a screen draws it.
+  //
+  // Per row, not per request: a department lead should still see their own
+  // queue in the list, and a branch admin sees all of them.
+  const visibleRows = rows.map((row) => {
+    const canSeeQueue =
+      authHasCapability(auth, 'branch:write', { kind: 'branch', id: row.branchId }) ||
+      authHasCapability(auth, 'department:write', {
+        kind: 'department',
+        id: row.id,
+        branchId: row.branchId,
+      });
+    if (canSeeQueue) return row;
+    // Deleted rather than set to undefined: the key should be absent, not
+    // present-and-empty, so nothing downstream reads it as "zero pending".
+    const withheld: Omit<typeof row, 'pendingJoinRequestCount'> &
+      Partial<Pick<typeof row, 'pendingJoinRequestCount'>> = { ...row };
+    delete withheld.pendingJoinRequestCount;
+    return withheld;
+  });
+
   return {
-    data: rows,
+    data: visibleRows,
     meta: {
       page: query.page,
       limit: query.limit,
@@ -291,6 +424,43 @@ export async function getBranchDepartment(db: Database, auth: AuthContext, id: s
   return row;
 }
 
+/**
+ * `getBranchDepartment` plus the two facts the detail SCREEN needs: the true
+ * team size, and whether this caller may see who is in it.
+ *
+ * Kept off `getBranchDepartment` deliberately — that is the module's
+ * load-and-authorize helper and a dozen service functions call it before a
+ * write, so these two queries belong on the route boundary rather than on all
+ * of them.
+ *
+ * The list screen already shows an unfiltered `memberCount` badge, so a detail
+ * screen that rendered an empty roster as "No members recorded yet"
+ * contradicted the badge the user had just tapped through. Both facts travel
+ * together so the client can say "4 people serve here, visible once you join".
+ */
+export async function getBranchDepartmentDetail(
+  db: Database,
+  auth: AuthContext,
+  id: string,
+) {
+  const row = await getBranchDepartment(db, auth, id);
+
+  const [[tally], rosterAccess] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(departmentMembers)
+      .where(
+        and(
+          eq(departmentMembers.branchDepartmentId, row.id),
+          eq(departmentMembers.isActive, true),
+        ),
+      ),
+    resolveDepartmentRosterAccess(db, auth, row),
+  ]);
+
+  return { ...row, memberCount: tally!.value, rosterAccess };
+}
+
 export async function createBranchDepartment(
   db: Database,
   auth: AuthContext,
@@ -303,8 +473,14 @@ export async function createBranchDepartment(
     startDate?: string;
   },
 ) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can create department instances');
+  // Scoped, and deliberately BEFORE the branch-exists lookup: the target
+  // branch arrives in the request body, so a caller with no grant over it
+  // must not be able to use the error to learn whether that branch exists.
+  // `branch:write` rather than `branch:read` because this is a write; the
+  // switch is unobservable through any grant that can exist today, which an
+  // invariant test in packages/types/src/rbac.test.ts pins.
+  if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: data.branchId })) {
+    throw new ForbiddenError('You can only create departments in a branch you administer');
   }
 
   // Validate branch
@@ -387,11 +563,16 @@ export async function createBranchDepartment(
     branchDepartmentId: created!.id,
     memberId: data.leadMemberId,
   });
+  // A new lead is in a group now, same as anybody else the branch queue handed
+  // on. Awaited rather than floated: CF Workers cancel un-awaited promises the
+  // moment the response returns.
+  await endBranchAssignmentsOnGroupJoin(db, auth, data.leadMemberId);
   if (data.deputyMemberId) {
     await db.insert(departmentMembers).values({
       branchDepartmentId: created!.id,
       memberId: data.deputyMemberId,
     });
+    await endBranchAssignmentsOnGroupJoin(db, auth, data.deputyMemberId);
   }
 
   // RBAC Phase 3d: mirror lead + deputy FKs into member_roles.
@@ -421,7 +602,7 @@ export async function updateBranchDepartment(
   // RBAC Phase 4c: only branch-tier admins can change leadership.
   if (
     (data.leadMemberId !== undefined || data.deputyMemberId !== undefined) &&
-    !authHasCapability(auth, 'branch:write')
+    !authHasCapability(auth, 'branch:write', { kind: 'branch', id: existing.branchId })
   ) {
     throw new ForbiddenError('Only branch admins can change department leadership');
   }
@@ -452,10 +633,13 @@ export async function updateBranchDepartment(
 }
 
 export async function deactivateBranchDepartment(db: Database, auth: AuthContext, id: string) {
-  if (!authHasCapability(auth, 'branch:read')) {
-    throw new ForbiddenError('Only admins and pastors can deactivate departments');
-  }
+  // After the load, because the target branch is a fact about the row. See
+  // the note on `enforceBranchWrite` in fellowships/service.ts for the one
+  // error this reorders and why that is the right trade.
   const existing = await getBranchDepartment(db, auth, id);
+  if (!authHasCapability(auth, 'branch:write', { kind: 'branch', id: existing.branchId })) {
+    throw new ForbiddenError('You can only manage departments in a branch you administer');
+  }
 
   await db
     .update(departmentMembers)
@@ -497,22 +681,9 @@ export async function listDepartmentMembers(
 ) {
   const bd = await getBranchDepartment(db, auth, branchDepartmentId);
 
-  const isPrivileged =
-    authHasCapability(auth, 'branch:read') || isLead(auth, bd);
-
-  if (!isPrivileged) {
-    const [active] = await db
-      .select({ id: departmentMembers.id })
-      .from(departmentMembers)
-      .where(
-        and(
-          eq(departmentMembers.branchDepartmentId, branchDepartmentId),
-          eq(departmentMembers.memberId, auth.memberId),
-          eq(departmentMembers.isActive, true),
-        ),
-      );
-    if (!active) return [];
-  }
+  const access = await resolveDepartmentRosterAccess(db, auth, bd);
+  if (access === 'none') return [];
+  const isPrivileged = access === 'full';
 
   const rows = await db
     .select({
@@ -552,10 +723,10 @@ export async function listDepartmentMembers(
     )
     .orderBy(members.lastName, members.firstName);
 
-  // Peer members only see name + photo + no NB stage. Privileged callers (admin/pastor/lead/deputy)
-  // keep email + phone + NB stage for rota / discipleship-tracking purposes.
-  if (isPrivileged) return rows;
-  return rows.map((r) => ({ ...r, memberEmail: null, memberPhone: null, nbStage: null }));
+  // A peer sees who is on the team and nothing else. Privileged callers
+  // (admin / pastor / lead / deputy) keep contact details, join date,
+  // membership status and NB stage for rota and discipleship work.
+  return rows.map((r) => projectRosterRow(r, isPrivileged, auth.memberId));
 }
 
 export async function addDepartmentMember(
@@ -603,7 +774,7 @@ export async function addDepartmentMember(
   const activeCount = await countActiveDepartmentsForMember(db, data.memberId);
   if (activeCount >= MAX_DEPARTMENTS_PER_MEMBER) {
     throw new ConflictError(
-      `Member is already in ${MAX_DEPARTMENTS_PER_MEMBER} departments — remove from another first`,
+      `Member is already in ${MAX_DEPARTMENTS_PER_MEMBER} departments. Remove from another first`,
     );
   }
 
@@ -629,6 +800,8 @@ export async function addDepartmentMember(
       })
       .where(eq(departmentMembers.id, prior.id))
       .returning();
+    // Reactivating a lapsed membership is still joining a group.
+    await endBranchAssignmentsOnGroupJoin(db, auth, data.memberId);
     return reactivated!;
   }
 
@@ -640,6 +813,11 @@ export async function addDepartmentMember(
       notes: data.notes,
     })
     .returning();
+
+  // The branch follow-up queue is the people in NO group, so joining one takes
+  // them off it and their assignees are told. The history stays.
+  await endBranchAssignmentsOnGroupJoin(db, auth, data.memberId);
+
   return record!;
 }
 
@@ -653,7 +831,7 @@ export async function removeDepartmentMember(
   enforceLeaderOrAbove(auth, bd);
 
   if (memberId === bd.leadMemberId) {
-    throw new ValidationError('Cannot remove the department lead — reassign leadership first');
+    throw new ValidationError('Cannot remove the department lead. Reassign leadership first');
   }
 
   const [record] = await db
@@ -669,6 +847,12 @@ export async function removeDepartmentMember(
     .returning();
 
   if (!record) throw new NotFoundError('Department member not found');
+
+  // An assignment that outlived membership would be a dangling grant: the
+  // follow-up service already refuses to log on a non-member, so it would
+  // confer the contact details and nothing else.
+  await endDepartmentAssignmentsOnLeave(db, auth, branchDepartmentId, memberId);
+
   return record;
 }
 
@@ -678,7 +862,13 @@ export async function createJoinRequest(
   db: Database,
   auth: AuthContext,
   branchDepartmentId: string,
-  data: { notes?: string },
+  data: {
+    notes?: string;
+    experience?: string;
+    profession?: string;
+    declarationAccepted: true;
+    signatureName: string;
+  },
 ) {
   const bd = await getBranchDepartment(db, auth, branchDepartmentId);
 
@@ -733,9 +923,13 @@ export async function createJoinRequest(
   const activeCount = await countActiveDepartmentsForMember(db, auth.memberId);
   if (activeCount >= MAX_DEPARTMENTS_PER_MEMBER) {
     throw new ConflictError(
-      `You are already in ${MAX_DEPARTMENTS_PER_MEMBER} departments — leave one before requesting to join another`,
+      `You are already in ${MAX_DEPARTMENTS_PER_MEMBER} departments. Leave one before requesting to join another`,
     );
   }
+
+  // One instant for both stamps, so the declaration time and the signature
+  // date can never tell different stories about when this was signed.
+  const signedAt = new Date();
 
   const [request] = await db
     .insert(departmentJoinRequests)
@@ -743,8 +937,23 @@ export async function createJoinRequest(
       branchDepartmentId,
       memberId: auth.memberId,
       notes: data.notes,
+      experience: data.experience,
+      declarationAcceptedAt: signedAt,
+      signatureName: data.signatureName,
+      signatureDate: signedAt.toISOString().slice(0, 10),
     })
     .returning();
+
+  // Profession lives on the member so it stays queryable across the church,
+  // rather than being buried in one application's row. The applicant is
+  // telling us about themselves right now, so this is the freshest answer we
+  // have; the profile page remains the place to correct it.
+  if (data.profession) {
+    await db
+      .update(members)
+      .set({ profession: data.profession, updatedAt: signedAt })
+      .where(eq(members.id, auth.memberId));
+  }
 
   // Fire-and-forget confirmation email
   const [requester] = await db
@@ -752,11 +961,19 @@ export async function createJoinRequest(
     .from(members)
     .where(eq(members.id, auth.memberId));
   if (requester?.email) {
-    sendJoinRequestReceivedEmail(
-      requester.email,
-      requester.firstName,
-      bd.departmentName,
-    ).catch(() => undefined);
+    try {
+      await sendJoinRequestReceivedEmail(
+        requester.email,
+        requester.firstName,
+        bd.departmentName,
+      );
+    } catch (err) {
+      logger.warn('sendJoinRequestReceivedEmail failed', {
+        memberId: auth.memberId,
+        departmentName: bd.departmentName,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   const [branchAuth, deptLeads] = await Promise.all([
@@ -915,7 +1132,19 @@ async function fireRequesterEmail(
     .select({ email: members.email, firstName: members.firstName })
     .from(members)
     .where(eq(members.id, memberId));
-  if (m?.email) fn(m.email, m.firstName, departmentName).catch(() => undefined);
+  if (!m?.email) return;
+  // Must await: CF Workers cancel un-awaited promises the instant the
+  // response returns, so a floating `.catch(...)` silently drops every
+  // email. Failure is still non-fatal for the state change.
+  try {
+    await fn(m.email, m.firstName, departmentName);
+  } catch (err) {
+    logger.warn('Department email send failed', {
+      memberId,
+      departmentName,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 export async function scheduleJoinRequestInterview(
@@ -1082,7 +1311,7 @@ export async function respondToJoinRequestOffer(
   const activeCount = await countActiveDepartmentsForMember(db, auth.memberId);
   if (activeCount >= MAX_DEPARTMENTS_PER_MEMBER) {
     throw new ConflictError(
-      `You are already in ${MAX_DEPARTMENTS_PER_MEMBER} departments — leave one before accepting`,
+      `You are already in ${MAX_DEPARTMENTS_PER_MEMBER} departments. Leave one before accepting`,
     );
   }
 
@@ -1133,6 +1362,10 @@ export async function respondToJoinRequestOffer(
       probationEndDate: endDate as unknown as string,
     });
   }
+
+  // Probation is membership: they are in the department from today, so the
+  // branch queue hands them on now rather than when probation ends.
+  await endBranchAssignmentsOnGroupJoin(db, auth, auth.memberId);
 
   await fireRequesterEmail(
     db,
@@ -1288,25 +1521,54 @@ export async function evaluateJoinRequestProbation(
 // ── Member-facing: my departments ──────────────────────────
 
 export async function listMyDepartments(db: Database, auth: AuthContext) {
+  const lead = alias(members, 'lead_member');
+  const deputy = alias(members, 'deputy_member');
+  const myMembership = alias(departmentMembers, 'my_membership');
+
+  // Left-join departmentMembers to the caller so leads who were assigned via
+  // updateBranchDepartment (which doesn't always mint a departmentMembers row)
+  // still see the dept under "my department". A single query keeps the shape
+  // simple and lets the underlying mocks/tests stay minimal.
   return db
     .select({
       id: branchDepartments.id,
       branchId: branchDepartments.branchId,
       departmentId: branchDepartments.departmentId,
       departmentName: departments.departmentName,
+      description: departments.description,
       iconKey: departments.iconKey,
       branchName: branches.branchName,
-      joinDate: departmentMembers.joinDate,
+      joinDate: myMembership.joinDate,
+      leadMemberId: branchDepartments.leadMemberId,
+      leadFirstName: lead.firstName,
+      leadLastName: lead.lastName,
+      leadPhotoUrl: lead.photoUrl,
+      deputyMemberId: branchDepartments.deputyMemberId,
+      deputyFirstName: deputy.firstName,
+      deputyLastName: deputy.lastName,
+      deputyPhotoUrl: deputy.photoUrl,
     })
-    .from(departmentMembers)
-    .innerJoin(branchDepartments, eq(departmentMembers.branchDepartmentId, branchDepartments.id))
+    .from(branchDepartments)
     .innerJoin(departments, eq(branchDepartments.departmentId, departments.id))
     .innerJoin(branches, eq(branchDepartments.branchId, branches.id))
+    .leftJoin(lead, eq(branchDepartments.leadMemberId, lead.id))
+    .leftJoin(deputy, eq(branchDepartments.deputyMemberId, deputy.id))
+    .leftJoin(
+      myMembership,
+      and(
+        eq(myMembership.branchDepartmentId, branchDepartments.id),
+        eq(myMembership.memberId, auth.memberId),
+        eq(myMembership.isActive, true),
+      )!,
+    )
     .where(
       and(
-        eq(departmentMembers.memberId, auth.memberId),
-        eq(departmentMembers.isActive, true),
         eq(branchDepartments.isActive, true),
+        or(
+          eq(branchDepartments.leadMemberId, auth.memberId),
+          eq(branchDepartments.deputyMemberId, auth.memberId),
+          isNotNull(myMembership.id),
+        ),
       ),
     )
     .orderBy(departments.departmentName);

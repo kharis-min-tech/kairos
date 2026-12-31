@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFlag } from '../lib/query-flags';
 
 export const createBranchDepartmentSchema = z.object({
   branchId: z.string().uuid(),
@@ -29,8 +30,21 @@ export const addDepartmentMemberSchema = z.object({
   notes: z.string().max(2000).optional(),
 });
 
+// ── The Kingdom Service application ────────────────────────
+// The declaration and the printed signature are required, because an
+// undertaking the applicant can skip is not an undertaking. Neither the
+// acceptance time nor the signature date is taken from the client: both are
+// stamped server-side from one instant, so a signature cannot be backdated
+// and the two can never disagree.
+//
+// `profession` is collected here but stored on the member, not on the
+// request — see the note in 0062_forms_expansion.sql.
 export const createJoinRequestSchema = z.object({
   notes: z.string().max(500).optional(),
+  experience: z.string().max(2000).optional(),
+  profession: z.string().trim().min(1).max(150).optional(),
+  declarationAccepted: z.literal(true),
+  signatureName: z.string().trim().min(1).max(150),
 });
 
 export const listJoinRequestsQuerySchema = z.object({
@@ -97,14 +111,48 @@ const contactStatusEnum = z.enum([
   'Interested',
 ]);
 
+// 0046 visit-shape validators — mirror fellowships/schemas.ts so a
+// department follow-up accepts the same body shape as a fellowship one.
+const followupTypeEnum = z.enum(['contact', 'visit']);
+const followupMethodEnum = z.enum([
+  'phone_call',
+  'text_message',
+  'whatsapp',
+  'email',
+  'in_person',
+  'virtual',
+  'other',
+]);
+const interestLevelEnum = z.enum(['interested', 'not_interested', 'undecided']);
+const visitKindEnum = z.enum(['in_person', 'virtual']);
+const visitOutcomeEnum = z.enum(['present', 'not_present', 'rescheduled']);
+
 export const createDepartmentFollowupSchema = z.object({
   contactMethod: contactMethodEnum,
   contactStatus: contactStatusEnum,
   contactedAt: z.string().datetime().optional(),
-  durationMinutes: z.coerce.number().int().positive().optional(),
-  notes: z.string().max(2000).optional(),
-  nextFollowUpDate: z.string().optional(),
-  assignedToId: z.string().uuid().optional(),
+  // `.nullable()` on these four is not decoration. It was missing here while
+  // `updateDepartmentFollowupSchema` below and the whole fellowship pair
+  // accepted null, so the same payload a client could PATCH onto a department
+  // follow-up was rejected on POST. One form serves all three contexts
+  // (see apps/web/src/components/followup-form.tsx), so a divergence here is a
+  // 400 on one tab and a 201 on the other for identical input.
+  durationMinutes: z.coerce.number().int().positive().nullable().optional(),
+  notes: z.string().max(4000).nullable().optional(),
+  nextFollowUpDate: z.string().nullable().optional(),
+  assignedToId: z.string().uuid().nullable().optional(),
+  type: followupTypeEnum.optional(),
+  methods: z.array(followupMethodEnum).min(1).max(6).optional(),
+  contactReached: z.boolean().optional(),
+  interestLevel: interestLevelEnum.optional(),
+  visitKind: visitKindEnum.optional(),
+  visitAnnounced: z.boolean().optional(),
+  visitArrivalAt: z.string().datetime().optional(),
+  visitDepartureAt: z.string().datetime().optional(),
+  visitOutcome: visitOutcomeEnum.optional(),
+  companionMemberIds: z.array(z.string().uuid()).max(20).optional(),
+  welfareConcern: z.boolean().optional(),
+  safeguardingConcern: z.boolean().optional(),
 });
 
 export const updateDepartmentFollowupSchema = z.object({
@@ -112,9 +160,21 @@ export const updateDepartmentFollowupSchema = z.object({
   contactStatus: contactStatusEnum.optional(),
   contactedAt: z.string().datetime().optional(),
   durationMinutes: z.coerce.number().int().positive().nullable().optional(),
-  notes: z.string().max(2000).nullable().optional(),
+  notes: z.string().max(4000).nullable().optional(),
   nextFollowUpDate: z.string().nullable().optional(),
   assignedToId: z.string().uuid().nullable().optional(),
+  type: followupTypeEnum.optional(),
+  methods: z.array(followupMethodEnum).min(1).max(6).nullable().optional(),
+  contactReached: z.boolean().nullable().optional(),
+  interestLevel: interestLevelEnum.nullable().optional(),
+  visitKind: visitKindEnum.nullable().optional(),
+  visitAnnounced: z.boolean().nullable().optional(),
+  visitArrivalAt: z.string().datetime().nullable().optional(),
+  visitDepartureAt: z.string().datetime().nullable().optional(),
+  visitOutcome: visitOutcomeEnum.nullable().optional(),
+  companionMemberIds: z.array(z.string().uuid()).max(20).nullable().optional(),
+  welfareConcern: z.boolean().optional(),
+  safeguardingConcern: z.boolean().optional(),
 });
 
 export const listDepartmentFollowupsQuerySchema = z.object({
@@ -154,7 +214,7 @@ export const updateOutfitSchema = z.object({
 });
 
 export const listOutfitsQuerySchema = z.object({
-  includeInactive: z.coerce.boolean().optional(),
+  includeInactive: booleanFlag.optional(),
 });
 
 export const assignScheduleSchema = z.object({
@@ -228,17 +288,42 @@ export const reviewSwapRequestSchema = z.object({
   reviewNotes: z.string().max(2000).nullable().optional(),
 });
 
+/**
+ * `from` and `to` are both optional, so the default read was every rota the
+ * department had ever had, and each row then drove two more aggregate
+ * queries. Bounding this one bounds all three: the slot counts and the
+ * member previews fan out with `inArray` over the page's ids.
+ */
 export const listInstancesQuerySchema = z.object({
   from: z.string().regex(isoDateRegex).optional(),
   to: z.string().regex(isoDateRegex).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  /**
+   * `status` and `includeCancelled` narrow the page, never the summary. The
+   * rota tab used to filter the rows it held, which stops being the same
+   * thing once the window pages: the "Show cancelled (N)" toggle would count
+   * the cancellations among the first fifty services.
+   *
+   * `includeCancelled` defaults to true because that is what every caller got
+   * before the flag existed, and a default that silently drops rows is a
+   * worse trade than a default that shows one too many.
+   */
+  status: z.enum(['Draft', 'Published', 'Completed', 'Cancelled']).optional(),
+  includeCancelled: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+    .default(true),
 });
 
 export const rotaStatsQuerySchema = z.object({
   windowDays: z.coerce.number().int().min(1).max(180).optional(),
 });
 
+/** Swap requests accrue per week and are never trimmed. */
 export const listSwapRequestsQuerySchema = z.object({
   status: z.enum(['pending', 'approved', 'rejected', 'cancelled']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 export const listMyRotaQuerySchema = z.object({

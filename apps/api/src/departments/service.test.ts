@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { AuthContext } from '@kairos/types';
+import { bdaOver, boundValues, grantedElsewhere, groupGrant, testAuth } from '../test-helpers';
 import { FunctionalRole } from '@kairos/types';
 
 // RBAC Phase 3d: stub the lead/deputy-grant sync. Sync behavior covered in
@@ -84,7 +86,7 @@ const memberId = '330e8400-0000-0000-0000-000000000003';
 const departmentId = '550e8400-0000-0000-0000-000000000005';
 const requestId = '660e8400-0000-0000-0000-000000000006';
 
-const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const adminAuth = { memberId: '000-admin', email: 'admin@test.com', systemRole: 'admin' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 // RBAC Phase 4c: 'pastor' systemRole gone. Tests of the old branch-tier admin
 // path now exercise a member with an explicit BranchAdmin grant.
 const pastorAuth = {
@@ -92,20 +94,22 @@ const pastorAuth = {
   email: 'pastor@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
     { role: FunctionalRole.BranchAdmin, scope: { kind: 'branch' as const, id: branchId }, branchId },
   ],
 };
-const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
-const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const memberAuth = { memberId, email: 'member@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+const otherAuth = { memberId: '000-other', email: 'other@test.com', systemRole: 'member' as const, branchId: 'other-branch', homeBranchId: 'other-branch', branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
 // leaderAuth = a department leader scoped to branchDeptId.
 const leaderAuth = {
   memberId: '000-leader',
   email: 'leader@test.com',
   systemRole: 'member' as const,
   branchId,
+  homeBranchId: branchId,
   branchSystemAdminBranchIds: [],
   branchDataAdminBranchIds: [],
   grants: [
@@ -177,6 +181,7 @@ import {
   updateBranchDepartment,
   deactivateBranchDepartment,
   listDepartmentMembers,
+  resolveDepartmentRosterAccess,
   addDepartmentMember,
   removeDepartmentMember,
   createJoinRequest,
@@ -256,6 +261,47 @@ describe('listBranchDepartments', () => {
     expect(result.meta.total).toBe(1);
   });
 
+  // ── Recruitment volume is leader information ──────────────
+  //
+  // Every signed-in member can list the departments in their branch, so a
+  // count left in the response body is readable from the network tab whether
+  // or not a screen draws it. Hiding it in the UI would not have fixed it.
+
+  it('strips the pending-applicant count for a plain member', async () => {
+    const row = { ...sampleBranchDept, pendingJoinRequestCount: 7 };
+    setupSelectSequence([row], [{ value: 1 }]);
+    const result = await listBranchDepartments(mockDb, memberAuth, { page: 1, limit: 20 });
+    expect(result.data[0]).not.toHaveProperty('pendingJoinRequestCount');
+    // The rest of the row still comes through; only the queue is withheld.
+    expect(result.data[0]).toMatchObject({ departmentName: 'Choir' });
+  });
+
+  it('keeps the count for the leader of that department', async () => {
+    // Per row, not per request: a lead needs their own queue on the list.
+    const row = { ...sampleBranchDept, pendingJoinRequestCount: 7 };
+    setupSelectSequence([row], [{ value: 1 }]);
+    const result = await listBranchDepartments(mockDb, leaderAuth, { page: 1, limit: 20 });
+    expect(result.data[0]).toHaveProperty('pendingJoinRequestCount', 7);
+  });
+
+  it('withholds the count from a leader of a DIFFERENT department', async () => {
+    const otherDept = {
+      ...sampleBranchDept,
+      id: 'another-branch-dept',
+      pendingJoinRequestCount: 7,
+    };
+    setupSelectSequence([otherDept], [{ value: 1 }]);
+    const result = await listBranchDepartments(mockDb, leaderAuth, { page: 1, limit: 20 });
+    expect(result.data[0]).not.toHaveProperty('pendingJoinRequestCount');
+  });
+
+  it('keeps the count for an admin', async () => {
+    const row = { ...sampleBranchDept, pendingJoinRequestCount: 7 };
+    setupSelectSequence([row], [{ value: 1 }]);
+    const result = await listBranchDepartments(mockDb, adminAuth, { page: 1, limit: 20 });
+    expect(result.data[0]).toHaveProperty('pendingJoinRequestCount', 7);
+  });
+
   it('scopes to branch for regular members', async () => {
     setupSelectSequence([], [{ value: 0 }]);
     const result = await listBranchDepartments(mockDb, memberAuth, { page: 1, limit: 20 });
@@ -270,7 +316,7 @@ describe('listBranchDepartments', () => {
 
   it('returns empty list for a leader who leads no department (e.g. fellowship-only leader)', async () => {
     setupSelectSequence([], [{ value: 0 }]);
-    const otherLeader = { memberId: 'other-leader', email: 'x@test.com', systemRole: 'member' as const, branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
+    const otherLeader = { memberId: 'other-leader', email: 'x@test.com', systemRole: 'member' as const, branchId, homeBranchId: branchId, branchSystemAdminBranchIds: [], branchDataAdminBranchIds: [], grants: [] };
     const result = await listBranchDepartments(mockDb, otherLeader, { page: 1, limit: 20 });
     expect(result.data).toEqual([]);
   });
@@ -349,7 +395,7 @@ describe('createBranchDepartment', () => {
   it('throws ForbiddenError for member', async () => {
     await expect(
       createBranchDepartment(mockDb, memberAuth, createData),
-    ).rejects.toThrow('Only admins and pastors');
+    ).rejects.toThrow('You can only create departments in a branch you administer');
   });
 
   it('throws ValidationError if branch not found', async () => {
@@ -453,9 +499,12 @@ describe('deactivateBranchDepartment', () => {
   });
 
   it('throws ForbiddenError for regular member', async () => {
+    // The department is in the member's own branch, so the load and the
+    // branch-read guard both pass; the branch-WRITE check is what refuses.
+    setupSelect([sampleBranchDept]);
     await expect(
       deactivateBranchDepartment(mockDb, memberAuth, branchDeptId),
-    ).rejects.toThrow('Only admins and pastors');
+    ).rejects.toThrow('You can only manage departments in a branch you administer');
   });
 });
 
@@ -476,14 +525,86 @@ describe('listDepartmentMembers', () => {
     expect(result).toEqual(memberRows);
   });
 
-  it('redacts email + phone for peer members (active but not lead)', async () => {
-    const memberRows = [{ id: 'dm-1', memberFirstName: 'Jane', memberLastName: 'Doe', memberEmail: 'jane@test.com', memberPhone: '555-0100' }];
+  /**
+   * A peer sees who is on the team and nothing about them.
+   *
+   * The previous projection nulled three named fields — email, phone, nbStage
+   * — and shipped everything else the query selected. `notes` was in that
+   * remainder, and on a department membership it is written only by a holder
+   * of `department:write`, which makes it leadership commentary about a
+   * member that every teammate could read. `joinDate` and `membershipStatus`
+   * went out too, so a peer could see who was on probation.
+   *
+   * So the projection is an allowlist now, and this test asserts the shape
+   * rather than a list of nulls: a field added to the roster query later is
+   * withheld by default instead of leaking until somebody notices.
+   */
+  it('narrows a peer to name and avatar, withholding notes and probation', async () => {
+    const memberRows = [
+      {
+        id: 'dm-1',
+        branchDepartmentId: branchDeptId,
+        memberId: 'other-member',
+        memberFirstName: 'Jane',
+        memberLastName: 'Doe',
+        memberPhotoUrl: null,
+        isActive: true,
+        memberEmail: 'jane@test.com',
+        memberPhone: '555-0100',
+        joinDate: '2026-01-05',
+        notes: 'Struggling with punctuality — review in March',
+        membershipStatus: 'probation',
+        nbStage: 'Stage 2',
+      },
+    ];
     // 1) getBranchDepartment, 2) check active membership, 3) roster query
     setupSelectSequence([sampleBranchDept], [{ id: 'dm-1' }], memberRows);
     const result = await listDepartmentMembers(mockDb, memberAuth, branchDeptId);
+
     expect(result).toEqual([
-      { id: 'dm-1', memberFirstName: 'Jane', memberLastName: 'Doe', memberEmail: null, memberPhone: null, nbStage: null },
+      {
+        id: 'dm-1',
+        branchDepartmentId: branchDeptId,
+        memberId: 'other-member',
+        memberFirstName: 'Jane',
+        memberLastName: 'Doe',
+        memberPhotoUrl: null,
+        isActive: true,
+      },
     ]);
+    // Absent, not null: a reader must not be able to confuse "not sent to you"
+    // with "not recorded".
+    expect(result[0]).not.toHaveProperty('notes');
+    expect(result[0]).not.toHaveProperty('memberPhone');
+    expect(result[0]).not.toHaveProperty('membershipStatus');
+    expect(result[0]).not.toHaveProperty('nbStage');
+  });
+
+  /**
+   * You are a peer to everyone else and entitled to your own record. "My
+   * department" reads the caller's own row off this list to show their join
+   * date and probation status, so narrowing it would hide a member's own
+   * membership from them.
+   */
+  it("returns the caller's own row whole, even to a peer", async () => {
+    const memberRows = [
+      {
+        id: 'dm-self',
+        branchDepartmentId: branchDeptId,
+        memberId,
+        memberFirstName: 'Me',
+        memberLastName: 'Myself',
+        memberPhotoUrl: null,
+        isActive: true,
+        joinDate: '2026-02-01',
+        membershipStatus: 'probation',
+        notes: null,
+      },
+    ];
+    setupSelectSequence([sampleBranchDept], [{ id: 'dm-self' }], memberRows);
+    const result = await listDepartmentMembers(mockDb, memberAuth, branchDeptId);
+
+    expect(result[0]).toMatchObject({ joinDate: '2026-02-01', membershipStatus: 'probation' });
   });
 
   it('returns empty for non-member', async () => {
@@ -607,6 +728,16 @@ describe('removeDepartmentMember', () => {
 
 // ── createJoinRequest ─────────────────────────────────────
 
+/**
+ * The smallest application the schema accepts. The declaration and the
+ * printed signature are mandatory, so the error-path tests still have to
+ * supply them to reach the check they are actually exercising.
+ */
+const VALID_APPLICATION = {
+  declarationAccepted: true,
+  signatureName: 'M Applicant',
+} as const;
+
 describe('createJoinRequest', () => {
   const sampleApplicant = {
     homeBranchId: branchId,
@@ -625,8 +756,86 @@ describe('createJoinRequest', () => {
       [{ email: memberAuth.email, firstName: 'M' }],
     );
     setupInsert([sampleJoinRequest]);
-    const result = await createJoinRequest(mockDb, memberAuth, branchDeptId, { notes: 'x' });
+    const result = await createJoinRequest(mockDb, memberAuth, branchDeptId, {
+      notes: 'x',
+      declarationAccepted: true,
+      signatureName: 'M Applicant',
+    });
     expect(result).toEqual(sampleJoinRequest);
+  });
+
+  it('stamps the declaration and signature server-side, from one instant', async () => {
+    setupSelectSequence(
+      [sampleBranchDept],
+      [sampleApplicant],
+      [],
+      [],
+      [{ value: 0 }],
+      [{ email: memberAuth.email, firstName: 'M' }],
+    );
+    setupInsert([sampleJoinRequest]);
+    setupUpdate();
+
+    await createJoinRequest(mockDb, memberAuth, branchDeptId, {
+      experience: 'Two years on the media desk',
+      declarationAccepted: true,
+      signatureName: 'M Applicant',
+    });
+
+    const insertChain = (mockDb.insert as ReturnType<typeof vi.fn>).mock.results[0]!.value;
+    const values = insertChain.values.mock.calls[0]![0];
+
+    expect(values.experience).toBe('Two years on the media desk');
+    expect(values.signatureName).toBe('M Applicant');
+    expect(values.declarationAcceptedAt).toBeInstanceOf(Date);
+    expect(values.signatureDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // The whole point of stamping both from one `new Date()`: the day the
+    // declaration was accepted and the day it was signed cannot disagree.
+    expect(values.signatureDate).toBe(
+      (values.declarationAcceptedAt as Date).toISOString().slice(0, 10),
+    );
+  });
+
+  it('writes a supplied profession onto the member, not into the request', async () => {
+    setupSelectSequence(
+      [sampleBranchDept],
+      [sampleApplicant],
+      [],
+      [],
+      [{ value: 0 }],
+      [{ email: memberAuth.email, firstName: 'M' }],
+    );
+    setupInsert([sampleJoinRequest]);
+    setupUpdate();
+
+    await createJoinRequest(mockDb, memberAuth, branchDeptId, {
+      profession: 'Radiographer',
+      declarationAccepted: true,
+      signatureName: 'M Applicant',
+    });
+
+    const insertChain = (mockDb.insert as ReturnType<typeof vi.fn>).mock.results[0]!.value;
+    expect(insertChain.values.mock.calls[0]![0]).not.toHaveProperty('profession');
+
+    const updateChain = (mockDb.update as ReturnType<typeof vi.fn>).mock.results[0]!.value;
+    expect(updateChain.set.mock.calls[0]![0]).toMatchObject({ profession: 'Radiographer' });
+  });
+
+  it('leaves the member row alone when no profession is supplied', async () => {
+    setupSelectSequence(
+      [sampleBranchDept],
+      [sampleApplicant],
+      [],
+      [],
+      [{ value: 0 }],
+      [{ email: memberAuth.email, firstName: 'M' }],
+    );
+    setupInsert([sampleJoinRequest]);
+    setupUpdate();
+
+    await createJoinRequest(mockDb, memberAuth, branchDeptId, VALID_APPLICATION);
+
+    expect(mockDb.update as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
   });
 
   it('throws ForbiddenError when applicant is in a different branch', async () => {
@@ -635,28 +844,28 @@ describe('createJoinRequest', () => {
       [{ ...sampleApplicant, homeBranchId: 'other-branch' }],
     );
     await expect(
-      createJoinRequest(mockDb, memberAuth, branchDeptId, {}),
+      createJoinRequest(mockDb, memberAuth, branchDeptId, VALID_APPLICATION),
     ).rejects.toThrow('You can only join departments in your own branch');
   });
 
   it('throws ConflictError when already a member', async () => {
     setupSelectSequence([sampleBranchDept], [sampleApplicant], [{ id: 'existing-dm' }]);
     await expect(
-      createJoinRequest(mockDb, memberAuth, branchDeptId, {}),
+      createJoinRequest(mockDb, memberAuth, branchDeptId, VALID_APPLICATION),
     ).rejects.toThrow('You are already a member of this department');
   });
 
   it('throws ConflictError when pending request exists', async () => {
     setupSelectSequence([sampleBranchDept], [sampleApplicant], [], [sampleJoinRequest]);
     await expect(
-      createJoinRequest(mockDb, memberAuth, branchDeptId, {}),
+      createJoinRequest(mockDb, memberAuth, branchDeptId, VALID_APPLICATION),
     ).rejects.toThrow('open application');
   });
 
   it('throws ConflictError when at max-departments cap', async () => {
     setupSelectSequence([sampleBranchDept], [sampleApplicant], [], [], [{ value: 2 }]);
     await expect(
-      createJoinRequest(mockDb, memberAuth, branchDeptId, {}),
+      createJoinRequest(mockDb, memberAuth, branchDeptId, VALID_APPLICATION),
     ).rejects.toThrow('already in 2 departments');
   });
 });
@@ -972,5 +1181,286 @@ describe('scope-aware leader writes', () => {
       memberId: memberAuth.memberId,
     });
     expect(result).toBeDefined();
+  });
+});
+
+// ── Branch scoping: a grant is effective only where it was granted ─────────
+//
+// `getBranchDepartment` is this module's load-and-authorize helper: a dozen
+// service functions call it before a write, so scoping its `enforceBranchScope`
+// closes all of them at once. `enforceLeaderOrAbove` is the second gate and
+// changes on a different target — it used to pass for a caller holding
+// `branch:read` over ANY branch, including over a department in the caller's
+// own home branch that they hold no grant for.
+//
+// HOME is the caller's home branch, GRANTED the one branch they hold a grant
+// over, FOREIGN a third branch held by nobody.
+
+const HOME_BRANCH = '220e8400-0000-0000-0000-0000000000a1';
+const GRANTED_BRANCH = '220e8400-0000-0000-0000-0000000000a2';
+const FOREIGN_BRANCH = '220e8400-0000-0000-0000-0000000000a3';
+const NOT_THE_CALLER = '000-somebody-else';
+
+const grantElsewhereAuth = grantedElsewhere({
+  home: HOME_BRANCH,
+  granted: GRANTED_BRANCH,
+});
+
+function deptIn(branch: string, overrides: Record<string, unknown> = {}) {
+  return {
+    ...sampleBranchDept,
+    branchId: branch,
+    leadMemberId: NOT_THE_CALLER,
+    deputyMemberId: null,
+    ...overrides,
+  };
+}
+
+describe('departments: a grant is effective only where it was granted', () => {
+  it('getBranchDepartment refuses a department in a branch the caller holds no grant over', async () => {
+    setupSelect([deptIn(FOREIGN_BRANCH)]);
+    await expect(
+      getBranchDepartment(mockDb, grantElsewhereAuth, branchDeptId),
+    ).rejects.toThrow('This department belongs to a different branch');
+  });
+
+  it('getBranchDepartment allows the branch the grant names', async () => {
+    setupSelect([deptIn(GRANTED_BRANCH)]);
+    await expect(
+      getBranchDepartment(mockDb, grantElsewhereAuth, branchDeptId),
+    ).resolves.toMatchObject({ branchId: GRANTED_BRANCH });
+  });
+
+  it("updateBranchDepartment refuses a department in the caller's OWN branch when the grant is elsewhere", async () => {
+    setupSelect([deptIn(HOME_BRANCH)]);
+    setupUpdate([deptIn(HOME_BRANCH)]);
+    await expect(
+      updateBranchDepartment(mockDb, grantElsewhereAuth, branchDeptId, { description: 'x' }),
+    ).rejects.toThrow('Only department leads or above');
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it("updateBranchDepartment still allows the department's own lead", async () => {
+    const leadInHome = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('department', branchDeptId, HOME_BRANCH)],
+    });
+    setupSelect([deptIn(HOME_BRANCH, { leadMemberId: leadInHome.memberId })]);
+    setupUpdate([deptIn(HOME_BRANCH, { leadMemberId: leadInHome.memberId })]);
+    await expect(
+      updateBranchDepartment(mockDb, leadInHome, branchDeptId, { description: 'x' }),
+    ).resolves.toBeDefined();
+  });
+});
+
+// ── Group C: cross-branch writes ───────────────────────────────────────────
+//
+// `createBranchDepartment` validated only that the target branch row EXISTS,
+// never that the caller held anything over it, so a Branch Data Admin for one
+// branch could stand up a department in any branch in the church.
+// `deactivateBranchDepartment` gated on a scope-less `branch:read`.
+
+const groupCCreateData = {
+  branchId: HOME_BRANCH,
+  departmentId,
+  leadMemberId: leaderAuth.memberId,
+};
+
+const DEPT_CREATE_REFUSAL = 'You can only create departments in a branch you administer';
+const DEPT_MANAGE_REFUSAL = 'You can only manage departments in a branch you administer';
+const DEPT_READ_REFUSAL = 'This department belongs to a different branch';
+
+type DeptWriteCase = [string, 'HOME' | 'FOREIGN', string, (auth: AuthContext) => Promise<unknown>];
+
+const GROUP_C_DEPT_CASES: DeptWriteCase[] = [
+  ['createBranchDepartment', 'HOME', DEPT_CREATE_REFUSAL, (a) =>
+    createBranchDepartment(mockDb, a, { ...groupCCreateData, branchId: HOME_BRANCH })],
+  ['createBranchDepartment', 'FOREIGN', DEPT_CREATE_REFUSAL, (a) =>
+    createBranchDepartment(mockDb, a, { ...groupCCreateData, branchId: FOREIGN_BRANCH })],
+  ['deactivateBranchDepartment', 'HOME', DEPT_MANAGE_REFUSAL, (a) =>
+    deactivateBranchDepartment(mockDb, a, branchDeptId)],
+  ['deactivateBranchDepartment', 'FOREIGN', DEPT_READ_REFUSAL, (a) =>
+    deactivateBranchDepartment(mockDb, a, branchDeptId)],
+];
+
+describe('departments: a branch-tier write is checked against the branch it targets', () => {
+  it.each(GROUP_C_DEPT_CASES)(
+    '%s refuses a target in %s for a caller whose grant is over another branch',
+    async (_name, target, message, call) => {
+      const branch = target === 'HOME' ? HOME_BRANCH : FOREIGN_BRANCH;
+      setupSelect([deptIn(branch)]);
+      setupUpdate([deptIn(branch)]);
+      await expect(call(grantElsewhereAuth)).rejects.toThrow(message);
+      expect(mockDb.update).not.toHaveBeenCalled();
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('createBranchDepartment refuses before it looks the branch up', async () => {
+    // So the error cannot be used to learn which branches exist.
+    await expect(
+      createBranchDepartment(mockDb, grantElsewhereAuth, {
+        ...groupCCreateData,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).rejects.toThrow(DEPT_CREATE_REFUSAL);
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  it('a department lead cannot change leadership using a branch grant held elsewhere', async () => {
+    // The dual-grant case, and the only way the leadership gate's scope is
+    // observable. This caller leads a department in their HOME branch, so
+    // `enforceLeaderOrAbove` lets them through, and separately holds
+    // Branch Data Admin over GRANTED. The leadership gate asked "do you hold
+    // `branch:write` anywhere", which they do, so they could reassign the
+    // lead of a department in a branch they administer nothing in.
+    const leadHereAdminThere = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [
+        groupGrant('department', branchDeptId, HOME_BRANCH),
+        bdaOver(GRANTED_BRANCH),
+      ],
+    });
+    setupSelect([deptIn(HOME_BRANCH, { leadMemberId: leadHereAdminThere.memberId })]);
+    setupUpdate([deptIn(HOME_BRANCH)]);
+    await expect(
+      updateBranchDepartment(mockDb, leadHereAdminThere, branchDeptId, {
+        leadMemberId: memberId,
+      }),
+    ).rejects.toThrow('Only branch admins can change department leadership');
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('the same lead can still edit everything that is not leadership', async () => {
+    const leadHereAdminThere = testAuth({
+      memberId: '000-lead-home',
+      branchId: HOME_BRANCH,
+      grants: [groupGrant('department', branchDeptId, HOME_BRANCH)],
+    });
+    setupSelect([deptIn(HOME_BRANCH, { leadMemberId: leadHereAdminThere.memberId })]);
+    setupUpdate([deptIn(HOME_BRANCH, { description: 'new' })]);
+    await expect(
+      updateBranchDepartment(mockDb, leadHereAdminThere, branchDeptId, { description: 'new' }),
+    ).resolves.toBeDefined();
+  });
+});
+
+// ── Group B: read widening ─────────────────────────────────────────────────
+//
+// Same shape as listFellowships — see the note there for why the set is
+// `branchIdsVisibleFor` and not `branchIdsWithCapability`.
+
+/** The condition the Nth `db.select(...)` of a call was handed. */
+function whereArgOfSelect(index = 0): unknown {
+  const chain = (mockDb.select as ReturnType<typeof vi.fn>).mock.results[index]?.value as
+    | { where: ReturnType<typeof vi.fn> }
+    | undefined;
+  return chain?.where.mock.calls[0]?.[0];
+}
+
+/**
+ * The twin of the fellowships block, and wrong in the same two directions
+ * before this: first pooling a grant-holder's branches into one list, then
+ * taking the granted branch away from them altogether.
+ */
+describe('listBranchDepartments: one branch at a time, chosen by the caller', () => {
+  it('gives a grant-holder their own branch when they name none', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, grantElsewhereAuth, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+
+  it('gives a grant-holder the granted branch when they name it', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, grantElsewhereAuth, {
+      page: 1,
+      limit: 20,
+      branchId: GRANTED_BRANCH,
+    });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('refuses a branch the caller holds nothing over', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listBranchDepartments(mockDb, grantElsewhereAuth, {
+        page: 1,
+        limit: 20,
+        branchId: FOREIGN_BRANCH,
+      }),
+    ).rejects.toThrow('You can only browse departments in your own branch or one you administer');
+  });
+
+  it('lets a visiting member read their own branch while they are away', async () => {
+    // Ruled 13/12/2026, and the twin of the fellowships case. Both ids are
+    // spelled out because that is what makes the fixture a visitor: setting
+    // only `branchId` describes a member who LIVES there, which exercises
+    // none of this.
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, visiting, {
+      page: 1,
+      limit: 20,
+      branchId: HOME_BRANCH,
+    });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+
+  it('still binds where a visiting member is standing when they name none', async () => {
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, visiting, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).toContain(GRANTED_BRANCH);
+    expect(bound).not.toContain(HOME_BRANCH);
+  });
+
+  it('still refuses a visiting member a third branch they hold nothing over', async () => {
+    const visiting = testAuth({ branchId: GRANTED_BRANCH, homeBranchId: HOME_BRANCH });
+    setupSelectSequence([], [{ value: 0 }]);
+    await expect(
+      listBranchDepartments(mockDb, visiting, { page: 1, limit: 20, branchId: FOREIGN_BRANCH }),
+    ).rejects.toThrow('You can only browse departments in your own branch or one you administer');
+  });
+
+  it('still binds no branch at all for a platform admin', async () => {
+    setupSelectSequence([], [{ value: 0 }]);
+    await listBranchDepartments(mockDb, adminAuth, { page: 1, limit: 20 });
+    const bound = boundValues(whereArgOfSelect(0));
+    expect(bound).not.toContain(HOME_BRANCH);
+    expect(bound).not.toContain(GRANTED_BRANCH);
+  });
+});
+
+describe('resolveDepartmentRosterAccess scoped to the department\'s own branch', () => {
+  it('gives a grant held elsewhere no roster', async () => {
+    setupSelect([]);
+    await expect(
+      resolveDepartmentRosterAccess(mockDb, grantElsewhereAuth, {
+        id: branchDeptId,
+        branchId: FOREIGN_BRANCH,
+        leadMemberId: null,
+        deputyMemberId: null,
+      }),
+    ).resolves.toBe('none');
+  });
+
+  it('gives the granted branch the full roster', async () => {
+    await expect(
+      resolveDepartmentRosterAccess(mockDb, grantElsewhereAuth, {
+        id: branchDeptId,
+        branchId: GRANTED_BRANCH,
+        leadMemberId: null,
+        deputyMemberId: null,
+      }),
+    ).resolves.toBe('full');
   });
 });

@@ -1,0 +1,80 @@
+/**
+ * Nav bar layout.
+ *
+ * The bar holds three things: the logo, search, and the theme toggle.
+ *
+ * VitePress lays the bar out on a centred `--vp-layout-max-width` column, so
+ * on a wide screen the logo sits hundreds of pixels in from the left edge and
+ * the controls the same distance in from the right. That reads as a centred
+ * strip floating in a wide bar. These rules put both groups in the actual
+ * corners of the window.
+ *
+ * The selectors are deliberately specific. VitePress sets this padding from
+ * `.VPNavBar.has-sidebar .title[data-v-…]`, which is two classes plus a scope
+ * attribute, so a plain `.VPNavBar .title` loses on specificity no matter
+ * where it appears in the bundle. Matching its weight and landing later in
+ * the bundle is what makes these take effect.
+ *
+ * Both the sidebar and the no-sidebar cases are covered: the home page has no
+ * sidebar and is laid out by a different set of rules.
+ *
+ * Search is the other change. `.VPNavBarSearch` ships with `flex-grow: 1` and
+ * a left pad, which parks it beside the logo and lets it fill the space the
+ * nav links used to occupy. With the links gone that left it stranded alone
+ * on the left, so the grow is dropped and `.content-body`'s own
+ * `justify-content: flex-end` carries it over beside the toggle.
+ */
+
+/* Without this the whole bar is confined to the centred column and no amount
+   of padding reaches the edges. */
+.VPNavBar .container,
+.VPNavBar.has-sidebar .container {
+  max-width: 100%;
+}
+
+/* Logo hard left.
+   The child combinator matters: `.title` is on both the wrapper div and the
+   anchor inside it, so a descendant selector sets the padding twice and
+   indents the logo by double what it says. */
+.VPNavBar .container > .title,
+.VPNavBar.has-sidebar .container > .title {
+  padding-left: 16px;
+}
+
+/* Controls hard right. Only the right pad changes; the left pad is what
+   clears the sidebar column. */
+.VPNavBar .container > .content,
+.VPNavBar.has-sidebar .container > .content {
+  padding-right: 16px;
+}
+
+/* Search joins the right-hand group. */
+.VPNavBarSearch {
+  flex-grow: 0;
+  padding-left: 0;
+}
+
+/* The button used to size itself from the flex row it filled, so it needs a
+   width of its own now that it no longer stretches. */
+.VPNavBarSearch .DocSearch-Button,
+.VPNavBarSearch #local-search button {
+  width: 100%;
+  min-width: 180px;
+}
+
+@media (max-width: 768px) {
+  .VPNavBar .container > .title,
+  .VPNavBar.has-sidebar .container > .title {
+    padding-left: 12px;
+  }
+  .VPNavBar .container > .content,
+  .VPNavBar.has-sidebar .container > .content {
+    padding-right: 12px;
+  }
+  /* The search button collapses to its icon at this width, so the minimum
+     above would hold it open at a size the bar cannot spare. */
+  .VPNavBarSearch .DocSearch-Button,
+  .VPNavBarSearch #local-search button {
+    min-width: 0;
+  }
+}

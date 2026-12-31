@@ -6,7 +6,8 @@ import { useSoulsStore } from '@/stores/souls-store';
 import { useAuthStore } from '@/lib/auth-store';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useApi } from '@/hooks/useApi';
-import { Button, Input, Card, CardContent, CardHeader, CardTitle, CustomSelect } from '@kairos/ui';
+import { Button, Input, Card, CardContent, CardHeader, CardTitle, CustomSelect, Pagination } from '@kairos/ui';
+import { isAwaitingAction } from '@kairos/types';
 import { useToast } from '@/hooks/use-toast';
 import { Plus, Search, Users, Check, ChevronDown } from 'lucide-react';
 import { useBranches } from '@/hooks/use-branches';
@@ -259,7 +260,18 @@ function KanbanColumn({
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <CardTitle className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">{status}</CardTitle>
-            <span className="inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded text-xs font-semibold bg-foreground/10 text-foreground/60">{count}</span>
+            {/* A dot on every card would only repeat the column heading it sits
+                under, so the count carries it: souls nobody has contacted yet. */}
+            <span
+              className={
+                'inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded text-xs font-semibold ' +
+                (isAwaitingAction('soul', status) && count > 0
+                  ? 'bg-[#f8b537]/20 text-[#8a6100] dark:text-[#f8b537]'
+                  : 'bg-foreground/10 text-foreground/60')
+              }
+            >
+              {count}
+            </span>
           </div>
         </CardHeader>
         <CardContent
@@ -299,7 +311,7 @@ export default function SoulsKanbanPage() {
   const router = useRouter();
   const api = useApi();
   const { toast } = useToast();
-  const { souls, filters, loading, fetchSouls, updateSoulStatus, setFilters, updateSoulOptimistic } = useSoulsStore();
+  const { souls, filters, pagination, loading, fetchSouls, updateSoulStatus, setFilters, setPage, updateSoulOptimistic } = useSoulsStore();
   const { activeRole } = useAuthStore();
 
   type SortOption = 'date-added' | 'name' | 'last-contact';
@@ -338,11 +350,19 @@ export default function SoulsKanbanPage() {
     })
   );
 
+  /**
+   * `pagination.page` belongs in here. Without it the store's page moved and
+   * the board kept showing the page it already had, which is how the controls
+   * below could have been added and still left soul 101 unreachable.
+   *
+   * `setFilters` resets the page to 1 in the store, so a filter change fires
+   * this once, not twice.
+   */
   useEffect(() => {
     if (api) {
       fetchSouls(api);
     }
-  }, [api, filters]);
+  }, [api, filters, pagination.page]);
 
   useEffect(() => {
     // Fetch the member list when needed:
@@ -404,6 +424,13 @@ export default function SoulsKanbanPage() {
     setSelectedSouls(newSelection);
   };
 
+  /**
+   * Selects what is loaded, which is one page. It used to be labelled
+   * "Select All" next to a bulk assign, on a board that loads 100 of however
+   * many souls the church is following up. Someone with 400 souls who pressed
+   * it and then assigned read that as having assigned all 400, and nothing on
+   * the screen contradicted them. The label now says the number.
+   */
   const selectAll = () => {
     setSelectedSouls(new Set(souls.map(s => s.id)));
   };
@@ -580,7 +607,7 @@ export default function SoulsKanbanPage() {
           {canBulkAssign && souls.length > 0 && (
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={selectAll}>
-                Select All
+                Select these {souls.length}
               </Button>
               {selectedSouls.size > 0 && (
                 <Button variant="outline" size="sm" onClick={deselectAll}>
@@ -600,7 +627,10 @@ export default function SoulsKanbanPage() {
                 value={filters.branchId ?? ''}
                 onValueChange={(v) => setFilters({ branchId: v || undefined })}
                 placeholder="All Branches"
-                options={(branches ?? []).map((b) => ({ value: b.id, label: b.branchName }))}
+                options={[
+                  { value: '', label: 'All Branches' },
+                  ...(branches ?? []).map((b) => ({ value: b.id, label: b.branchName })),
+                ]}
               />
             )}
             <CustomSelect
@@ -608,17 +638,23 @@ export default function SoulsKanbanPage() {
               value={filters.fellowshipId ?? ''}
               onValueChange={(v) => setFilters({ fellowshipId: v || undefined })}
               placeholder={isLeader ? 'My Fellowships' : 'All Fellowships'}
-              options={allFellowships.map((f) => ({ value: f.id, label: f.fellowshipName }))}
+              options={[
+                { value: '', label: isLeader ? 'My Fellowships' : 'All Fellowships' },
+                ...allFellowships.map((f) => ({ value: f.id, label: f.fellowshipName })),
+              ]}
             />
             <CustomSelect
               size="sm"
               value={filters.branchDepartmentId ?? ''}
               onValueChange={(v) => setFilters({ branchDepartmentId: v || undefined })}
               placeholder={isLeader ? 'My Departments' : 'All Departments'}
-              options={allDepartments.map((d) => ({
-                value: d.id,
-                label: `${d.departmentName}${isAdmin && d.branchName ? ` · ${d.branchName}` : ''}`,
-              }))}
+              options={[
+                { value: '', label: isLeader ? 'My Departments' : 'All Departments' },
+                ...allDepartments.map((d) => ({
+                  value: d.id,
+                  label: `${d.departmentName}${isAdmin && d.branchName ? ` · ${d.branchName}` : ''}`,
+                })),
+              ]}
             />
             {(isAdmin || isPastor) && (
               <CustomSelect
@@ -626,7 +662,10 @@ export default function SoulsKanbanPage() {
                 value={filters.assignedMemberId ?? ''}
                 onValueChange={(v) => setFilters({ assignedMemberId: v || undefined })}
                 placeholder="Any worker"
-                options={members.map((m) => ({ value: m.id, label: `${m.firstName} ${m.lastName}` }))}
+                options={[
+                  { value: '', label: 'Any worker' },
+                  ...members.map((m) => ({ value: m.id, label: `${m.firstName} ${m.lastName}` })),
+                ]}
               />
             )}
             {(filters.branchId ?? filters.fellowshipId ?? filters.branchDepartmentId ?? filters.assignedMemberId) && (
@@ -644,6 +683,22 @@ export default function SoulsKanbanPage() {
               </Button>
             )}
           </div>
+        )}
+
+        {/*
+          * The chips, the source dropdown and the sort all work on the souls
+          * this page has loaded, not on the whole pipeline. That is fine as
+          * long as the screen says so: the counts in the chips and the total
+          * on the paging line below are different numbers, and a reader who
+          * takes the chip count for a pipeline figure is reading an
+          * undercount. The note is the cheap half of the fix; moving the RAG
+          * derivation into SQL is the other half and is not this change.
+          */}
+        {pagination.totalPages > 1 && (
+          <p className="text-xs text-muted-foreground">
+            These filters narrow the {souls.length} souls on this page, not all{' '}
+            {pagination.total}.
+          </p>
         )}
 
         {/* RAG Status Filter + Sort */}
@@ -822,6 +877,17 @@ export default function SoulsKanbanPage() {
           </DragOverlay>
         </DndContext>
       )}
+
+      <Pagination
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        total={pagination.total}
+        limit={pagination.limit}
+        shown={souls.length}
+        onPageChange={setPage}
+        noun="souls"
+        disabled={loading}
+      />
 
       {!loading && souls.length === 0 && (
         <div className="text-center py-12">

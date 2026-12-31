@@ -1,4 +1,4 @@
-import { eq, and, count, sql } from 'drizzle-orm';
+import { eq, and, count, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '@kairos/database';
 import {
   branches,
@@ -11,64 +11,248 @@ import {
 import type { AuthContext, BranchRoleAssignment } from '@kairos/types';
 import { NotFoundError, ConflictError, ValidationError, ForbiddenError } from '@kairos/utils';
 import { enforceScopeAllows } from '../lib/scope';
-import { authHasCapability } from '../lib/grants';
+import {
+  authHasCapability,
+  branchIdsVisibleFor,
+  branchIdsWithCapability,
+} from '../lib/grants';
 
 const BRANCH_SYSTEM_ADMIN_ROLE = 'Branch System Admin';
 
 // ── Region CRUD ────────────────────────────────────────────
 
 export async function listRegions(db: Database) {
-  return db.select().from(regions).orderBy(regions.regionName);
+  // LEFT JOIN + COUNT so each region carries its branchCount for the admin
+  // page — used to disable Edit/Delete when a region has dependents (both
+  // operations are only allowed on empty regions; see [[assertRegionEmpty]]).
+  const rows = await db
+    .select({
+      id: regions.id,
+      regionName: regions.regionName,
+      country: regions.country,
+      createdAt: regions.createdAt,
+      updatedAt: regions.updatedAt,
+      branchCount: count(branches.id),
+    })
+    .from(regions)
+    .leftJoin(branches, eq(branches.regionId, regions.id))
+    .groupBy(regions.id)
+    .orderBy(regions.regionName);
+  return rows.map((r) => ({ ...r, branchCount: Number(r.branchCount) }));
 }
 
 export async function createRegion(db: Database, input: { regionName: string; country: string }) {
-  const [existing] = await db.select().from(regions).where(eq(regions.regionName, input.regionName));
-  if (existing) throw new ConflictError('Region name already exists');
+  const [existing] = await db
+    .select()
+    .from(regions)
+    .where(and(eq(regions.regionName, input.regionName), eq(regions.country, input.country)));
+  if (existing) throw new ConflictError('A region already exists for that continent and country');
 
   const [region] = await db.insert(regions).values(input).returning();
   return region;
 }
 
+/**
+ * Both edit and delete require the region to be empty (no branches attached).
+ * Editing a region with branches would silently relabel every branch under
+ * it; deleting one is blocked at the DB level by ON DELETE RESTRICT. Same
+ * rule keeps the two operations consistent.
+ */
+async function assertRegionEmpty(db: Database, regionId: string): Promise<void> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(branches)
+    .where(eq(branches.regionId, regionId));
+  const attached = row ? Number(row.value) : 0;
+  if (attached > 0) {
+    throw new ConflictError(
+      `${attached} branch${attached === 1 ? ' is' : 'es are'} still assigned to this region. Move them first.`,
+    );
+  }
+}
+
+export async function updateRegion(
+  db: Database,
+  regionId: string,
+  input: { regionName?: string; country?: string },
+) {
+  const [existing] = await db.select().from(regions).where(eq(regions.id, regionId));
+  if (!existing) throw new NotFoundError('Region not found');
+
+  await assertRegionEmpty(db, regionId);
+
+  // Nothing to change — return the row unchanged rather than issue a no-op update.
+  const hasChanges = input.regionName !== undefined || input.country !== undefined;
+  if (!hasChanges) return existing;
+
+  try {
+    const [updated] = await db
+      .update(regions)
+      .set({
+        ...(input.regionName !== undefined ? { regionName: input.regionName } : {}),
+        ...(input.country !== undefined ? { country: input.country } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(regions.id, regionId))
+      .returning();
+    return updated;
+  } catch (err) {
+    // 23505 = composite unique violation on (region_name, country).
+    if (err && typeof err === 'object' && 'code' in err && err.code === '23505') {
+      throw new ConflictError('A region already exists for that continent and country');
+    }
+    throw err;
+  }
+}
+
+export async function deleteRegion(db: Database, regionId: string): Promise<void> {
+  const [existing] = await db.select({ id: regions.id }).from(regions).where(eq(regions.id, regionId));
+  if (!existing) throw new NotFoundError('Region not found');
+
+  await assertRegionEmpty(db, regionId);
+
+  await db.delete(regions).where(eq(regions.id, regionId));
+}
+
 // ── Branch CRUD ────────────────────────────────────────────
 
+/** The columns every branch list and the branch detail return. */
+const BRANCH_COLUMNS = {
+  id: branches.id,
+  branchName: branches.branchName,
+  regionId: branches.regionId,
+  regionName: regions.regionName,
+  branchType: branches.branchType,
+  address: branches.address,
+  city: branches.city,
+  postalCode: branches.postalCode,
+  latitude: branches.latitude,
+  longitude: branches.longitude,
+  phone: branches.phone,
+  email: branches.email,
+  establishedDate: branches.establishedDate,
+  serviceSchedule: branches.serviceSchedule,
+  selfCheckInEnabled: branches.selfCheckInEnabled,
+  selfCheckInOpenMinutesBefore: branches.selfCheckInOpenMinutesBefore,
+  selfCheckInCloseMinutesAfter: branches.selfCheckInCloseMinutesAfter,
+  selfCheckInLateAfterMinutes: branches.selfCheckInLateAfterMinutes,
+  isActive: branches.isActive,
+  createdAt: branches.createdAt,
+  updatedAt: branches.updatedAt,
+} as const;
+
+function selectBranches(db: Database, extra: SQL[]) {
+  return db
+    .select(BRANCH_COLUMNS)
+    .from(branches)
+    .innerJoin(regions, eq(branches.regionId, regions.id))
+    .where(and(eq(branches.isActive, true), ...extra))
+    .orderBy(branches.branchName);
+}
+
+/**
+ * A branch-scoped session narrows even a platform admin to one branch.
+ *
+ * Nothing mints `auth.scope` today — the role switcher and `finalize-role`
+ * are gone — so this is dormant. It is applied as an extra condition rather
+ * than as an override so that if scope ever returns it can only narrow the
+ * set, never widen it. See PR 6.
+ */
+function scopeNarrowing(auth: AuthContext): SQL[] {
+  const scopedBranchId = auth.scope?.kind === 'branch' ? auth.scope.id : null;
+  return scopedBranchId ? [eq(branches.id, scopedBranchId)] : [];
+}
+
+/**
+ * The branches this caller can see.
+ *
+ * Every branch picker on the web app reads this one endpoint, and until now a
+ * non-admin got exactly ONE branch out of it: `auth.branchId`, with their
+ * grants ignored. A Branch Data Admin granted over Chatham, home branch
+ * Bristol, was offered Bristol in every picker and never Chatham — the one
+ * branch they actually held authority over.
+ *
+ * `branchIdsVisibleFor` and not `branchIdsWithCapability`, because a member
+ * with no grants at all still browses their own branch: a grant widens what
+ * you can reach, it never relocates you.
+ */
 export async function listBranches(db: Database, auth: AuthContext) {
-  // When auth.scope narrows to a single branch (e.g. a BSA-of-Accra logged
-  // in scoped to Accra), the list must restrict to that branch even for
-  // systemRole='admin' — the scope is the authoritative narrowing.
-  const scopedBranchId =
-    auth.scope?.kind === 'branch' ? auth.scope.id : null;
+  const visible = branchIdsVisibleFor(auth, 'branch:read');
+  const conditions = scopeNarrowing(auth);
+  if (visible !== 'all') {
+    conditions.push(inArray(branches.id, visible));
+  }
+  return selectBranches(db, conditions);
+}
 
-  const targetBranchId =
-    scopedBranchId ?? (auth.systemRole === 'admin' ? null : auth.branchId);
-
-  const rows = await db
+/**
+ * Every active branch that has coordinates, carrying nothing but its name and
+ * where it is.
+ *
+ * Deliberately NOT grant-filtered, unlike [[listBranches]]. This feeds the
+ * fellowship map, which is a "find a fellowship near you" surface: a member
+ * with no grant gets exactly one branch out of `listBranches`, so a map
+ * driven from it would plot a single pin and tell everybody their nearest
+ * branch is the one they already attend. `listFellowshipsForMap` is
+ * church-wide for the same reason, and the mobile map already reads it.
+ *
+ * The widening is safe because the row carries no member data and nothing
+ * about a branch a church does not publish about itself: name, type, city,
+ * country and coordinates. Authentication is still required — this is not
+ * `/api/public/branches`, which stays name-only.
+ *
+ * Rows without coordinates are filtered out here rather than at the caller,
+ * because a pin is the only thing this endpoint exists to place.
+ */
+export async function listBranchLocations(db: Database) {
+  return db
     .select({
       id: branches.id,
       branchName: branches.branchName,
-      regionId: branches.regionId,
-      regionName: regions.regionName,
       branchType: branches.branchType,
-      address: branches.address,
       city: branches.city,
-      postalCode: branches.postalCode,
-      phone: branches.phone,
-      email: branches.email,
-      establishedDate: branches.establishedDate,
-      serviceSchedule: branches.serviceSchedule,
-      isActive: branches.isActive,
-      createdAt: branches.createdAt,
-      updatedAt: branches.updatedAt,
+      regionName: regions.regionName,
+      country: regions.country,
+      latitude: branches.latitude,
+      longitude: branches.longitude,
     })
     .from(branches)
     .innerJoin(regions, eq(branches.regionId, regions.id))
     .where(
-      targetBranchId === null
-        ? eq(branches.isActive, true)
-        : and(eq(branches.isActive, true), eq(branches.id, targetBranchId)),
+      and(
+        eq(branches.isActive, true),
+        isNotNull(branches.latitude),
+        isNotNull(branches.longitude),
+      ),
     )
     .orderBy(branches.branchName);
+}
 
-  return rows;
+/**
+ * The branches this caller may create or change things in.
+ *
+ * Separate from `listBranches` because the two sets differ by exactly one
+ * branch, and it is the one that matters. `branchIdsVisibleFor` adds the
+ * caller's own branch for free, which is right for browsing and wrong for a
+ * write: offer a member with no grants their home branch in a "create a
+ * fellowship" picker and they will pick it and get a 403 from a server that
+ * was never going to accept it. Being offered a branch the server refuses is
+ * the thing this endpoint exists to stop.
+ *
+ * For a grant-holder the two lists are identical today, since no role carries
+ * `branch:read` without `branch:write` (there is an invariant test for that
+ * in packages/types/src/rbac.test.ts). The ungranted caller is the
+ * difference, and will stay the difference.
+ */
+export async function listWritableBranches(db: Database, auth: AuthContext) {
+  const writable = branchIdsWithCapability(auth, 'branch:write');
+  if (writable !== 'all' && writable.length === 0) return [];
+
+  const conditions = scopeNarrowing(auth);
+  if (writable !== 'all') {
+    conditions.push(inArray(branches.id, writable));
+  }
+  return selectBranches(db, conditions);
 }
 
 export async function getBranch(db: Database, branchId: string, auth: AuthContext) {
@@ -84,10 +268,16 @@ export async function getBranch(db: Database, branchId: string, auth: AuthContex
       address: branches.address,
       city: branches.city,
       postalCode: branches.postalCode,
+      latitude: branches.latitude,
+      longitude: branches.longitude,
       phone: branches.phone,
       email: branches.email,
       establishedDate: branches.establishedDate,
       serviceSchedule: branches.serviceSchedule,
+      selfCheckInEnabled: branches.selfCheckInEnabled,
+      selfCheckInOpenMinutesBefore: branches.selfCheckInOpenMinutesBefore,
+      selfCheckInCloseMinutesAfter: branches.selfCheckInCloseMinutesAfter,
+      selfCheckInLateAfterMinutes: branches.selfCheckInLateAfterMinutes,
       isActive: branches.isActive,
       createdAt: branches.createdAt,
       updatedAt: branches.updatedAt,
@@ -109,6 +299,8 @@ export async function createBranch(
     address?: string;
     city?: string;
     postalCode?: string;
+    latitude?: number | null;
+    longitude?: number | null;
     phone?: string;
     email?: string;
     establishedDate?: string;
@@ -126,6 +318,8 @@ export async function createBranch(
     address: input.address ?? null,
     city: input.city ?? null,
     postalCode: input.postalCode ?? null,
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
     phone: input.phone ?? null,
     email: input.email ?? null,
     establishedDate: input.establishedDate ?? null,

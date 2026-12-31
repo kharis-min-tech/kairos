@@ -36,6 +36,8 @@ import { MyRotaTab } from './_components/my-rota-tab';
 import { DepartmentAttendanceTab } from './_components/attendance-tab';
 import { useConfirm } from '@/components/confirm-dialog';
 import { NbStageChip } from '@/components/nb-stage-chip';
+import { ApplyDialog } from './_components/apply-dialog';
+import { formatShortDate } from '@kairos/core';
 
 type Tab = 'overview' | 'my-rota' | 'members' | 'attendance' | 'followups' | 'uniform' | 'rota' | 'recruitment';
 
@@ -122,6 +124,7 @@ export default function DepartmentDetailPage() {
   const removeMember = useRemoveDepartmentMember();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const createJoinRequest = useCreateDepartmentJoinRequest();
+  const [applyOpen, setApplyOpen] = useState(false);
   const respondOffer = useRespondToDepartmentOffer();
   const withdrawRequest = useWithdrawDepartmentJoinRequest();
 
@@ -209,6 +212,25 @@ export default function DepartmentDetailPage() {
   return (
     <div className="space-y-6">
       {confirmDialog}
+      {applyOpen && (
+        <ApplyDialog
+          departmentName={dept.departmentName}
+          isSubmitting={createJoinRequest.isPending}
+          onCancel={() => setApplyOpen(false)}
+          onSubmit={(data) =>
+            createJoinRequest.mutate(
+              { branchDeptId: id, data },
+              {
+                onSuccess: () => {
+                  setApplyOpen(false);
+                  toast.success('Application submitted.');
+                },
+                onError: () => toast.error('Failed to submit application.'),
+              },
+            )
+          }
+        />
+      )}
       {/* Page header */}
       <div className="flex items-start justify-between pb-6">
         <div className="min-w-0 flex-1">
@@ -238,20 +260,8 @@ export default function DepartmentDetailPage() {
         </div>
         <div className="flex shrink-0 gap-2">
           {showRequestToJoin && (
-            <Button
-              size="sm"
-              onClick={() =>
-                createJoinRequest.mutate(
-                  { branchDeptId: id, data: {} },
-                  {
-                    onSuccess: () => toast.success('Join request submitted.'),
-                    onError: () => toast.error('Failed to submit request.'),
-                  },
-                )
-              }
-              disabled={createJoinRequest.isPending}
-            >
-              {createJoinRequest.isPending ? 'Requesting...' : 'Request to Join'}
+            <Button size="sm" onClick={() => setApplyOpen(true)}>
+              Apply to Join
             </Button>
           )}
           {hasMyOpenRequestPill(myOpenRequest) && (
@@ -271,7 +281,7 @@ export default function DepartmentDetailPage() {
                       data: { offerResponse: 'accepted' },
                     },
                     {
-                      onSuccess: () => toast.success('Offer accepted — probation started.'),
+                      onSuccess: () => toast.success('Offer accepted. Probation started.'),
                       onError: (e: unknown) =>
                         toast.error(
                           e instanceof Error ? e.message : 'Failed to accept offer.',
@@ -398,14 +408,13 @@ export default function DepartmentDetailPage() {
               <p className="text-muted-foreground">
                 {dept.description ?? 'No description provided.'}
               </p>
+              {/* The member count lived here too, and showed a bare "_" when
+                  it was absent. The Members tab already carries the roster and
+                  its count, so this was a second, worse copy of the same fact. */}
               <div className="grid grid-cols-2 gap-2 pt-2 text-xs text-muted-foreground">
                 <div>
-                  <p className="font-medium text-foreground">Members</p>
-                  <p>{dept.memberCount ?? 0}</p>
-                </div>
-                <div>
                   <p className="font-medium text-foreground">Started</p>
-                  <p>{dept.startDate}</p>
+                  <p>{formatShortDate(dept.startDate)}</p>
                 </div>
               </div>
             </CardContent>
@@ -488,7 +497,7 @@ export default function DepartmentDetailPage() {
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-2">
                             <p className="text-xs text-muted-foreground">
-                              Joined {m.joinDate}
+                              Joined {formatShortDate(m.joinDate)}
                             </p>
                             {m.nbStage && <NbStageChip stage={m.nbStage} />}
                           </div>

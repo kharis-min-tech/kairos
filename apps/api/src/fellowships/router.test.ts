@@ -1,9 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { signTestToken, TEST_IDS } from '../test-helpers';
 
-// RBAC Phase 1: authMiddleware now calls resolveGrants on every request.
-// Router tests use partial-mock DBs, so we stub the resolver to return [].
-// Service-level capability behavior is covered by grants.test.ts.
+// `authMiddleware` calls `resolveGrants` on every request, and these suites
+// run on partial-mock DBs, so the resolver is stubbed to return no grants.
+//
+// That is a default, NOT a limitation: a test that needs a grant overrides it
+// with `vi.mocked(resolveGrants).mockResolvedValue([branchGrant(someBranch)])`
+// (the builders live in ../test-helpers). The comment this replaces read as
+// "routers can't exercise capabilities here", which is why none of them did.
+//
+// TODO: one router-level cross-branch case per module — an explicit
+// `?branchId=<a branch the caller holds no grant over>` must come back 403,
+// not 401, so the api-client does not mistake it for an expired token and
+// bounce the user to /login. The service-level cases are in service.test.ts.
 vi.mock('../lib/grants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/grants')>();
   return {
@@ -103,8 +112,13 @@ describe('GET /api/fellowships', () => {
 // ── GET /api/fellowships/:id ───────────────────────────────
 
 describe('GET /api/fellowships/:id', () => {
-  it('should return fellowship details', async () => {
-    mockDb.select.mockReturnValueOnce(chainTo([sampleFellowship]));
+  it('should return fellowship details, with member count and roster access', async () => {
+    // 1) the fellowship row, 2) the member tally, 3) roster access. The last
+    // two let the client distinguish an empty fellowship from one whose roster
+    // it may not read — the roster endpoint answers `[]` to both.
+    mockDb.select
+      .mockReturnValueOnce(chainTo([sampleFellowship]))
+      .mockReturnValueOnce(chainTo([{ value: 7 }]));
 
     const res = await app.request(`/api/fellowships/${TEST_IDS.fellowshipId}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -113,6 +127,8 @@ describe('GET /api/fellowships/:id', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as any;
     expect(body.data.fellowshipName).toBe('K-Group Alpha');
+    expect(body.data.memberCount).toBe(7);
+    expect(body.data.rosterAccess).toBe('full');
   });
 
   it('should return 404 for non-existent fellowship', async () => {
@@ -129,7 +145,7 @@ describe('GET /api/fellowships/:id', () => {
 // ── POST /api/fellowships ──────────────────────────────────
 
 describe('POST /api/fellowships', () => {
-  it('should return 401 for regular member', async () => {
+  it('should return 403 for regular member', async () => {
     const res = await app.request('/api/fellowships', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${memberToken}` },
@@ -141,20 +157,20 @@ describe('POST /api/fellowships', () => {
       }),
     });
 
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 });
 
 // ── DELETE /api/fellowships/:id ────────────────────────────
 
 describe('DELETE /api/fellowships/:id', () => {
-  it('should return 401 for regular member', async () => {
+  it('should return 403 for regular member', async () => {
     const res = await app.request(`/api/fellowships/${TEST_IDS.fellowshipId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${memberToken}` },
     });
 
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 });
 
@@ -184,11 +200,12 @@ describe('GET /api/fellowships/:id/members', () => {
 // ── GET /api/fellowships/:id/meetings ──────────────────────
 
 describe('GET /api/fellowships/:id/meetings', () => {
-  it('should return meetings list', async () => {
-    // listMeetings: first calls getFellowship (select), then its own select
+  it('should return a page of meetings', async () => {
+    // listMeetings: getFellowship, then the page, then the count beside it.
     mockDb.select
       .mockReturnValueOnce(chainTo([sampleFellowship]))  // getFellowship lookup
-      .mockReturnValueOnce(chainTo([sampleMeeting]));      // actual meetings query
+      .mockReturnValueOnce(chainTo([sampleMeeting]))     // the page
+      .mockReturnValueOnce(chainTo([{ value: 1 }]));     // the total
 
     const res = await app.request(`/api/fellowships/${TEST_IDS.fellowshipId}/meetings`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -197,20 +214,62 @@ describe('GET /api/fellowships/:id/meetings', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as any;
     expect(body.success).toBe(true);
+    expect(body.data.meta).toEqual({ page: 1, limit: 50, total: 1, totalPages: 1 });
+  });
+
+  /** The ceiling is the schema's job, so a caller cannot ask for the lot. */
+  it('rejects a limit above the house cap', async () => {
+    const res = await app.request(
+      `/api/fellowships/${TEST_IDS.fellowshipId}/meetings?limit=5000`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    expect(res.status).toBe(400);
+  });
+});
+
+// ── GET /api/fellowships/:id/meetings/:meetingId ───────────
+
+describe('GET /api/fellowships/:id/meetings/:meetingId', () => {
+  it('returns one meeting', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chainTo([sampleFellowship]))
+      .mockReturnValueOnce(chainTo([sampleMeeting]));
+
+    const res = await app.request(
+      `/api/fellowships/${TEST_IDS.fellowshipId}/meetings/${sampleMeeting.id}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.data.id).toBe(sampleMeeting.id);
+  });
+
+  it('404s for a meeting the fellowship does not have', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chainTo([sampleFellowship]))
+      .mockReturnValueOnce(chainTo([]));
+
+    const res = await app.request(
+      `/api/fellowships/${TEST_IDS.fellowshipId}/meetings/${sampleMeeting.id}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+
+    expect(res.status).toBe(404);
   });
 });
 
 // ── POST /api/fellowships/:id/meetings ─────────────────────
 
 describe('POST /api/fellowships/:id/meetings', () => {
-  it('should return 401 for regular member', async () => {
+  it('should return 403 for regular member', async () => {
     const res = await app.request(`/api/fellowships/${TEST_IDS.fellowshipId}/meetings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${memberToken}` },
       body: JSON.stringify({ meetingDate: '2024-06-20', topic: 'Worship' }),
     });
 
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 });
 

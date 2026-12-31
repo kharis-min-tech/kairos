@@ -39,7 +39,13 @@ vi.mock('@/hooks/use-fellowships', () => ({
 }));
 
 vi.mock('@/hooks/use-branches', () => ({
-  useBranches: () => ({ data: [], isLoading: false }),
+  useBranches: () => ({
+    data: [
+      { id: 'b-1', branchName: 'Brixton' },
+      { id: 'b-2', branchName: 'Chatham' },
+    ],
+    isLoading: false,
+  }),
 }));
 
 vi.mock('@/hooks/use-members', () => ({
@@ -69,5 +75,26 @@ describe('EditFellowshipPage — route guard', () => {
     authState = { user: { id: 'm-1', systemRole: 'member' }, activeRole: 'member' };
     render(<EditFellowshipPage />, { wrapper });
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/fellowships/fellowship-1'));
+  });
+});
+
+describe('EditFellowshipPage — branch is not editable', () => {
+  // A fellowship cannot change branch, so the edit form must not offer the
+  // choice. The API refuses a differing branchId outright; a picker here would
+  // offer something nobody, admin included, can do.
+  it('shows the branch as read-only text with no picker', async () => {
+    authState = { user: { id: 'admin-1', systemRole: 'admin' }, activeRole: 'admin' };
+    render(<EditFellowshipPage />, { wrapper });
+
+    // Non-vacuity: the field is present and names the fellowship's own branch,
+    // so the assertion below is about the absence of a CONTROL, not of the row.
+    await waitFor(() => expect(screen.getByText('Brixton')).toBeDefined());
+    expect(
+      screen.getByText(/A fellowship cannot be moved to another branch/i),
+    ).toBeDefined();
+
+    // The other branch exists in the mock and must not be offered anywhere.
+    expect(screen.queryByText('Chatham')).toBeNull();
+    expect(screen.queryByText('Select a branch...')).toBeNull();
   });
 });

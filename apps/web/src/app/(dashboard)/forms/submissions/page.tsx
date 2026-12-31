@@ -1,35 +1,37 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  Button,
-  CustomSelect,
   Card,
   CardContent,
-  Badge,
+  CustomSelect,
+  Pagination,
+  StatusText,
   Table,
-  TableHeader,
   TableBody,
-  TableHead,
-  TableRow,
   TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+Button,
 } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
+import { usePagination } from '@/hooks/use-pagination';
 import { Download } from 'lucide-react';
-import { formatShortDate } from '@/lib/date-format';
+import { formatShortDate } from '@kairos/core';
 import {
   useFormSubmissions,
   useExportFormSubmissions,
   useMyFormCapabilities,
 } from '@/hooks/use-forms';
-import {
-  FORM_META,
-  FORM_TYPES,
-  STATUS_META,
-  STATUS_OPTIONS,
-  subjectName,
-} from '../_lib/form-meta';
+import { STATUS_OPTIONS, subjectName } from '../_lib/form-meta';
 import { ReviewDrawer } from './_components/review-drawer';
+import {
+  FORM_DEFINITIONS,
+  FORM_SUBMISSION_STATUS_LABEL,
+  FORM_TYPES,
+  isAwaitingAction,
+} from '@kairos/types';
 import type { FormSubmission, FormType, FormSubmissionStatus } from '@kairos/types';
 
 export default function SubmissionsPage() {
@@ -44,15 +46,27 @@ export default function SubmissionsPage() {
   const [selected, setSelected] = useState<FormSubmission | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  const { page, limit, setPage, reset } = usePagination();
   const { data, isLoading, isError, error } = useFormSubmissions(
     {
       formType: formType || undefined,
       status: status || undefined,
       from: from || undefined,
       to: to || undefined,
+      page,
+      limit,
     },
     { enabled: canSeeAny },
   );
+  const rows: FormSubmission[] = data?.data ?? [];
+  const meta = data?.meta;
+
+  // Back to page 1 whenever a filter moves. Narrowing a filter while on page
+  // 6 otherwise asks for page 6 of a shorter result and renders empty, which
+  // reads as "no matches" rather than "wrong page".
+  useEffect(() => {
+    reset();
+  }, [formType, status, from, to, reset]);
   const exportCsv = useExportFormSubmissions();
 
   if (capLoading) {
@@ -127,7 +141,7 @@ export default function SubmissionsPage() {
                 { value: '', label: 'All forms' },
                 ...FORM_TYPES
                   .filter((t) => visibleSet.includes(t))
-                  .map((t) => ({ value: t, label: FORM_META[t].title })),
+                  .map((t) => ({ value: t, label: FORM_DEFINITIONS[t].title })),
               ]}
             />
           </div>
@@ -164,7 +178,7 @@ export default function SubmissionsPage() {
             {error instanceof Error ? error.message : 'Failed to load submissions.'}
           </CardContent>
         </Card>
-      ) : !data || data.length === 0 ? (
+      ) : rows.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
             No submissions match these filters.
@@ -183,11 +197,10 @@ export default function SubmissionsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.map((s) => {
+              {rows.map((s) => {
                 const payload = s.payload as unknown as Record<string, unknown>;
                 const anonymous =
                   s.formType === 'testimony' && payload.shareAnonymously === true;
-                const statusMeta = STATUS_META[s.status];
                 return (
                   <TableRow
                     key={s.id}
@@ -201,10 +214,10 @@ export default function SubmissionsPage() {
                         subjectName(payload)
                       )}
                     </TableCell>
-                    <TableCell>{FORM_META[s.formType].title}</TableCell>
+                    <TableCell>{FORM_DEFINITIONS[s.formType].title}</TableCell>
                     <TableCell>
                       {s.branchName ? (
-                        <span className="inline-flex items-center rounded-full bg-[#5D3FD3]/10 px-2 py-0.5 text-xs font-medium text-[#5D3FD3]">
+                        <span className="text-xs text-muted-foreground">
                           {s.branchName}
                         </span>
                       ) : (
@@ -212,7 +225,10 @@ export default function SubmissionsPage() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Badge className={statusMeta.className}>{statusMeta.label}</Badge>
+                      <StatusText
+                        label={FORM_SUBMISSION_STATUS_LABEL[s.status]}
+                        awaiting={isAwaitingAction('formSubmission', s.status)}
+                      />
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {formatShortDate(s.createdAt)}
@@ -224,6 +240,18 @@ export default function SubmissionsPage() {
           </Table>
         </Card>
       )}
+
+      {meta ? (
+        <Pagination
+          page={meta.page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          limit={meta.limit}
+          shown={rows.length}
+          onPageChange={setPage}
+          noun="submissions"
+        />
+      ) : null}
 
       <ReviewDrawer submission={selected} open={drawerOpen} onOpenChange={setDrawerOpen} />
     </div>

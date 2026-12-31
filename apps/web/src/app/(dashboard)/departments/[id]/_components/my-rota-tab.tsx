@@ -1,11 +1,11 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { CalendarClock, CalendarRange } from 'lucide-react';
+import { CalendarRange } from 'lucide-react';
 import { Badge, Card, CardContent, Label } from '@kairos/ui';
 import { DateSelect } from '@/components/date-select';
 import { useMyRota } from '@/hooks/use-me';
-import { formatDate } from '@/lib/date-format';
+import { formatDate, formatShortTime } from '@kairos/core';
 
 interface Props {
   branchDepartmentId: string;
@@ -40,7 +40,7 @@ function formatStartTime(startTime: string | null): string | null {
   if (Number.isNaN(h) || Number.isNaN(m)) return startTime;
   const date = new Date();
   date.setHours(h, m, 0, 0);
-  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return formatShortTime(date);
 }
 
 function statusBadgeClass(status: string): string {
@@ -143,9 +143,6 @@ export function MyRotaTab({ branchDepartmentId }: Props) {
                 className="flex items-start justify-between gap-3 rounded-lg border border-input/10 bg-card px-4 py-3"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#5D3FD3]/10 text-[#5D3FD3]">
-                    <CalendarClock className="h-4 w-4" />
-                  </span>
                   <div className="min-w-0">
                     <p className="text-sm font-medium">
                       {formatServiceDate(row.serviceDate)}

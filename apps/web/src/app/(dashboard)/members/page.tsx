@@ -8,7 +8,7 @@ import { useMembers, useDeactivateMember } from '@/hooks/use-members';
 import { useCapabilities } from '@/hooks/use-capabilities';
 import { useFellowships } from '@/hooks/use-fellowships';
 import { useBranches } from '@/hooks/use-branches';
-import { Button, CustomSelect } from '@kairos/ui';
+import { Button, CustomSelect, Pagination } from '@kairos/ui';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@kairos/ui';
 import { Input } from '@kairos/ui';
 import { useAuthStore } from '@/lib/auth-store';
@@ -115,7 +115,7 @@ export default function MembersPage() {
     setParams((prev) => ({ ...prev, search: searchInput || undefined, page: 1 }));
   }
 
-  if (user !== null && (isMemberView || (caps.has('fellowship:write') || caps.has('department:write')))) {
+  if (user !== null && !canSeeMembers) {
     return null;
   }
 
@@ -141,7 +141,7 @@ export default function MembersPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Members</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Church member directory{pagination ? ` — ${pagination.total} total` : ''}
+            Church member directory{pagination ? `, ${pagination.total} total` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -200,7 +200,10 @@ export default function MembersPage() {
           value={params.fellowshipId ?? ''}
           onValueChange={(v) => setParams((p) => ({ ...p, fellowshipId: v || undefined, page: 1 }))}
           placeholder="All Fellowships"
-          options={(fellowshipsData?.data ?? []).map((f) => ({ value: f.id, label: f.fellowshipName }))}
+          options={[
+            { value: '', label: 'All Fellowships' },
+            ...(fellowshipsData?.data ?? []).map((f) => ({ value: f.id, label: f.fellowshipName })),
+          ]}
         />
         {isAdmin && (
           <CustomSelect
@@ -208,7 +211,10 @@ export default function MembersPage() {
             value={params.branchId ?? ''}
             onValueChange={(v) => setParams((p) => ({ ...p, branchId: v || undefined, page: 1 }))}
             placeholder="All Branches"
-            options={(branches ?? []).map((b) => ({ value: b.id, label: b.branchName }))}
+            options={[
+              { value: '', label: 'All Branches' },
+              ...(branches ?? []).map((b) => ({ value: b.id, label: b.branchName })),
+            ]}
           />
         )}
         <CustomSelect
@@ -216,7 +222,23 @@ export default function MembersPage() {
           value={params.approvalStatus ?? ''}
           onValueChange={(v) => setParams((p) => ({ ...p, approvalStatus: (v || undefined) as MemberListParams['approvalStatus'], page: 1 }))}
           placeholder="All Statuses"
-          options={[{ value: 'approved', label: 'Approved' }, { value: 'pending', label: 'Pending' }, { value: 'rejected', label: 'Rejected' }]}
+          options={[
+            { value: '', label: 'All Statuses' },
+            { value: 'approved', label: 'Approved' },
+            { value: 'pending', label: 'Pending' },
+            { value: 'rejected', label: 'Rejected' },
+          ]}
+        />
+        <CustomSelect
+          size="sm"
+          value={params.memberType ?? ''}
+          onValueChange={(v) => setParams((p) => ({ ...p, memberType: (v || undefined) as MemberListParams['memberType'], page: 1 }))}
+          placeholder="Members + Attendees"
+          options={[
+            { value: '', label: 'Members + Attendees' },
+            { value: 'member', label: 'Members only' },
+            { value: 'attendee', label: 'Attendees only' },
+          ]}
         />
       </div>
 
@@ -268,7 +290,35 @@ export default function MembersPage() {
                         <div className="space-y-1 text-sm text-muted-foreground">
                           <p className="truncate">{member.email}</p>
                           {member.phone && <p>{member.phone}</p>}
-                          <p className="text-xs capitalize">{member.systemRole}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {/* Membership badge derives from the class-completion
+                                FLAG — the real signal per docs/domain-model.md
+                                §0. memberType can drift (a member_type='member' row
+                                that is not certified is not a confirmed Member) so
+                                we don't trust it for display. Nor the timestamp
+                                beside the flag, which is null for a Member the
+                                onboarding backfill recorded without a date. */}
+                            {member.membershipClassCompleted ? (
+                              <span
+                                title="Confirmed Member, has completed the 4-week membership class"
+                                className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                              >
+                                Member
+                              </span>
+                            ) : member.memberType === 'attendee' ? (
+                              <span
+                                title="Approved attendee, has not completed the 4-week membership class yet"
+                                className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400"
+                              >
+                                Attendee
+                              </span>
+                            ) : null}
+                            {member.systemRole === 'admin' && (
+                              <span className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                Admin
+                              </span>
+                            )}
+                          </div>
                         </div>
                         {(isAdmin || isPastor) && (
                           <div className="mt-4">
@@ -303,28 +353,17 @@ export default function MembersPage() {
           </div>
 
           {/* Pagination */}
-          {pagination && pagination.totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pagination.page <= 1}
-                onClick={() => setParams((p) => ({ ...p, page: (p.page ?? 1) - 1 }))}
-              >
-                Previous
-              </Button>
-              <span className="text-sm text-muted-foreground">
-                Page {pagination.page} of {pagination.totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pagination.page >= pagination.totalPages}
-                onClick={() => setParams((p) => ({ ...p, page: (p.page ?? 1) + 1 }))}
-              >
-                Next
-              </Button>
-            </div>
+          {pagination && (
+            <Pagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              total={pagination.total}
+              limit={pagination.limit}
+              shown={members?.length ?? 0}
+              onPageChange={(page) => setParams((p) => ({ ...p, page }))}
+              noun="members"
+              disabled={isLoading}
+            />
           )}
         </>
       )}

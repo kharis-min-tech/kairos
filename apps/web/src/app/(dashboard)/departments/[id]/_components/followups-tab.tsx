@@ -11,41 +11,27 @@ import {
   CardDescription,
   CustomSelect,
   Label,
-  Textarea,
   Badge,
-  NumberStepper,
+  StatusText,
 } from '@kairos/ui';
-import { DateSelect } from '@/components/date-select';
 import { MemberAvatar } from '@/components/member-avatar';
-import { formatDate, formatShortDateTime } from '@/lib/date-format';
+import { FollowupAssignmentsPanel } from '@/components/followup-assignments';
+import { formatDate, formatShortDateTime } from '@kairos/core';
 import {
   useDepartmentFollowups,
   useOverdueFollowups,
   useCreateDepartmentFollowup,
-  useDeleteDepartmentFollowup,
+  useUpdateDepartmentFollowup,
 } from '@/hooks/use-departments';
-import { ContactMethod, ContactStatus } from '@kairos/types';
-import type { DepartmentMemberWithDetails } from '@kairos/types';
+import { isAwaitingAction } from '@kairos/types';
+import type {
+  DepartmentFollowupWithDetails,
+  DepartmentMemberWithDetails,
+} from '@kairos/types';
 import { useConfirm } from '@/components/confirm-dialog';
+// The same form the fellowship tab and the member's page use. See its props.
+import { FollowupForm } from '@/components/followup-form';
 
-const CONTACT_METHODS = Object.values(ContactMethod);
-const CONTACT_STATUSES = Object.values(ContactStatus);
-
-function todayIso(): string {
-  const today = new Date();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  return `${today.getFullYear()}-${month}-${day}`;
-}
-
-const STATUS_TONE: Record<string, string> = {
-  Successful: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
-  Interested: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
-  'No Answer': 'bg-[#f8b537]/15 text-[#9a6b04] dark:text-[#f8b537]',
-  'Call Back Later': 'bg-[#f8b537]/15 text-[#9a6b04] dark:text-[#f8b537]',
-  'Wrong Number': 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
-  'Not Interested': 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
-};
 
 interface FollowupsTabProps {
   branchDeptId: string;
@@ -55,8 +41,13 @@ interface FollowupsTabProps {
 
 export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabProps) {
   const [overdueBucket, setOverdueBucket] = useState<'never' | '7' | '14' | null>(null);
+  const [showAssignments, setShowAssignments] = useState(false);
   const [memberFilter, setMemberFilter] = useState<string>('');
   const [showForm, setShowForm] = useState(false);
+  // The row being corrected. Correction is the only way a mistake is fixed:
+  // follow-ups cannot be deleted (12/12/2026) and the Delete control that
+  // used to sit on each row went with that decision.
+  const [editing, setEditing] = useState<DepartmentFollowupWithDetails | null>(null);
 
   const { data: followups, isLoading } = useDepartmentFollowups(
     branchDeptId,
@@ -65,8 +56,8 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
   // Fetch with threshold of 1 day so we get everyone overdue; bucket client-side.
   const { data: overdue } = useOverdueFollowups(branchDeptId, 1);
   const createFollowup = useCreateDepartmentFollowup();
-  const deleteFollowup = useDeleteDepartmentFollowup();
-  const { confirm, dialog: confirmDialog } = useConfirm();
+  const updateFollowup = useUpdateDepartmentFollowup();
+  const { dialog: confirmDialog } = useConfirm();
 
   const memberOptions = useMemo(
     () =>
@@ -174,6 +165,47 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
         </Card>
       )}
 
+      {/*
+        Who is following up whom. Collapsed by default: a lead opens this when
+        they are dividing the list up, not every time they log a call.
+
+        Assigning is what GRANTS the right to follow somebody up, which is why
+        it sits in its own card with its own explanation rather than as a
+        dropdown on the log form. The server refuses anyone but the lead, the
+        deputy and the branch Main Pastor, so a Branch Data Admin who reaches
+        this tab sees the panel and gets a refusal, which is the honest
+        outcome: the capability they hold is not the authority this needs.
+      */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">Who is following up whom</CardTitle>
+              <CardDescription>
+                Share the list out so no one person carries everybody.
+              </CardDescription>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowAssignments((v) => !v)}
+              aria-expanded={showAssignments}
+            >
+              {showAssignments ? 'Hide' : 'Manage'}
+            </Button>
+          </div>
+        </CardHeader>
+        {showAssignments && (
+          <CardContent className="pt-0">
+            <FollowupAssignmentsPanel
+              context={{ kind: 'department', departmentId: branchDeptId }}
+              rosterNoun="members in this department"
+              enabled={showAssignments}
+            />
+          </CardContent>
+        )}
+      </Card>
+
       {/* Filter + log button */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-end gap-2">
@@ -203,10 +235,39 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
         )}
       </div>
 
+      {/* Correction form. Follow-ups cannot be deleted (12/12/2026), so this
+          is the only way a mistake on one is fixed. */}
+      {editing && canManage && (
+        <FollowupForm
+          idPrefix="dept"
+          key={editing.id}
+          members={members}
+          memberOptions={memberOptions}
+          initial={editing}
+          isPending={updateFollowup.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={(_memberId, data) =>
+            updateFollowup.mutate(
+              { branchDeptId, followupId: editing.id, data },
+              {
+                onSuccess: () => {
+                  toast.success('Follow-up corrected.');
+                  setEditing(null);
+                },
+                onError: (error) => {
+                  toast.error(error instanceof Error ? error.message : 'Failed to save.');
+                },
+              },
+            )
+          }
+        />
+      )}
+
       {/* Log form */}
       {showForm && canManage && (
         <FollowupForm
-          branchDeptId={branchDeptId}
+          idPrefix="dept"
+          members={members}
           memberOptions={memberOptions}
           defaultMemberId={memberFilter}
           isPending={createFollowup.isPending}
@@ -271,15 +332,11 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
                   </div>
                   <div className="flex flex-shrink-0 items-center gap-2">
                     <Badge variant="outline">{f.contactMethod}</Badge>
-                    <span
-                      className={
-                        (STATUS_TONE[f.contactStatus] ??
-                          'bg-muted text-foreground') +
-                        ' rounded-full px-2.5 py-0.5 text-[11px] font-medium'
-                      }
-                    >
-                      {f.contactStatus}
-                    </span>
+                    <StatusText
+                      label={f.contactStatus}
+                      awaiting={isAwaitingAction('contactOutcome', f.contactStatus)}
+                      className="text-[11px]"
+                    />
                   </div>
                 </div>
                 {f.notes && (
@@ -311,25 +368,13 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
                   {canManage && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: 'Delete this followup?',
-                          description: 'The contact record will be permanently removed.',
-                          confirmLabel: 'Delete',
-                          variant: 'destructive',
-                        });
-                        if (!ok) return;
-                        deleteFollowup.mutate(
-                          { branchDeptId, followupId: f.id },
-                          {
-                            onSuccess: () => toast.success('Followup deleted.'),
-                            onError: () => toast.error('Failed to delete.'),
-                          },
-                        );
+                      onClick={() => {
+                        setEditing(f);
+                        setShowForm(false);
                       }}
-                      className="text-xs text-destructive hover:underline"
+                      className="text-xs text-[#5D3FD3] hover:underline"
                     >
-                      Delete
+                      Correct
                     </button>
                   )}
                 </div>
@@ -340,25 +385,6 @@ export function FollowupsTab({ branchDeptId, members, canManage }: FollowupsTabP
       )}
     </div>
   );
-}
-
-interface FollowupFormProps {
-  branchDeptId: string;
-  memberOptions: { value: string; label: string }[];
-  defaultMemberId?: string;
-  isPending: boolean;
-  onSubmit: (
-    memberId: string,
-    data: {
-      contactedAt?: string;
-      contactMethod: string;
-      contactStatus: string;
-      durationMinutes?: number | null;
-      notes?: string | null;
-      nextFollowUpDate?: string | null;
-      assignedToId?: string | null;
-    },
-  ) => void;
 }
 
 function BucketFilter({
@@ -395,132 +421,5 @@ function BucketFilter({
         {count}
       </span>
     </button>
-  );
-}
-
-function FollowupForm({
-  memberOptions,
-  defaultMemberId,
-  isPending,
-  onSubmit,
-}: FollowupFormProps) {
-  const [memberId, setMemberId] = useState(defaultMemberId ?? '');
-  const [contactMethod, setContactMethod] = useState<string>(ContactMethod.PhoneCall);
-  const [contactStatus, setContactStatus] = useState<string>(ContactStatus.Successful);
-  const [durationMinutes, setDurationMinutes] = useState('');
-  const [notes, setNotes] = useState('');
-  const [nextFollowUpDate, setNextFollowUpDate] = useState('');
-  const [assignedToId, setAssignedToId] = useState('');
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!memberId) {
-      toast.error('Pick a member.');
-      return;
-    }
-    onSubmit(memberId, {
-      contactMethod,
-      contactStatus,
-      contactedAt: new Date().toISOString(),
-      durationMinutes: durationMinutes ? Number(durationMinutes) : undefined,
-      notes: notes.trim() || undefined,
-      nextFollowUpDate: nextFollowUpDate || undefined,
-      assignedToId: assignedToId || undefined,
-    });
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Log Followup</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor="fu-member">Member *</Label>
-              <CustomSelect
-                id="fu-member"
-                value={memberId}
-                onValueChange={setMemberId}
-                placeholder="Pick a member"
-                options={memberOptions}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="fu-method">Contact Method *</Label>
-              <CustomSelect
-                id="fu-method"
-                value={contactMethod}
-                onValueChange={setContactMethod}
-                options={CONTACT_METHODS.map((m) => ({ value: m, label: m }))}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="fu-status">Outcome *</Label>
-              <CustomSelect
-                id="fu-status"
-                value={contactStatus}
-                onValueChange={setContactStatus}
-                options={CONTACT_STATUSES.map((s) => ({ value: s, label: s }))}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="fu-duration">Duration (min)</Label>
-              <NumberStepper
-                value={Number(durationMinutes) || 0}
-                onValueChange={(v) => setDurationMinutes(v ? String(v) : '')}
-                min={0}
-                max={600}
-                step={5}
-                suffix="m"
-                ariaLabel="Duration in minutes"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="fu-next">Next Followup</Label>
-              <DateSelect
-                id="fu-next"
-                value={nextFollowUpDate}
-                onChange={setNextFollowUpDate}
-                minDate={todayIso()}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="fu-assigned">Assign to (optional)</Label>
-              <CustomSelect
-                id="fu-assigned"
-                value={assignedToId}
-                onValueChange={setAssignedToId}
-                placeholder="Unassigned"
-                options={memberOptions}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="fu-notes">Notes</Label>
-            <Textarea
-              id="fu-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="What was discussed..."
-              rows={3}
-            />
-          </div>
-
-          <div className="flex justify-end">
-            <Button type="submit" disabled={isPending}>
-              {isPending ? 'Saving...' : 'Log Followup'}
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
   );
 }
