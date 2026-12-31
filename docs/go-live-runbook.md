@@ -279,11 +279,29 @@ shell; do not paste it anywhere.
        One transaction, idempotent by name, and it refuses to start unless
        0078 is applied and the day-one departments are in the catalogue. It
        prints Reading's id at the end, which is what step 6 needs
-5. [ ] **Two administrators** via `seed-admin.ts`. Both enrol in MFA and both
-       sign in. Then **one resets the other's MFA**, which proves the lockout
-       escape hatch before it is needed
-6. [ ] **Set `DEFAULT_HOME_BRANCH_ID`** to Reading's new id, and
-       `NEXT_PUBLIC_MAPBOX_TOKEN` if not already done
+5. [x] **Two administrators** via `seed-admin.ts`. Done 31/12/2026, one at
+       Chatham and one at London. Pass `ADMIN_BRANCH_NAME` explicitly: that is
+       the administrator's own home branch, where they actually attend, and it
+       is unrelated to `DEFAULT_HOME_BRANCH_ID`. `systemRole: 'admin'` is
+       global, so a home branch limits nobody
+6. [x] **Set `DEFAULT_HOME_BRANCH_ID`** to Reading's id. Done 31/12/2026
+
+**MFA enrolment cannot happen here. It moved to stage 8.** The runbook used to
+put it in this stage, on the reasoning that two enrolled administrators must
+exist before any data loads. That is the right reasoning and the wrong stage:
+the Worker serving production is 702 commits behind and has no MFA endpoints
+at all, because 0067 only just reached the database. Nobody can enrol until
+the stage 8 deploy ships the code. See stage 8 step 4c.
+
+**`DEFAULT_HOME_BRANCH_ID` is a placeholder, not an assignment.** It is read on
+one path only: a social sign-in where the provider returns a name and an email
+and no branch. The member is created `mustCompleteProfile: true` and sent to
+`/profile?onboarding=1` to choose their real branch
+(`auth/oauth/service.ts:282`). Email signup never touches it, because that form
+asks. So it needs no revisiting as branches open.
+
+**Production now runs old code against the new schema.** That window closes at
+stage 8. It is safe only because nobody has been told the site exists.
 
 **Latitude and longitude are not optional.** The fellowship map reads branch
 coordinates from the API and plots nothing without them, so a branch with null
@@ -361,6 +379,13 @@ Needs stages 1, 2, 4, 6 and 7. About 2 hours.
 4. [ ] Smoke test on the live domain before telling anyone: sign in as both
        admins, grant a role, submit a Gift Aid declaration, trigger a password
        reset and confirm the email arrives through SES
+4a.[ ] **Both administrators enrol in MFA, both sign in, then one resets the
+       other's MFA.** Moved here from stage 6, which could not run it: the
+       endpoints ship with this deploy. `MFA_REQUIRED_FROM` is a date in the
+       past and `POST /api/members/:id/mfa-reset` itself needs an admin, so one
+       enrolled administrator plus one lost phone locks out the whole church.
+       The reset is what proves the escape hatch before it is needed. **Do this
+       before telling anyone the site is live**
 4b.[ ] **Walk a real sign-in through Microsoft.** Stage 3 verified Google's
        and Apple's redirect URIs from outside and could not verify Microsoft's,
        because Microsoft returns its ordinary sign-in page for an unregistered

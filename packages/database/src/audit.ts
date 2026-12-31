@@ -14,6 +14,8 @@
  */
 import postgres from 'postgres';
 
+type Sql = ReturnType<typeof postgres>;
+
 /**
  * Tables a freshly bootstrapped database is expected to carry rows in, because
  * a migration inserted them. Rows here are not evidence of use.
@@ -85,6 +87,8 @@ async function main() {
       return;
     }
 
+    if (process.argv.includes('--who')) await describe(sql);
+
     console.log('VERDICT: STOP. These tables hold rows no migration inserted:\n');
     for (const c of unexpected) console.log(`  ${c.table}: ${c.rows}`);
     console.log('\nThe rebuild assumed production was empty. Take this to the owner');
@@ -93,6 +97,40 @@ async function main() {
   } finally {
     await sql.end({ timeout: 5 });
   }
+}
+
+/**
+ * `--who`: enough detail to decide whether the rows are the admin bootstrap
+ * or a real member who signed up. Still read-only. Prints no password hash,
+ * no token, no phone number.
+ */
+async function describe(sql: Sql): Promise<void> {
+  const members = await sql<Record<string, unknown>[]>`
+    SELECT email, first_name, last_name, system_role, is_active, created_at
+    FROM members ORDER BY created_at
+  `;
+  console.log('members:');
+  for (const m of members) console.log(' ', JSON.stringify(m));
+
+  const branches = await sql<Record<string, unknown>[]>`
+    SELECT branch_name, branch_type, created_at FROM branches ORDER BY created_at
+  `;
+  console.log('\nbranches:');
+  for (const b of branches) console.log(' ', JSON.stringify(b));
+
+  const regions = await sql<Record<string, unknown>[]>`
+    SELECT region_name, country FROM regions ORDER BY created_at
+  `;
+  console.log('\nregions:');
+  for (const r of regions) console.log(' ', JSON.stringify(r));
+
+  const audit = await sql<Record<string, unknown>[]>`
+    SELECT action, count(*)::text AS n, max(created_at) AS latest
+    FROM audit_log GROUP BY action ORDER BY max(created_at) DESC LIMIT 15
+  `;
+  console.log('\naudit_log by action:');
+  for (const a of audit) console.log(' ', JSON.stringify(a));
+  console.log('');
 }
 
 /** Never print credentials, even into a terminal the owner is watching. */
