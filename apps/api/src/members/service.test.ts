@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { boundValues, referencedColumns, grantedElsewhere } from '../test-helpers';
 import type { AuthSecrets } from '../lib/auth-secrets';
+import { updateMemberSchema } from './schemas';
 
 const TEST_SECRETS: AuthSecrets = {
   accessSecret: 'dev-secret-change-me',
@@ -231,6 +232,19 @@ describe('getMember', () => {
   it('throws NotFoundError for missing member', async () => {
     setupSelect([]);
     await expect(getMember(mockDb, memberId, adminAuth)).rejects.toThrow('Member not found');
+  });
+
+  // Every field a member can edit must come back on the read, or the edit
+  // looks like it did not save: the row is updated and the form repopulates
+  // from a response that never carried the value. `profession` was exactly
+  // this, accepted by the update schema and absent from the projection.
+  it('returns every field the update schema accepts', async () => {
+    setupSelect([sampleMemberFull]);
+    await getMember(mockDb, memberId, adminAuth);
+    const projection = (mockDb.select as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Record<string, unknown>;
+    const returned = new Set(Object.keys(projection ?? {}));
+    const missing = Object.keys(updateMemberSchema.shape).filter((f) => !returned.has(f));
+    expect(missing).toEqual([]);
   });
 });
 
