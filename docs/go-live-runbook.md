@@ -338,30 +338,57 @@ administrators before any real data loads is what stops a total lockout.
 
 ---
 
-## Stage 7: Gift Aid declarations (dev)
+## Stage 7: Gift Aid declarations (dev). Imported 31/12/2026
 
-Needs stage 6. Blocks stage 8. Half a day.
+Needs stage 6. Blocks stage 8.
 
 Every row on staging is real and is HMRC evidence. None may be lost.
 
-1. [ ] Export the whole table from staging, every column, to CSV. Record the row
-       count and a checksum first
-2. [ ] Remap `branch_id` **by branch name** to the new production ids. **Any row
-       whose branch name does not resolve stops the import** rather than
-       importing with a null
-3. [ ] Leave `member_id` null unless the donor is a real production member. The
-       declarant's name and address are stored on the row, not by reference, so
-       each row stands alone
-4. [ ] Import, then compare every column of every row against the CSV
-       programmatically. Not a sample
-5. [ ] Only then delete from staging, and correct
-       [security/backup-recovery.md](security/backup-recovery.md), whose §1
-       table still says staging holds seeded data rather than production data
+The connection strings never leave the owner. Export reads staging, import
+writes production, and only a JSON Lines file moves between them.
 
-Real donor names, addresses and financial declarations are currently sitting in
-an environment whose controls were justified on the basis that it held none.
-Staging is re-seeded routinely, so leaving them there after the import is a
-standing exposure with no purpose.
+1. [x] Export every column, with a row count and a SHA-256.
+       `db:giftaid-export`. **1002 rows, 35 columns**, taken 31/12/2026
+2. [x] Remap `branch_id` by branch name to the new production ids. **Any name
+       that does not resolve stops the import** rather than importing a null.
+       `db:giftaid-import` reads an optional `<prefix>.branch-map.json`
+3. [x] `member_id` and `captured_by_id` are nulled. They pointed at staging
+       members who do not exist here, and the declarant's name and address are
+       stored on the row rather than by reference, so each row stands alone
+4. [x] Import, then compare every column of every row against the file. Not a
+       sample. **VERIFIED: 1002 rows, 32 columns each**
+5. [ ] Delete from staging with `db:giftaid-purge-staging`, then delete the
+       local export file
+6. [x] Correct [security/backup-recovery.md](security/backup-recovery.md) §1,
+       which said staging holds seeded data rather than production data
+
+**What the export found.** 1002 declarations between 05/11 and 29/12/2026, 981
+distinct emails and 821 distinct surnames, every one `online` and `active`.
+Nothing in the codebase seeds Gift Aid rows, and that spread is not what load
+test data looks like, so all 1002 are real and all 1002 moved.
+
+**1000 of them carry no branch**, which is correct: the public form does not
+ask for one. They import with `branch_id` null, which the schema allows, and
+the Gift Aid admin screen reconciles them later. Only 2 carried a branch, both
+`Kharis London Central`, a branch the rebuild deleted. They did not belong at
+the same new branch, which is why the map keys on declaration id as well as
+name: one went to London and one to Chatham.
+
+**The first production run reported two failures and was right to be
+disbelieved.** The import wrote correctly and then failed its own verification,
+because the verifier compared `branch_id` against the exported staging value,
+which is precisely the column the branch map exists to change. The only two
+rows it moved were the only two it flagged. `branch_id` is now excluded from
+the generic comparison and checked against the mapped branch instead, and
+`--verify-only` re-proves an import that has already run.
+
+**The purge deletes by the exact exported ids, never `DELETE FROM`.** A
+declaration submitted after the export was taken is not in that list and
+survives, so a late donor cannot be lost to a migration that never saw them.
+
+**The export file holds donor names, addresses and financial declarations.**
+It landed in `packages/database` as an untracked file, one `git add -A` from
+being committed, and is now gitignored. Delete it once the purge is done.
 
 ---
 
