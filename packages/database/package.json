@@ -30,7 +30,8 @@
     "db:seed-reference": "tsx src/seed-production-reference.ts",
     "test": "vitest run",
     "db:giftaid-export": "tsx src/giftaid-export.ts",
-    "db:giftaid-import": "tsx src/giftaid-import.ts"
+    "db:giftaid-import": "tsx src/giftaid-import.ts",
+    "db:giftaid-purge-staging": "tsx src/giftaid-purge-staging.ts"
   },
   "dependencies": {
     "@kairos/utils": "*",
