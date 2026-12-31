@@ -531,10 +531,19 @@ Needs stage 8, because the store listings must point at the live privacy notice.
 Half a day of work. One to three days for Apple review, up to seven for a first
 Play review, and either can reject and restart the clock.
 
-- [ ] Fill `submit.production.ios` with `ascAppId` and `.android` with the
-      service account. Both are `{}` today
-- [ ] `eas build --profile production --platform all`, then
-      `eas submit --profile production`
+- [x] Fill `submit.production.ios` with `ascAppId` and `.android` with the
+      service account. Both are `{}` today. **Done 31/12/2026** in PR #166:
+      `ascAppId` 6822593007, Android `track: internal`,
+      `releaseStatus: completed`
+- [x] `eas build --profile production --platform all`, then
+      `eas submit --profile production`. **Done 31/12/2026.** iOS 1.0.0 (64)
+      and Android 1.0.0 (9), both built from the `production` profile against
+      `https://ikharis.kharis.org`, signing certificates valid to 14/10/2027.
+      Android is live on the Play **internal testing** track. The iOS binary
+      is uploaded to App Store Connect and processing; it appears in
+      TestFlight when Apple finishes, which is usually 5 to 10 minutes.
+      Neither upload starts a store review, and neither makes the app
+      publicly downloadable: everything below does that
 - [ ] Listings, with the privacy policy URL pointing at
       `https://ikharis.kharis.org/legal/privacy`
 - [ ] **A permanent App Review account.** Apple re-reviews every update, so
