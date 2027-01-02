@@ -49,6 +49,21 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // path matches the AASA file, it opens the app instead of Safari. AASA
     // files live at apps/web/public/.well-known/.
     associatedDomains: DEEP_LINK_HOSTS.map((host) => `applinks:${host}`),
+    infoPlist: {
+      // App Store Connect asks the export-compliance question on every single
+      // upload unless the binary answers it. Declared false because this app
+      // implements no encryption of its own: there is no crypto library in
+      // package.json, network traffic is TLS through the OS networking stack,
+      // tokens sit in the iOS Keychain via expo-secure-store, and MFA codes
+      // are verified server-side rather than computed here. That is exactly
+      // the "none of the algorithms mentioned above" answer, and it is the
+      // exemption this key claims.
+      //
+      // REVISIT IF THE APP EVER ENCRYPTS ANYTHING ITSELF, for instance
+      // encrypting safeguarding notes on the device before upload. This is a
+      // self-certification to a US export authority, not a build setting.
+      ITSAppUsesNonExemptEncryption: false,
+    },
   },
   android: {
     package: 'com.kharis.kairos',
