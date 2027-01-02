@@ -551,9 +551,25 @@ Play review, and either can reject and restart the clock.
 - [ ] Listings, with the privacy policy URL pointing at
       `https://ikharis.kharis.org/legal/privacy`
 - [ ] **A permanent App Review account.** Apple re-reviews every update, so
-      deleting it rejects the next release. Put it in Reading, give it no
-      grants, and walk the MFA enrolment yourself on a clean device first. A
-      reviewer stuck at an enrolment prompt is an automatic rejection
+      deleting it rejects the next release. Put it in Reading and **give it no
+      grants of any kind**, which is load-bearing rather than tidiness:
+      `mfaIsRequiredFor` delegates to `isPrivileged`, which is
+      `grants.length > 0`, so an ordinary member with no grants is never asked
+      for a second factor. One grant, including lead or deputy of a branch's
+      **Admin** department, which confers Branch Data Admin with no role row,
+      flips that and meets the reviewer with an enrolment prompt. A reviewer
+      stuck at an enrolment prompt is an automatic rejection. **Do not enrol
+      this account in MFA.**
+- [ ] **The review account needs a password, not only social sign-in.** An
+      account created through Google or Microsoft is written with
+      `passwordHash: ''` (`auth/oauth/service.ts`), which no password can ever
+      match, and it lands `approvalStatus: 'pending'`. A reviewer cannot use
+      "Sign in with Google" to a mailbox they do not control, and handing a
+      store reviewer the church mailbox password is not an option. Fix both:
+      request a password reset for the account's address, set a password from
+      the link, and approve the signup. `forgotPassword` does not gate on
+      whether a password already exists, so this works on a social-only
+      account
 - [ ] Play Data Safety and Apple App Privacy labels, matching the privacy
       notice. This app collects names, addresses, email, phone, photographs,
       children's health records and safeguarding notes. Mismatches here are the
