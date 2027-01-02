@@ -591,8 +591,14 @@ Play review, and either can reject and restart the clock.
       most common first-submission rejection
 - [ ] Age rating questionnaires, answered rather than defaulted. The app holds
       children's records and guardian links
-- [ ] Phased rollout: Play staged rollout starting small, Apple phased release
-      over seven days
+- [ ] Phased rollout: Play staged rollout starting small. **Apple has no
+      equivalent on a first release.** Its phased release governs automatic
+      updates to people who already hold the app, so at 1.0 there is nobody for
+      it to phase and the setting does nothing. Choose **"Manually release this
+      version"** instead, which is the only real control over when 1.0 appears:
+      approval often lands overnight UK time, and 23 branches should not find
+      the app before anyone has announced it. Phased release starts earning its
+      keep at 1.0.1
 
 The web app can be live and in use before the apps clear review. Reading can
 start on web while Apple and Google are still reading.
