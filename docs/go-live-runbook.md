@@ -428,8 +428,23 @@ Needs stages 1, 2, 4, 6 and 7. About 2 hours.
 3. [ ] **Approve the `production` environment when GitHub asks.** That gate is
        the last point at which this stops
 4. [ ] Smoke test on the live domain before telling anyone: sign in as both
-       admins, grant a role, submit a Gift Aid declaration, trigger a password
-       reset and confirm the email arrives through SES
+       admins, grant a role, and submit a Gift Aid declaration
+4c.[x] **Confirm a password reset email arrives through SES.** Done 02/01/2027,
+       and it failed the first time. Every send from the Worker was returning
+       `SignatureDoesNotMatch`, so production email had never worked: stage 2
+       proved the identity, DKIM and the configuration set **from the SES
+       console**, which never exercises the Worker's IAM key. Fixed by
+       re-setting `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, then
+       verified with a real reset to an external mailbox.
+
+       **Two things this exposed, neither of them fixed by the key change.**
+       `getSecrets` in `packages/utils/src/mailer.ts` reads both keys with no
+       `.trim()`, so one pasted newline breaks every signature again at the
+       next rotation. And `signup` catches the send failure and only logs it
+       (`auth/service.ts`), so a member gets a success screen, no email and no
+       way to verify, while forgot-password throws and is therefore the only
+       flow that makes the outage visible. Console-only SES checks cannot
+       catch either: the first send from the Worker is the only real proof
 4a.[ ] **Both administrators enrol in MFA, both sign in, then one resets the
        other's MFA.** Moved here from stage 6, which could not run it: the
        endpoints ship with this deploy. `MFA_REQUIRED_FROM` is a date in the
