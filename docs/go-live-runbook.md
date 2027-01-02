@@ -106,8 +106,12 @@ nothing else. About 20 minutes.
       Apple consoles, per
       [../apps/api/BETTER_AUTH_SETUP.md](../apps/api/BETTER_AUTH_SETUP.md)
 - [x] Leave the `kairos.kharis.org` URIs in place until the old host is retired
-- [ ] **Re-run the sign-in walk for Microsoft after stage 8.** Google and
-      Apple are verified; Microsoft cannot be checked from outside. See below
+- [x] **Re-run the sign-in walk for Microsoft after stage 8.** Done on
+      02/01/2027 on production: an administrator linked their Microsoft account
+      from the profile page and signed in with it successfully. That is the
+      real sign-in the probe below could not substitute for, because Microsoft
+      defers redirect-URI validation until after authentication. All three
+      providers are now verified against `ikharis.kharis.org`.
 
 **Google and Apple are verified. Microsoft is not, and the difference is
 real.** Each provider's client id is readable from staging's `/start`
