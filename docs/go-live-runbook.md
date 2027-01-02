@@ -106,8 +106,12 @@ nothing else. About 20 minutes.
       Apple consoles, per
       [../apps/api/BETTER_AUTH_SETUP.md](../apps/api/BETTER_AUTH_SETUP.md)
 - [x] Leave the `kairos.kharis.org` URIs in place until the old host is retired
-- [ ] **Re-run the sign-in walk for Microsoft after stage 8.** Google and
-      Apple are verified; Microsoft cannot be checked from outside. See below
+- [x] **Re-run the sign-in walk for Microsoft after stage 8.** Done on
+      02/01/2027 on production: an administrator linked their Microsoft account
+      from the profile page and signed in with it successfully. That is the
+      real sign-in the probe below could not substitute for, because Microsoft
+      defers redirect-URI validation until after authentication. All three
+      providers are now verified against `ikharis.kharis.org`.
 
 **Google and Apple are verified. Microsoft is not, and the difference is
 real.** Each provider's client id is readable from staging's `/start`
@@ -424,8 +428,23 @@ Needs stages 1, 2, 4, 6 and 7. About 2 hours.
 3. [ ] **Approve the `production` environment when GitHub asks.** That gate is
        the last point at which this stops
 4. [ ] Smoke test on the live domain before telling anyone: sign in as both
-       admins, grant a role, submit a Gift Aid declaration, trigger a password
-       reset and confirm the email arrives through SES
+       admins, grant a role, and submit a Gift Aid declaration
+4c.[x] **Confirm a password reset email arrives through SES.** Done 02/01/2027,
+       and it failed the first time. Every send from the Worker was returning
+       `SignatureDoesNotMatch`, so production email had never worked: stage 2
+       proved the identity, DKIM and the configuration set **from the SES
+       console**, which never exercises the Worker's IAM key. Fixed by
+       re-setting `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, then
+       verified with a real reset to an external mailbox.
+
+       **Two things this exposed, neither of them fixed by the key change.**
+       `getSecrets` in `packages/utils/src/mailer.ts` reads both keys with no
+       `.trim()`, so one pasted newline breaks every signature again at the
+       next rotation. And `signup` catches the send failure and only logs it
+       (`auth/service.ts`), so a member gets a success screen, no email and no
+       way to verify, while forgot-password throws and is therefore the only
+       flow that makes the outage visible. Console-only SES checks cannot
+       catch either: the first send from the Worker is the only real proof
 4a.[ ] **Both administrators enrol in MFA, both sign in, then one resets the
        other's MFA.** Moved here from stage 6, which could not run it: the
        endpoints ship with this deploy. `MFA_REQUIRED_FROM` is a date in the
@@ -531,24 +550,55 @@ Needs stage 8, because the store listings must point at the live privacy notice.
 Half a day of work. One to three days for Apple review, up to seven for a first
 Play review, and either can reject and restart the clock.
 
-- [ ] Fill `submit.production.ios` with `ascAppId` and `.android` with the
-      service account. Both are `{}` today
-- [ ] `eas build --profile production --platform all`, then
-      `eas submit --profile production`
+- [x] Fill `submit.production.ios` with `ascAppId` and `.android` with the
+      service account. Both are `{}` today. **Done 31/12/2026** in PR #166:
+      `ascAppId` 6822593007, Android `track: internal`,
+      `releaseStatus: completed`
+- [x] `eas build --profile production --platform all`, then
+      `eas submit --profile production`. **Done 31/12/2026.** iOS 1.0.0 (64)
+      and Android 1.0.0 (9), both built from the `production` profile against
+      `https://ikharis.kharis.org`, signing certificates valid to 14/10/2027.
+      Android is live on the Play **internal testing** track. The iOS binary
+      is uploaded to App Store Connect and processing; it appears in
+      TestFlight when Apple finishes, which is usually 5 to 10 minutes.
+      Neither upload starts a store review, and neither makes the app
+      publicly downloadable: everything below does that
 - [ ] Listings, with the privacy policy URL pointing at
       `https://ikharis.kharis.org/legal/privacy`
 - [ ] **A permanent App Review account.** Apple re-reviews every update, so
-      deleting it rejects the next release. Put it in Reading, give it no
-      grants, and walk the MFA enrolment yourself on a clean device first. A
-      reviewer stuck at an enrolment prompt is an automatic rejection
+      deleting it rejects the next release. Put it in Reading and **give it no
+      grants of any kind**, which is load-bearing rather than tidiness:
+      `mfaIsRequiredFor` delegates to `isPrivileged`, which is
+      `grants.length > 0`, so an ordinary member with no grants is never asked
+      for a second factor. One grant, including lead or deputy of a branch's
+      **Admin** department, which confers Branch Data Admin with no role row,
+      flips that and meets the reviewer with an enrolment prompt. A reviewer
+      stuck at an enrolment prompt is an automatic rejection. **Do not enrol
+      this account in MFA.**
+- [ ] **The review account needs a password, not only social sign-in.** An
+      account created through Google or Microsoft is written with
+      `passwordHash: ''` (`auth/oauth/service.ts`), which no password can ever
+      match, and it lands `approvalStatus: 'pending'`. A reviewer cannot use
+      "Sign in with Google" to a mailbox they do not control, and handing a
+      store reviewer the church mailbox password is not an option. Fix both:
+      request a password reset for the account's address, set a password from
+      the link, and approve the signup. `forgotPassword` does not gate on
+      whether a password already exists, so this works on a social-only
+      account
 - [ ] Play Data Safety and Apple App Privacy labels, matching the privacy
       notice. This app collects names, addresses, email, phone, photographs,
       children's health records and safeguarding notes. Mismatches here are the
       most common first-submission rejection
 - [ ] Age rating questionnaires, answered rather than defaulted. The app holds
       children's records and guardian links
-- [ ] Phased rollout: Play staged rollout starting small, Apple phased release
-      over seven days
+- [ ] Phased rollout: Play staged rollout starting small. **Apple has no
+      equivalent on a first release.** Its phased release governs automatic
+      updates to people who already hold the app, so at 1.0 there is nobody for
+      it to phase and the setting does nothing. Choose **"Manually release this
+      version"** instead, which is the only real control over when 1.0 appears:
+      approval often lands overnight UK time, and 23 branches should not find
+      the app before anyone has announced it. Phased release starts earning its
+      keep at 1.0.1
 
 The web app can be live and in use before the apps clear review. Reading can
 start on web while Apple and Google are still reading.
